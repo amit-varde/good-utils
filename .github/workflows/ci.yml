@@ -1,0 +1,154 @@
+name: ci
+
+# This repo is public, so CI's first job is to stop anything private reaching it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: secret and PII scan
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 because bin/env-scan-commits needs the pull request's base
+      # commit to work out which commits the request ADDS.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # .blocklist.local is git-ignored by design: a public repo cannot carry the
+      # list of names it must not mention. It comes from the ENV_BLOCKLIST
+      # repository secret, one case-insensitive regex per line. Secrets are NOT
+      # available to pull requests from forks, so on those runs the blocklist
+      # category is skipped and the other four still run.
+      - name: Write .blocklist.local from the ENV_BLOCKLIST secret
+        env:
+          ENV_BLOCKLIST: ${{ secrets.ENV_BLOCKLIST }}
+        run: |
+          if [ -n "${ENV_BLOCKLIST:-}" ]; then
+            printf '%s\n' "$ENV_BLOCKLIST" > .blocklist.local
+            echo "blocklist: $(grep -cvE '^[[:space:]]*(#|$)' .blocklist.local) term(s) loaded"
+          else
+            echo "::warning::ENV_BLOCKLIST is not set, so the blocklist category is skipped."
+          fi
+
+      # BU is how bin/ scripts find the repo. Set it explicitly so the scan can
+      # only ever read this checkout.
+      - name: env-scan
+        run: env BU="$PWD" bash bin/env-scan
+
+      # env-scan reads file CONTENT and cannot see who authored a commit. Only
+      # the commits this push or pull request ADDS are scanned. The identity
+      # half needs no secret, so it also runs on pull requests from forks.
+      - name: env-scan-commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -eu
+          ZERO=0000000000000000000000000000000000000000
+          have() { git cat-file -e "$1^{commit}" 2>/dev/null; }
+          if [ -n "${BASE_SHA:-}" ] && have "$BASE_SHA" && have "$HEAD_SHA"; then
+            RANGE="$BASE_SHA..$HEAD_SHA"                 # a pull request
+          elif [ -n "${BEFORE:-}" ] && [ "$BEFORE" != "$ZERO" ] && have "$BEFORE"; then
+            RANGE="$BEFORE..$AFTER"                      # a push with a known base
+          elif have "$AFTER~1"; then
+            RANGE="$AFTER~1..$AFTER"                     # a new branch: the tip alone
+          else
+            echo "::warning::cannot work out which commits are new; skipping the commit scan"
+            exit 0
+          fi
+          echo "range: $RANGE"
+          env BU="$PWD" bash bin/env-scan-commits --range "$RANGE"
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  lint:
+    name: shell syntax and shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      # scripts/shell-files.sh is the one definition of what a shell file is, and
+      # holds the only exclusion list. A detector that returned nothing would turn
+      # the lint job green while checking nothing, so a floor guards it. The tree
+      # carries 56 files; 40 trips only on a broken detector, not on ordinary churn.
+      - name: List the shell files the lint gate checks
+        run: |
+          set -eu
+          ./scripts/shell-files.sh -z > "${RUNNER_TEMP:-/tmp}/shell-files.z"
+          tr '\0' '\n' < "${RUNNER_TEMP:-/tmp}/shell-files.z"
+          n="$(tr -cd '\0' < "${RUNNER_TEMP:-/tmp}/shell-files.z" | wc -c | tr -d ' ')"
+          printf '%s shell file(s)\n' "$n"
+          if [ "$n" -lt 40 ]; then
+            echo "::error::scripts/shell-files.sh found only $n shell file(s); it is broken"
+            exit 1
+          fi
+
+      - name: bash -n and shellcheck
+        run: ./scripts/shell-files.sh --lint
+
+  test:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The common-caller-info test checks err and die in bash and zsh. A
+      # silently skipped zsh half is the gap the test exists to close, so zsh
+      # is installed rather than assumed.
+      - name: Install zsh
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+
+      - name: err and die name the line that called them
+        run: ./tests/test-common-caller-info.sh
+
+      - name: commit identities are checked, and never echoed
+        run: ./tests/test-env-scan-commits.sh
+
+      - name: one blocklist per repo, reachable from every worktree
+        run: ./tests/test-blocklist-worktree.sh
+
+      - name: gh_pr_template.sh installs, refuses and re-runs clean
+        run: ./tests/test-gh-pr-template.sh
+
+      - name: gu ci --list shows what can be done
+        run: ./tests/test-gu-ci-list.sh
+
+      # gu finds its files from the plugin directory, answers --prefix and --version,
+      # and the plugin's private copy of the libraries matches lib/.
+      - name: the plugin layout holds together
+        run: ./tests/test-gu-layout.sh
+
+      - name: gu fork
+        run: ./tests/test-gu-fork.sh
+
+      - name: gu release warnings
+        run: ./tests/test-gu-release.sh
+
+      - name: gu scope and options
+        run: ./tests/test-gu-scope.sh
+
+      - name: gu update submodule depth
+        run: ./tests/test-gu-submodule-sync.sh

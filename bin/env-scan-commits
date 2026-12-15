@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# =============================================================================
+# File:        bin/env-scan-commits
+# =============================================================================
+#
+# DESCRIPTION: Scan commit METADATA for identities and names that must not be
+#   in a public repo. The companion to bin/env-scan, which reads file content
+#   and never looks at who authored a commit.
+#
+#   That blind spot is not hypothetical. This repo's history carries an
+#   employer's name and work email address in the author and committer fields
+#   of eight commits on main, and in three merge subjects, where no content
+#   scan could see them. bin/env-scan reported the repo clean throughout.
+#
+#   Two checks, per commit in a range:
+#     identity   author and committer must each match an allow pattern in
+#                identities.yaml. An ALLOW list, so an employer nobody wrote
+#                down in advance still fails.
+#     message    the subject and body must not match a term in
+#                .blocklist.local. Catches a fork name in a merge subject and
+#                an employer address in a Co-Authored-By trailer.
+#
+#   Only the range is scanned, never all of history. History already contains
+#   what it contains and cannot be changed without rewriting a published
+#   branch; a gate that failed on it would be red forever and would be turned
+#   off within a day. This one fails only on what a push or pull request ADDS.
+#
+#   The offending value is never printed, only the commit and which field.
+#   CI logs on a public repo are public, so a gate that echoed the address
+#   would publish the very string it exists to keep out.
+#
+# OPTIONS:
+#   --range RANGE   Commits to scan, any git range (default origin/main..HEAD)
+#   --conf FILE     Identity allow list (default $BU/identities.yaml)
+#   --records FILE  Read the commits from FILE ("-" is stdin) instead of from
+#                   git, so a commit that exists only on GitHub can be checked
+#                   with the same rules. A record is the SHA, the author, the
+#                   committer and the message, each ended by the control
+#                   character 0x1f, and the whole record ended by 0x1e; author
+#                   and committer are written "Name <email>", as the range
+#                   form compares them. --range is not used. The gh backend of
+#                   create_release.sh checks the changelog commit it makes
+#                   through the API this way.
+#   -q, --quiet     Print findings only, no summary line when clean
+#   -h, --help      Show this help
+#
+# ENVIRONMENT:
+#   BU   The repo to scan (set by env.sh; defaults to this script's repo)
+#
+# EXIT CODES:
+#   0 - Clean
+#   1 - Findings
+#   2 - Bad usage, or a config that cannot be read
+#
+# FAILURE MODES:
+#   identities.yaml missing or unparseable  exit 2, scan nothing. Fails CLOSED:
+#                                           an unreadable allow list must never
+#                                           read as "allow everything".
+#   .blocklist.local absent                 identity check still runs, message
+#                                           check is skipped and says so. This
+#                                           is the state of every pull request
+#                                           from a FORK, where repository
+#                                           secrets are unavailable.
+#   RANGE resolves to no commits            clean, exit 0
+#   RANGE is not a valid range              exit 2
+#
+# USAGE:
+#   env-scan-commits                                  # origin/main..HEAD
+#   env-scan-commits --range HEAD~5..HEAD
+#   env-scan-commits --range "$BEFORE..$AFTER" -q     # in CI
+#
+# =============================================================================
+set -uo pipefail
+
+: "${BU:=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)}"
+source "$BU/lib/common.bash"
+handle_help "$@"
+# shellcheck source=../lib/yaml-subset.bash
+source "$BU/lib/yaml-subset.bash"
+# shellcheck source=../lib/scan-patterns.bash
+source "$BU/lib/scan-patterns.bash"
+
+RANGE="origin/main..HEAD"
+RECORDS=""
+CONF="$BU/identities.yaml"
+QUIET=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --range) [ $# -ge 2 ] || { err "--range needs a value"; exit 2; }; RANGE="$2"; shift 2 ;;
+        --conf)  [ $# -ge 2 ] || { err "--conf needs a value";  exit 2; }; CONF="$2";  shift 2 ;;
+        --records) [ $# -ge 2 ] || { err "--records needs a file, or - for stdin"; exit 2; }; RECORDS="$2"; shift 2 ;;
+        -q|--quiet) QUIET=1; shift ;;
+        *) err "unknown argument: $1"; exit 2 ;;
+    esac
+done
+
+cd "$BU" || { err "cannot enter $BU"; exit 2; }
+
+# --- the allow list ----------------------------------------------------------
+# Fails closed: no file, or a file outside the subset, stops the scan rather
+# than leaving ALLOW empty, which would reject everything, or unchecked, which
+# would accept everything.
+[ -f "$CONF" ] || { err "identity allow list not found: $CONF"; exit 2; }
+if ! FLAT="$(yaml_subset_parse "$CONF" 1)"; then
+    err "$CONF is not readable as an identity allow list"
+    exit 2
+fi
+ALLOW=()
+while IFS=$'\t' read -r key val; do
+    [ "$key" = "allow[]" ] || continue
+    ALLOW+=("$val")
+done <<< "$FLAT"
+if [ "${#ALLOW[@]}" -eq 0 ]; then
+    err "$CONF lists no identities under \"allow:\""
+    exit 2
+fi
+
+BLOCK_RE="$(blocklist_pattern "$BU")"
+
+# --- the commits --------------------------------------------------------------
+# Two sources, one set of checks: a git range, or records handed in (see
+# --records). emit_idents prints "sha US author US committer", one line per
+# commit; emit_messages prints "sha US message RS", one per commit.
+if [ -n "$RECORDS" ]; then
+    REC_FILE="$(mktemp "${TMPDIR:-/tmp}/env-scan-commits.XXXXXX")" || { err "cannot create a temp file"; exit 2; }
+    trap 'rm -f "$REC_FILE"' EXIT
+    if [ "$RECORDS" = "-" ]; then cat > "$REC_FILE"
+    elif [ -f "$RECORDS" ]; then cp "$RECORDS" "$REC_FILE"
+    else err "records file not found: $RECORDS"; exit 2; fi
+    COUNT="$(awk -v RS='\036' -F'\037' 'NF >= 3 { n++ } END { print n + 0 }' "$REC_FILE")"
+    if [ "$COUNT" -eq 0 ]; then
+        err "no commit records in $RECORDS (a record is sha, author, committer, message, each ended by 0x1f, and the record by 0x1e)"
+        exit 2
+    fi
+    emit_idents()   { awk -v RS='\036' -F'\037' 'NF >= 3 { printf("%s\037%s\037%s\n", $1, $2, $3) }' "$REC_FILE"; }
+    emit_messages() { awk -v RS='\036' -F'\037' 'NF >= 4 { printf("%s\037%s\036", $1, $4) }' "$REC_FILE"; }
+else
+    if ! SHAS="$(git rev-list "$RANGE" 2>/dev/null)"; then
+        err "not a usable commit range: $RANGE"
+        exit 2
+    fi
+    if [ -z "$SHAS" ]; then
+        [ "$QUIET" -eq 1 ] || printf 'env-scan-commits: no commits in %s\n' "$RANGE"
+        exit 0
+    fi
+    COUNT="$(printf '%s\n' "$SHAS" | wc -l | tr -d ' ')"
+    emit_idents()   { git log --format="%H%x1f%an <%ae>%x1f%cn <%ce>" "$RANGE"; }
+    emit_messages() { git log --format="%H%x1f%B%x1e" "$RANGE"; }
+fi
+
+# --- checks ------------------------------------------------------------------
+id_allowed() {
+    local who="$1" p
+    for p in "${ALLOW[@]}"; do
+        printf '%s' "$who" | grep -qiE -- "$p" && return 0
+    done
+    return 1
+}
+
+findings=0
+report() { printf '  [%s] %s %s\n' "$1" "${2:0:8}" "$3"; findings=$((findings + 1)); }
+
+# Identities: one line per commit. A name or an address cannot contain a
+# newline, so a line-per-commit read is safe here.
+while IFS=$'\x1f' read -r sha author committer; do
+    [ -n "$sha" ] || continue
+    id_allowed "$author"    || report identity "$sha" "author is not in $(basename "$CONF")"
+    id_allowed "$committer" || report identity "$sha" "committer is not in $(basename "$CONF")"
+done < <(emit_idents)
+
+# Messages: a body spans lines, so records are separated by \x1e instead.
+if [ -n "$BLOCK_RE" ]; then
+    while IFS= read -r -d $'\x1e' record; do
+        sha="${record%%$'\x1f'*}"
+        msg="${record#*$'\x1f'}"
+        [ -n "$sha" ] || continue
+        printf '%s' "$msg" | grep -qiE -- "$BLOCK_RE" \
+            && report message "$sha" "message matches a blocklist term"
+    done < <(emit_messages)
+fi
+
+# --- summary -----------------------------------------------------------------
+if [ "$findings" -gt 0 ]; then
+    printf 'env-scan-commits: %d finding(s) in %d commit(s).\n' "$findings" "$COUNT"
+    printf 'Rewrite the offending commits with a listed identity, or add the\n'
+    printf 'identity to %s if it belongs in a public repo.\n' "$(basename "$CONF")"
+    exit 1
+fi
+if [ "$QUIET" -eq 0 ]; then
+    if [ -n "$BLOCK_RE" ]; then
+        printf 'env-scan-commits: clean (%d commit(s), identity and message)\n' "$COUNT"
+    else
+        printf 'env-scan-commits: clean (%d commit(s), identity only - no blocklist available)\n' "$COUNT"
+    fi
+fi
+exit 0

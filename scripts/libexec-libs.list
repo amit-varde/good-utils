@@ -1,0 +1,6 @@
+# Libraries that gu (plugins/gu/libexec) reads at run time. One file name per line,
+# relative to lib/. scripts/sync-libexec-libs.sh copies these into the plugin.
+main-checkout.bash
+release-conf.bash
+yaml-subset.bash
+scan-patterns.bash
