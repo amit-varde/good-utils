@@ -1,0 +1,23 @@
+# Terms the scan should flag, one case-insensitive extended regex per line.
+# Copy this file to .blocklist.local (git-ignored, per machine) and edit it. Lines
+# starting with # and empty lines are ignored. The terms below are placeholders.
+#
+# Consumed by bin/env-scan (and so by scripts/scan.sh and the pre-commit hook)
+# and by scripts/export-*.sh. Put your employer, project and host names here:
+# this file is the only thing standing between those names and a public commit.
+#
+# Keep ONE of these per repo, in the main checkout. It is git-ignored, so it
+# does not travel into a linked worktree; blocklist_file() falls back to the
+# main working tree's copy, so every worktree of the repo is covered without a
+# second copy to keep in step. A worktree's own copy still wins if you add one.
+#
+# CI is the exception, and the one copy you do have to maintain: it reads the
+# ENV_BLOCKLIST repository secret, and editing this file does not update it.
+#   grep -vE '^[[:space:]]*(#|$)' .blocklist.local | gh secret set ENV_BLOCKLIST -R <owner>/<repo>
+# Secrets also never reach a pull request from a fork, so the category is
+# skipped on those runs. When it is skipped the scan still passes and says so
+# in its summary line - read it; absence looks like success.
+acme-corp
+internal-project-name
+your\.name@
+/Users/yourname

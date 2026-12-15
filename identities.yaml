@@ -1,0 +1,47 @@
+# -----------------------------------------------------------------------------
+# File: identities.yaml
+# Description: The commit identities allowed to appear in this repo's history.
+# -----------------------------------------------------------------------------
+# Read by bin/env-scan-commits through lib/yaml-subset.bash with lists on. It
+# is PARSED, not sourced, so it cannot run commands.
+#
+# WHY THIS FILE EXISTS
+#   bin/env-scan reads file CONTENT and never looks at who authored a commit.
+#   That blind spot let an employer's name and work email address into this
+#   public repo's history through the author and committer fields, where no
+#   content scan could see them. This file closes it: a commit whose author or
+#   committer is not listed here fails CI.
+#
+#   It is an ALLOW list, not a block list, on purpose. A block list only stops
+#   the employers you already thought of; the next job brings a name nobody
+#   wrote down. Listing the few identities that are correct fails closed for
+#   every other one, including the ones that do not exist yet.
+#
+#   It is tracked, unlike .blocklist.local, because every identity named here
+#   is public in this repo's history anyway. There is nothing to hide, and a
+#   git-ignored policy file would not reach a pull request from a fork - which
+#   is exactly where the leak came from.
+#
+# FORMAT
+#   One case-insensitive extended regex per list item, matched against the
+#   whole "Name <email>" string. Anchor with ^...$ unless you mean a substring.
+#   Escape the regex metacharacters in an address: . becomes \. and + becomes
+#   \+ . Quote every item, so a leading character is never read as YAML.
+#
+#   Accepted subset, and nothing else: "key:" at the left margin followed by
+#   "  - value" items indented two spaces, blank lines, and "#" comments. A
+#   line outside it is an ERROR that stops the scan rather than a line that is
+#   skipped: an allow list that read a mistyped entry as empty would let every
+#   identity through, which is the failure this file exists to prevent.
+#
+# ADDING AN IDENTITY
+#   Add the line, then run: bin/env-scan-commits --range origin/main..HEAD
+#   Prefer a GitHub noreply address. An employer-issued address belongs in an
+#   employer's repo, never here.
+# -----------------------------------------------------------------------------
+
+allow:
+  # Amit Varde, GitHub noreply address. Preferred: carries no employer domain.
+  - '^Amit Varde <40674136\+amit-varde@users\.noreply\.github\.com>$'
+  # GitHub itself, as the committer of merge commits made through the web UI.
+  - '^GitHub <noreply@github\.com>$'

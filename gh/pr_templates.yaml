@@ -1,0 +1,46 @@
+# -----------------------------------------------------------------------------
+# File: env/gh/pr_templates.yaml
+# Description: Where each pull request template is installed in a repo.
+# -----------------------------------------------------------------------------
+# Read by tools/gh_pr_template.sh through lib/gh-conf.bash. It is PARSED, not
+# sourced, so it cannot run commands. Same subset as gh/branchset_rules.yaml.
+#
+# GitHub has two template mechanisms and this config uses both:
+#   .github/pull_request_template.md     the default, filled in for EVERY pull
+#                                        request with no action from the author
+#   .github/PULL_REQUEST_TEMPLATE/*.md   a chooser, reached by appending
+#                                        ?template=feature.md to the compare URL
+#
+# A chooser directory alone would mean no template is applied automatically,
+# which in practice means no template at all. So "default" goes to the file and
+# the rest go to the directory.
+#
+#   tools/gh_pr_template.sh --list
+#   tools/gh_pr_template.sh --dry-run
+#   tools/gh_pr_template.sh --template bug --no-push
+#
+# `source` is relative to gh/, `dest` is relative to the target repo's root.
+# Add a template by dropping the file in gh/ and adding a section here; the
+# script carries no list of its own.
+# -----------------------------------------------------------------------------
+
+# The branch the change is committed on. The script never commits to a repo's
+# default branch, and appends -<n> if this name is taken.
+branch_prefix: chore/pr-templates
+
+# Commit subject. Matches the naming_conventions ruleset in
+# gh/branchset_rules.yaml, so the script's own commit passes the rule it helps
+# install.
+commit_message: 'chore: add pull request templates'
+
+default:
+  source: pull_request_template.md
+  dest: .github/pull_request_template.md
+
+feature:
+  source: pull_request_feature_template.md
+  dest: .github/PULL_REQUEST_TEMPLATE/feature.md
+
+bug:
+  source: pull_request_bugs_template.md
+  dest: .github/PULL_REQUEST_TEMPLATE/bug.md

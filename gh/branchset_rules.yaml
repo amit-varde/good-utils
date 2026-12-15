@@ -1,0 +1,266 @@
+# -----------------------------------------------------------------------------
+# File: env/gh/branchset_rules.yaml
+# Description: GitHub repository rulesets for a public repo, as config.
+# -----------------------------------------------------------------------------
+# Read by tools/gh_ruleset.sh through lib/gh-conf.bash. It is PARSED, not
+# sourced, so it cannot run commands.
+#
+# Rulesets replace legacy branch protection: they are layered, and one repo can
+# carry several targeting branches, tags and pushes at once. Each left-margin
+# name below is one ruleset, applied by name:
+#
+#   tools/gh_ruleset.sh --list
+#   tools/gh_ruleset.sh --enable default_branch release_tags
+#   tools/gh_ruleset.sh --enable-all --dry-run
+#   tools/gh_ruleset.sh --disable naming_conventions
+#
+# Accepted subset, and nothing else:
+#   * "name:" at the left margin opens a ruleset
+#   * "  key: value" indented two spaces is one of its settings
+#   * "  key:" then "    - value" lines indented four spaces is a list
+#   * blank lines, and "#" comment lines
+#   * a value may be bare, 'single-quoted' or "double-quoted"
+#   * on a bare value, whitespace followed by "#" starts a trailing comment
+#
+# No tabs, no third level of nesting, no anchors, no flow collections ({} []),
+# no block scalars, no duplicate keys and no empty values. A line outside the
+# subset is an ERROR that stops the script, never a line that is skipped: a
+# ruleset built from a mistyped key would leave a public repo looking protected
+# while it is not. That is the failure this file exists to prevent.
+#
+# QUOTE EVERY PATTERN. A bare value treats " #" as the start of a comment, and
+# a value opening with [ { & * | > is refused as YAML syntax. Single quotes are
+# the safe spelling for a regex.
+#
+# The repo slug is deliberately NOT here. env.conf is this repo's one source of
+# truth for it (ENV_REPO), and tools/gh_ruleset.sh takes its target from --repo
+# or from the repo holding $PWD. A slug in this file would be a second copy to
+# disagree with the first, and a governance change applied to the wrong repo.
+#
+# Rule key names are GitHub's own rule `type` values, so the mapping to the API
+# is one to one. Nested API parameters are flattened with a prefix, because the
+# subset is two key levels: pr_* become the pull_request rule's parameters and
+# status_checks* the required_status_checks rule's.
+#
+# KEYS, by target
+#   every ruleset   target        branch | tag | push
+#                   enforcement   active | evaluate | disabled
+#                   description   free text, shown in the GitHub UI
+#                   bypass_actors list of "actor_type:actor_id:bypass_mode"
+#   branch and tag  include       list of ref patterns; ~DEFAULT_BRANCH and
+#                                 ~ALL are GitHub's own wildcards
+#                   exclude       list of ref patterns
+#                   creation, update, deletion, non_fast_forward,
+#                   required_linear_history, required_signatures   booleans
+#                   pr_required_approvals            a count; opens the
+#                                                    pull_request rule
+#                   pr_dismiss_stale_reviews         boolean
+#                   pr_require_code_owner_review     boolean
+#                   pr_require_thread_resolution     boolean
+#                   pr_require_last_push_approval    boolean
+#                   pr_require_extra_approval_unattributed   boolean
+#                   status_checks                    list of check names; opens
+#                                                    the required_status_checks
+#                                                    rule
+#                   status_checks_strict             boolean: branches must be
+#                                                    up to date before merging
+#                   branch_name_pattern,
+#                   commit_message_pattern,
+#                   commit_author_email_pattern,
+#                   committer_email_pattern,
+#                   tag_name_pattern                 a pattern, plus optional
+#                                                    <key>_operator (regex,
+#                                                    starts_with, ends_with,
+#                                                    contains; default regex)
+#                                                    and <key>_negate (boolean)
+#   push            max_file_size_mb                 a cap in MB
+#                   restricted_file_extensions       list, e.g. .exe
+#                   restricted_file_paths            list, e.g. a/**
+#
+# NOT EVERY RULE IS AVAILABLE ON EVERY REPO. Push rulesets (the three push keys
+# above) are organization-owned repositories only; on a user-owned repo the API
+# refuses them. "evaluate" enforcement and some metadata rules need a paid
+# plan. tools/gh_ruleset.sh reports GitHub's own refusal with the ruleset name
+# and carries on with the rest, rather than hiding it or stopping the run.
+#
+# bypass_actors is EMPTY ON PURPOSE in every ruleset below. A bypass list is
+# the hole in the fence, so it starts shut. To open one, add a list item
+# "actor_type:actor_id:bypass_mode", where actor_type is RepositoryRole,
+# OrganizationAdmin, Team or Integration, bypass_mode is "always" or
+# "pull_request", and actor_id is the numeric id - for an app, the one in
+# `gh api repos/OWNER/REPO/installations --jq '.installations[].app_id'`.
+# -----------------------------------------------------------------------------
+
+# 1. Default branch protection.
+# Stops history rewrites and sends every change, including an outside
+# contributor's, through a reviewed pull request with CI green.
+default_branch:
+  description: 'Default branch: reviewed PRs, green CI, no force pushes'
+  target: branch
+  enforcement: active
+  include:
+    - ~DEFAULT_BRANCH
+  # Nobody deletes the trunk, and its history is append-only.
+  deletion: true
+  non_fast_forward: true
+  # Zero approvals, deliberately. The pull_request rule is still ON: every
+  # change to the trunk goes through a pull request with CI green, the history
+  # stays readable, and the PR is the audit record. What is NOT required is a
+  # second pair of eyes - because this repo has one maintainer, and GitHub does
+  # not let an author approve their own pull request. Setting this to 1 here
+  # does not buy review; it locks the only maintainer out of their own trunk,
+  # which is then "fixed" by adding a bypass actor - a permanent hole in the
+  # fence traded for a rule that was never enforceable.
+  #
+  # Raise this to 1 the day a second maintainer can approve, and not before.
+  # An organization fork with reviewers should do exactly that.
+  pr_required_approvals: 0
+  pr_dismiss_stale_reviews: true
+  pr_require_thread_resolution: true
+  # Routes .github/workflows/ and friends to their owners. Needs a CODEOWNERS
+  # file to do anything; harmless, and inert, until there is one.
+  pr_require_code_owner_review: true
+  # GitHub defaults this to TRUE when it is not sent. True means a commit it
+  # cannot attribute to a GitHub account needs an extra approval - and on a
+  # one-maintainer repo that is an approval nobody can give, which is the same
+  # lockout pr_required_approvals above exists to avoid. Sent explicitly so a
+  # re-run cannot quietly put it back.
+  pr_require_extra_approval_unattributed: false
+  pr_require_last_push_approval: false
+  # JOB names, not the workflow name. This was wrong on first write and PR #21
+  # is how it was found: the value was "ci", which is the workflow's `name:` in
+  # .github/workflows/ci.yml - but a required status check matches the name of
+  # a CHECK RUN, and a workflow's check runs are named after its jobs. No check
+  # named "ci" is ever produced, so the rule could never be satisfied and every
+  # pull request stayed BLOCKED with all four jobs green.
+  #
+  # Not to be confused with release.yaml's `release.workflow: ci`, which is
+  # correct as it stands: create_release.sh looks a workflow up through the
+  # Actions API, which does key on the workflow name. Two different lookups,
+  # two different names - do NOT "keep them in step".
+  #
+  # These are the `name:` of each job in ci.yml, with the test matrix expanded.
+  # Renaming a job, or changing the matrix os list, renames its check and
+  # breaks this rule until the name here follows. tests/test-yaml-subset.sh
+  # expands ci.yml's job names and compares, so the drift fails there rather
+  # than on a pull request that can never merge.
+  status_checks:
+    - secret and PII scan
+    - shell syntax and shellcheck
+    - tests (ubuntu-latest)
+    - tests (macos-latest)
+  # Off: on a repo with few merges a day it only forces reruns. Turn it on if
+  # semantic merge conflicts start landing on main.
+  status_checks_strict: false
+  # Off: this repo merges pull requests as merge commits.
+  required_linear_history: false
+  bypass_actors:
+
+# 2. Release tag immutability.
+# A published tag is what another repo pins as a submodule (see release.yaml
+# and bin/pin-env-repo.sh). Moving or deleting one breaks every consumer and is
+# the shape a supply-chain attack takes, so a tag is write-once.
+release_tags:
+  description: 'Published release tags cannot be moved or deleted'
+  target: tag
+  enforcement: active
+  include:
+    - refs/tags/v*
+  update: true
+  deletion: true
+  # Creation stays open: create_release.sh pushes the tag as the author, and
+  # closing this would need a bypass actor for it - a bigger hole than the one
+  # it shuts.
+  creation: false
+  bypass_actors:
+
+# 3. Repository hygiene, on push.  COMMENTED OUT - NOT SHIPPED.
+# Keeps binaries, archives and build output out of git history, where they
+# cannot be taken back out, and protects the paths that decide what CI runs.
+#
+# Why it is commented out rather than present. Push rulesets are
+# ORGANIZATION-OWNED REPOS ONLY (see the note at the top of this file). This
+# repo is user-owned, so GitHub refuses this one ruleset, and shipping it
+# active would mean every `--enable-all` here ends in a reported failure and a
+# non-zero exit - training the reader to ignore the exit code of a governance
+# tool, which is worse than not declaring the rule.
+#
+# It is kept in full, as comments, because the intent is part of the policy:
+# whoever moves this repo into an organization should not have to rediscover
+# it. To turn it on there, uncomment the block below and run:
+#
+#   tools/gh_ruleset.sh --repo <org>/<name> --enable repo_hygiene
+#
+# `enforcement: disabled` is NOT the mechanism used here: GitHub refuses a push
+# ruleset on a user-owned repo at creation, whatever its enforcement, so a
+# disabled-but-present block would still fail. Commenting it out is the only
+# form that is inert on this repo and complete for an org.
+#
+# repo_hygiene:
+#   description: 'Block large files, build artifacts and workflow tampering'
+#   target: push
+#   enforcement: active
+#   max_file_size_mb: 25
+#   restricted_file_extensions:
+#     - .exe
+#     - .dmg
+#     - .zip
+#     - .jar
+#   restricted_file_paths:
+#     - .github/workflows/**
+#     - .github/CODEOWNERS
+#   bypass_actors:
+
+# 4. Branch and commit naming.  COMMENTED OUT - NOT SHIPPED.
+#
+# Why it is commented out. Verified against the live API on 2026-12-03:
+# GitHub refuses the whole metadata rule family on this repo with
+#   422 Validation Failed: Invalid rule 'branch_name_pattern'
+# Metadata pattern rules (branch_name_pattern, commit_message_pattern,
+# tag_name_pattern, the email patterns) need an organization or a paid plan.
+# This was isolated, not guessed: commit_message_pattern alone is refused too,
+# and so is branch_name_pattern with enforcement: active - so it is neither
+# the regexes below nor evaluate mode, but the rule type itself.
+#
+# Same treatment as repo_hygiene above, for the same reason: shipping a rule
+# this repo cannot accept would make every --enable-all here exit non-zero,
+# which teaches the reader to ignore the exit code of a governance tool.
+#
+# Kept in full because the patterns are the hard-won part. To turn it on where
+# the plan allows it, uncomment the block and run:
+#
+#   tools/gh_ruleset.sh --repo <org>/<name> --enable naming_conventions
+#
+# enforcement: evaluate - it reports what it WOULD have blocked without
+# blocking anything. Read the rule insights in the GitHub UI for a few days,
+# then switch to active. A naming regex turned on blind is the one that stops a
+# release at the worst moment - and the commit rule below is a change of
+# convention, not a description of this repo's history, so it has more to
+# report than the others before it is safe to enforce.
+# naming_conventions:
+#   description: 'Branch and commit message conventions (evaluate first)'
+#   target: branch
+#   enforcement: evaluate
+#   include:
+#     - refs/heads/**
+#   exclude:
+#     - ~DEFAULT_BRANCH
+#   # Any lower-case prefix, then something after the slash. Deliberately not a
+#   # list of prefixes: branches here are named by the tool that made them -
+#   # claude/* from Claude Code, send/* from /gu-fork-sync, cursor/* from Cursor
+#   # - and an enumerated list breaks the day a new one appears. What this
+#   # actually catches is the bare, prefixless branch name.
+#   branch_name_pattern: '^[a-z][a-z0-9._-]*/.+'
+#   # Conventional commits, going forward. Note this is a CHANGE of convention:
+#   # 3 of the first 60 commits on main match it, the rest are imperative
+#   # sentence case. A ruleset only evaluates commits being pushed, so history is
+#   # not affected - but this is why the ruleset ships as "evaluate".
+#   #
+#   # "Merge .+" is not decoration. Pull requests here land as merge commits, and
+#   # "Merge pull request #18 from owner/branch" can never match a conventional
+#   # prefix, so without this arm the rule would flag every merge GitHub makes.
+#   commit_message_pattern: '^((feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(.+\))?: .+|Merge .+)'
+#   # Off: signing is a per-machine setup step, and turning it on here before
+#   # every machine can sign locks the author out of their own repo.
+#   required_signatures: false
+#   bypass_actors:
