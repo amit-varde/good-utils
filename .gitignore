@@ -1,0 +1,14 @@
+# Local worktrees (managed by gu worktree)
+.claude/worktrees/
+
+# Secrets and local-only configuration. The blocklist is a per-machine copy of the
+# ENV_BLOCKLIST repository secret and must never be committed.
+.env
+.env.*
+.blocklist.local
+
+# Build output
+dist/
+
+# macOS
+.DS_Store
