@@ -7,7 +7,7 @@ Git and GitHub workflow skills for Claude Code, and the `gu` command behind them
 | Path | Holds |
 |---|---|
 | `.claude-plugin/plugin.json` | Plugin id `gu`, display name `good-utils`, version |
-| `skills/<name>/SKILL.md` | 27 skills, run as `/gu:<name>` (for example `/gu:status`, `/gu:push`, `/gu:merge`) |
+| `skills/<name>/SKILL.md` | 29 skills, run as `/gu:<name>` (for example `/gu:status`, `/gu:push`, `/gu:merge`) |
 | `bin/gu` | The command. On Claude's PATH while the plugin is enabled; skills call plain `gu` |
 | `libexec/` | What `gu` runs: `cmd/` (one file per command), `lib.sh`, `lib/`, `hooks/`, `CONVENTIONS.md` |
 | `VERSION` | The version `gu --version` prints. Must equal the version in `plugin.json` |
