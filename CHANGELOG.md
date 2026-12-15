@@ -44,14 +44,15 @@ act once. Nothing in 0.1.0 is breaking for a first-time user.
 - Shell utilities: `env-scan` and `env-scan-commits` (secret, path, email and blocklist scans of files and
   commit identities), `fname`, `fu-dos2unix`, `fu-open`, `fu-split-file`, `run-cmd`, `run-make`, `run-py`,
   `pydev`, `pypi-setup-project`, `pypi-validate-project`, `env-check` and `env-check-path`.
+- `gu fork --status` reads follow-ups from an optional `.gu/fork.yaml` in the fork (`watch` entries are
+  regular expressions over incoming files, `hint` entries say what to do). It replaces the setup wiring
+  for env's own repository that was written into the command. A hint is text and is never run.
 - CI that fails closed: file, commit and pull request text scans plus gitleaks, shellcheck, the
   tests on Linux and macOS, `claude plugin validate --strict`, and an install of the plugin on a clean
   machine.
 
 ### Known gaps
 
-- `gu fork` and the `fork-sync` skill still contain wiring for the env repository's own setup. A later
-  change makes them generic.
 - Twelve of env's tests were not imported because they depended on env-only files. They return rewritten
   against `gu <command>`.
 - No Homebrew formula and no release tarball yet.

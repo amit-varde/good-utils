@@ -4,8 +4,8 @@
 #   Read-only. Role (fork or original), the upstream remote and whether pushing to it is disabled,
 #   behind/ahead of origin/<default> vs upstream/<default>, incoming commits (in the original, not
 #   in the fork), outgoing commits (in the fork, not in the original; patch-equivalent ones left out),
-#   files changed on both sides since they split, open sync/* and send/* PRs, and for the env repo
-#   ($BU) the incoming files that change machine wiring (re-run setup-env.sh).
+#   files changed on both sides since they split, open sync/* and send/* PRs, and the incoming files
+#   the repo asked to be told about in .gu/fork.yaml (see "Repo follow-ups" below).
 # wire [repo] [--upstream OWNER/NAME | --url URL]
 #   Add the `upstream` remote (from GitHub's parent link when not given) and disable pushing to it.
 # pull [repo] [--merge|--rebase] [--name BRANCH]
@@ -25,8 +25,23 @@
 #   For the original's owner: new worktree branch from origin/<default> with commits from a fetched
 #   fork cherry-picked (-x; authors are kept). Does not push.
 # Read-only: status, forks without --fetch (and --fetch only adds remote-tracking refs).
+#
+# Repo follow-ups (.gu/fork.yaml)
+#   A fork can need work after the original's files arrive: re-run a setup script, regenerate a lock
+#   file, restart a service. The fork says which incoming files matter and what to do, in
+#   .gu/fork.yaml at the root of its main checkout (committed in the fork; it is read from the
+#   checkout, never from upstream's branch, so it changes only through a reviewed sync PR). The file uses the two-level
+#   YAML subset of lib/yaml-subset.bash, no lists:
+#     watch:
+#       <label>: '<extended regex over repo-relative paths>'
+#     hint:
+#       <label>: '<one sentence telling the user what to do>'
+#   `status` prints, per label, how many incoming files match and the first 20, then the hint when
+#   at least one matches. A hint is TEXT for the user: gu never runs it. Unknown keys, a hint with no
+#   watch, a bad regex or a file outside the subset are reported on the `watch` line and do not stop
+#   the rest of `status`. No file means no follow-ups.
 
-FK_WIRING='^(setup-env\.sh|bootstrap\.sh|env\.sh|lib/|claude/settings\.json|claude/skills/|ssh/|dotfiles/|cursor/|tools/)'
+FK_CONF='.gu/fork.yaml'
 FK_NOPUSH='no_push--send-changes-with-a-PR'
 
 fk_repo_arg() {       # sets FK_ARGS (non-repo args) and FK_TOP from the first arg that is a repo
@@ -59,6 +74,43 @@ fk_fetch() {          # $1 top, remotes...
     GIT_TERMINAL_PROMPT=0 G "$top" fetch --prune --quiet "$r" || warn "fetch $r failed (network/sandbox?) - $r state may be stale"
   done
 }
+# fk_watch TOP DEF UDEF: print the follow-ups the repo asked for (see "Repo follow-ups" above).
+fk_watch() {
+  local top="$1" def="$2" udef="$3" conf rows rc bad incoming here
+  conf="$(fk_main "$top")/$FK_CONF"
+  if [ ! -f "$conf" ]; then kv watch "none ($FK_CONF is not in this repo)"; return 0; fi
+  if ! declare -F yaml_subset_parse >/dev/null 2>&1; then
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+    # shellcheck source=../lib/yaml-subset.bash
+    . "$here/lib/yaml-subset.bash"
+  fi
+  rows=$(yaml_subset_parse "$conf" 0 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then kv watch "$FK_CONF is invalid, so no follow-ups were checked: $rows"; return 0; fi
+  [ -n "$rows" ] || { kv watch "none ($FK_CONF has no watch entries)"; return 0; }
+  # Check the whole file before reporting any of it: a typo must not hide a watch.
+  # (No here-documents: CONVENTIONS.md keeps commands bash 3.2-safe.)
+  bad=$(printf '%s\n' "$rows" | awk -F '\t' '
+      $1 ~ /^watch\./ { w[substr($1, 7)] = 1; next }
+      $1 ~ /^hint\./  { h[substr($1, 6)] = 1; next }
+      { print "unknown key " $1 " (only watch.<label> and hint.<label> are read)"; bad = 1; exit }
+      END { if (!bad) for (l in h) if (!(l in w)) { print "hint." l " has no watch." l; break } }')
+  if [ -n "$bad" ]; then kv watch "$FK_CONF is invalid, so no follow-ups were checked: $bad"; return 0; fi
+  incoming=$(G "$top" diff --name-only "origin/$def" "upstream/$udef")
+  printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r key pat; do
+    case "$key" in watch.*) ;; *) continue ;; esac
+    label="${key#watch.}"
+    printf '' | grep -E -e "$pat" >/dev/null 2>&1
+    if [ $? -eq 2 ]; then kv "watch.$label" "invalid regular expression in $FK_CONF"; continue; fi
+    files=$(printf '%s\n' "$incoming" | grep -E -e "$pat")
+    n=$(printf '%s' "$files" | grep -c .)
+    kv "watch.$label" "$n incoming file(s) match"
+    [ "$n" -gt 0 ] || continue
+    printf '%s\n' "$files" | head -20 | sed 's/^/  /'
+    hint=$(printf '%s\n' "$rows" | awk -F '\t' -v k="hint.$label" '$1 == k { print $2; exit }')
+    [ -z "$hint" ] || kv "hint.$label" "$hint"
+  done
+}
+
 fk_main() {           # $1 top -> main checkout
   dirname "$(commondir "$1")"
 }
@@ -139,14 +191,7 @@ fk_status() {
     kv overlap "no common history with upstream"
   fi
   kv checkout "$(fk_main "$top")  branch=$(branch "$(fk_main "$top")")  dirty=$(n_dirty "$(fk_main "$top")")  vs origin/$def=$(behind_ahead "$(fk_main "$top")" "origin/$def" HEAD)"
-  if [ -n "${BU:-}" ] && [ "$(cd "$(fk_main "$top")" && pwd -P)" = "$(cd "$BU" 2>/dev/null && pwd -P)" ]; then
-    kv env "yes (this is \$BU: after landing, update the checkout, run the tests and env-doctor)"
-    a=$(G "$top" diff --name-only "origin/$def" "upstream/$udef" | grep -E "$FK_WIRING")
-    kv wiring "$(printf '%s' "$a" | grep -c .) incoming file(s) that setup-env.sh wires into the machine"
-    [ -n "$a" ] && printf '%s\n' "$a" | head -20 | sed 's/^/  /'
-  else
-    kv env no
-  fi
+  fk_watch "$top" "$def" "$udef"
   if [ "$usegh" = 1 ]; then
     a=$(cd "$top" && ghq pr list --repo "$sl" --state open --json number,headRefName,url \
           --jq '.[] | select(.headRefName|test("^(sync|send|take)/")) | "#\(.number) \(.headRefName) \(.url)"' 2>&1) || a="unknown - $a"

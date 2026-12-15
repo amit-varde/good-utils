@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File: env/tests/test-gu-fork.sh
+# File: tests/test-gu-fork.sh
 # Description: gu fork against throwaway repos (an original, its fork, a clone). No network.
 # -----------------------------------------------------------------------------
 # Builds a temporary $WORK where "orig.git" plays the original on GitHub, "fork.git"
-# its fork, and work/demo the user's clone of the fork. Runs wire, status, pull
-# (clean, merge and conflict), land, send and take. gh is never called (--no-gh,
+# its fork, and work/demo the user's clone of the fork. Runs wire, status, the
+# repo's own follow-ups (.gu/fork.yaml), pull (clean, merge and conflict), land,
+# send and take. gh is never called (--no-gh,
 # or commands that do not need it). Nothing outside the temporary directory is touched.
 #
 # Usage: tests/test-gu-fork.sh
@@ -14,15 +15,9 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# The scripts under test resolve the repo from $BU. env.sh exports BU into
-# every configured shell, so without this a developer running the tests from
-# their own shell would silently test a DIFFERENT checkout. Pin it.
-export BU="$REPO"
-
 U="$REPO/plugins/gu/bin/gu"
 # TMPDIR ends with a slash on macOS, which would put "//" inside every path
-# built from it. bootstrap.sh and setup-env.sh normalise the paths they print,
-# so a "//" here compares a raw path against a normalised one and fails.
+# built from it, and the paths gu prints are normalised.
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/gu-fork-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -41,7 +36,7 @@ check() { # name, 0 to pass, [detail]
 has() { case "$1" in *"$2"*) echo 0 ;; *) echo 1 ;; esac; }
 gu() { # stdout in OUT, stderr in $T/err, status in RC
   RC=0
-  OUT=$(cd "$DEMO" && WORK="$WORK" BU="${GU_TEST_BU:-}" GU_COLOR=never bash "$U" "$@" 2>"$T/err") || RC=$?
+  OUT=$(cd "$DEMO" && WORK="$WORK" GU_COLOR=never bash "$U" "$@" 2>"$T/err") || RC=$?
 }
 commit() { # dir file text message
   printf '%s\n' "$3" > "$1/$2" && git -C "$1" add "$2" && git -C "$1" commit -q -m "$4"
@@ -115,6 +110,43 @@ gu fork pull --name sync/three
 check "exit non-zero" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 check "CONFLICT a.txt" "$([ "$(has "$OUT" CONFLICT)" = 0 ] && [ "$(has "$OUT" "  a.txt")" = 0 ] && echo 0 || echo 1)" "($OUT)"
 git -C "$DEMO/.claude/worktrees/sync/three" merge --abort
+
+echo "6b. repo follow-ups: .gu/fork.yaml says which incoming files matter"
+# State here: upstream has an unlanded edit to a.txt, so a.txt is the one incoming file.
+gu fork status --no-gh
+check "no .gu/fork.yaml: watch says none" "$(has "$OUT" "watch: none")" "($OUT)"
+check "no env or wiring lines are printed" "$([ "$(has "$OUT" "env:")" = 1 ] && [ "$(has "$OUT" "wiring")" = 1 ] && echo 0 || echo 1)" "($OUT)"
+mkdir -p "$DEMO/.gu"
+cat > "$DEMO/.gu/fork.yaml" <<'YAML'
+# what to tell me about when the original changes
+watch:
+  docs: '^a\.'
+  unrelated: '^zzz/'
+hint:
+  docs: 'touch HINT-WAS-RUN'
+YAML
+gu fork status --no-gh
+check "exit 0" "$RC" "($(cat "$T/err"))"
+check "the matching watch counts its file" "$(has "$OUT" "watch.docs: 1 incoming file(s) match")" "($OUT)"
+check "the matching file is listed" "$(has "$OUT" "  a.txt")"
+check "the hint is printed" "$(has "$OUT" "hint.docs: touch HINT-WAS-RUN")" "($OUT)"
+check "a watch with no match counts 0" "$(has "$OUT" "watch.unrelated: 0 incoming file(s) match")" "($OUT)"
+check "a watch with no match prints no hint" "$([ "$(has "$OUT" "hint.unrelated")" = 1 ] && echo 0 || echo 1)"
+check "a hint is text: gu never runs it" "$([ ! -e "$DEMO/HINT-WAS-RUN" ] && [ ! -e "$PWD/HINT-WAS-RUN" ] && echo 0 || echo 1)"
+printf 'watch:\n  docs: "("\n' > "$DEMO/.gu/fork.yaml"
+gu fork status --no-gh
+check "a bad regex is reported, status still exits 0" "$([ "$RC" -eq 0 ] && [ "$(has "$OUT" "invalid regular expression")" = 0 ] && echo 0 || echo 1)" "($OUT)"
+printf 'watch:\n  docs: "^a"\nextra:\n  x: y\n' > "$DEMO/.gu/fork.yaml"
+gu fork status --no-gh
+check "an unknown key invalidates the file, and the rest of status still prints" "$([ "$(has "$OUT" "unknown key extra.x")" = 0 ] && [ "$(has "$OUT" "incoming: 1 commit")" = 0 ] && echo 0 || echo 1)" "($OUT)"
+check "nothing was checked when the file is invalid" "$([ "$(has "$OUT" "watch.docs")" = 1 ] && echo 0 || echo 1)" "($OUT)"
+printf 'hint:\n  docs: "x"\n' > "$DEMO/.gu/fork.yaml"
+gu fork status --no-gh
+check "a hint with no watch is reported" "$(has "$OUT" "hint.docs has no watch.docs")" "($OUT)"
+printf 'watch:\n  docs: "^a"\n  docs: "^b"\n' > "$DEMO/.gu/fork.yaml"
+gu fork status --no-gh
+check "a file outside the YAML subset names the offending line" "$([ "$(has "$OUT" "is invalid")" = 0 ] && [ "$(has "$OUT" "fork.yaml:")" = 0 ] && echo 0 || echo 1)" "($OUT)"
+rm -rf "$DEMO/.gu"
 
 echo "7. land refuses a branch that is not a fast-forward"
 git -C "$DEMO" branch old-branch HEAD~1
