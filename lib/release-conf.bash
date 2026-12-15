@@ -41,6 +41,12 @@
 #   release_conf_keys PREFIX [FILE]   Child key names under PREFIX, one per line
 #                                     (a list's name is given without its "[]")
 #   release_conf_list KEY [FILE]      The items of the list under KEY, in order
+#   release_conf_aside [FILE]         The release.aside paths, one per line:
+#                                     untracked local paths the release moves
+#                                     out of the worktree. Prints nothing when
+#                                     there is no list. Returns 1, with a
+#                                     message, on an empty, absolute, "." or
+#                                     ".." path or one inside .git
 #
 #   KEY is the dotted path: "release_schema.tag_prefix", "release.draft",
 #   "release.workflow". Key names are lower_snake_case, except the three version
@@ -292,4 +298,21 @@ release_conf_list() {
     [ -n "$key" ] || die "release_conf_list needs a key"
     flat="$(release_conf_flat "$f")" || exit 1
     printf '%s\n' "$flat" | awk -F'\t' -v k="${key}[]" '$1 == k { print $2 }'
+}
+
+# release_conf_aside [FILE]: the release.aside list, checked. The release moves
+# each path into the repo's .git directory and back, so a path that is not a
+# plain relative path inside the worktree would move something it must not.
+release_conf_aside() {
+    local f="${1:-}" items p
+    items="$(release_conf_list release.aside "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        case "$p" in
+            ""|.|/*|..|../*|*/..|*/../*|.git|.git/*)
+                err "release.aside: \"$p\" is not allowed. Use a path inside the repo, relative to its top, that is not . or .git and has no .. in it."
+                return 1 ;;
+        esac
+        printf '%s\n' "$p"
+    done <<< "$items"
 }

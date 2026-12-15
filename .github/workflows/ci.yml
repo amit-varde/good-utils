@@ -182,6 +182,7 @@ jobs:
           ./tests/test-yaml-subset.sh
           ./tests/test-release-tag.sh
           ./tests/test-release-notes.sh
+          ./tests/test-release-libs.sh
 
       # The docs name only skills that exist, list every skill, and match the
       # install commands to the marketplace and plugin names.

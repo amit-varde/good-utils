@@ -49,6 +49,9 @@ act once. Nothing in 0.1.0 is breaking for a first-time user.
   for env's own repository that was written into the command. A hint is text and is never run.
 - `release.yaml`: the release settings `gu release` reads (tag prefix `v`, major version 0, the CI workflow
   that gates a tag), with tests for its reader, the YAML subset it uses, tag filtering and the version rule.
+- The release libraries `lib/release-{backend,git,gh,pr}.bash` (which tool performs a release, and the
+  release pull request), with an optional `release.aside` list in `release.yaml` for untracked local paths
+  to move out of the worktree during a release. The release script that uses them follows.
 - CI that fails closed: file, commit and pull request text scans plus gitleaks, shellcheck, the
   tests on Linux and macOS, `claude plugin validate --strict`, and an install of the plugin on a clean
   machine.
