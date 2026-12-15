@@ -4,7 +4,10 @@ name: ci
 on:
   push:
     branches: [main]
+  # "edited" re-runs the scan when the title or body changes, because the pull
+  # request text is scanned too (see the pr-text step).
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -71,6 +74,21 @@ jobs:
           echo "range: $RANGE"
           env BU="$PWD" bash bin/env-scan-commits --range "$RANGE"
 
+      # The title and body of a pull request live on GitHub, not in a commit, so
+      # neither scan above sees them. They are passed through the environment and
+      # written to files: never interpolated into the shell, which would let a
+      # crafted title run commands.
+      - name: pr-text (title and body)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -eu
+          printf '%s\n' "$PR_TITLE" > "$RUNNER_TEMP/pr-title.txt"
+          printf '%s\n' "$PR_BODY"  > "$RUNNER_TEMP/pr-body.txt"
+          env SCAN_ROOT="$PWD" bash scripts/check-pr-text.sh "$RUNNER_TEMP/pr-title.txt" "$RUNNER_TEMP/pr-body.txt"
+
       - name: gitleaks
         uses: gitleaks/gitleaks-action@v2
         env:
@@ -88,7 +106,7 @@ jobs:
       # scripts/shell-files.sh is the one definition of what a shell file is, and
       # holds the only exclusion list. A detector that returned nothing would turn
       # the lint job green while checking nothing, so a floor guards it. The tree
-      # carries 56 files; 40 trips only on a broken detector, not on ordinary churn.
+      # carries 65 files; 40 trips only on a broken detector, not on ordinary churn.
       - name: List the shell files the lint gate checks
         run: |
           set -eu
@@ -141,6 +159,9 @@ jobs:
       - name: the plugin layout holds together
         run: ./tests/test-gu-layout.sh
 
+      - name: pull request text is scanned, and never echoed
+        run: ./tests/test-check-pr-text.sh
+
       - name: gu fork
         run: ./tests/test-gu-fork.sh
 
@@ -157,3 +178,37 @@ jobs:
       # install commands to the marketplace and plugin names.
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
+
+  # A marketplace install copies plugins/gu alone into a cache. This job does what
+  # a user does, on a runner that has never seen the plugin: validate the manifests
+  # with the claude CLI, add this checkout as a marketplace, install gu@gu into a
+  # throwaway HOME, and run the installed copy. A file gu reaches outside
+  # plugins/gu passes every other job and breaks only here.
+  plugin:
+    name: plugin install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      # The claude CLI version the plugin was validated with. Raise it on purpose,
+      # in its own pull request, so a new CLI release cannot turn this job red
+      # on an unrelated change.
+      CLAUDE_CODE_VERSION: "2.1.181"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the claude CLI
+        run: |
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          claude --version
+
+      # CI is set by the runner, so a missing claude CLI fails this test instead of
+      # skipping it.
+      - name: validate, install on a clean HOME, run the installed copy
+        run: ./tests/test-plugin-install.sh
