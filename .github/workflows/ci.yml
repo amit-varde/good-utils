@@ -136,6 +136,11 @@ jobs:
       - name: gu ci --list shows what can be done
         run: ./tests/test-gu-ci-list.sh
 
+      # gu finds its files from the plugin directory, answers --prefix and --version,
+      # and the plugin's private copy of the libraries matches lib/.
+      - name: the plugin layout holds together
+        run: ./tests/test-gu-layout.sh
+
       - name: gu fork
         run: ./tests/test-gu-fork.sh
 

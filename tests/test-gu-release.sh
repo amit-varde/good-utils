@@ -18,7 +18,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export BU="$REPO"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
-U="$REPO/claude/skills/gu-common/bin/gu"
+U="$REPO/plugins/gu/bin/gu"
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/gu-release-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 [ -n "$T" ] && [ -d "$T" ] || { echo "cannot create a temp dir" >&2; exit 1; }
