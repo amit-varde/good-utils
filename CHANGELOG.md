@@ -47,6 +47,14 @@ act once. Nothing in 0.1.0 is breaking for a first-time user.
 - `gu fork --status` reads follow-ups from an optional `.gu/fork.yaml` in the fork (`watch` entries are
   regular expressions over incoming files, `hint` entries say what to do). It replaces the setup wiring
   for env's own repository that was written into the command. A hint is text and is never run.
+- The `bin/` tools run from an install, not only from a checkout. Each finds its libraries from its
+  own location, whatever `$BU` holds in your shell. `env-scan` and `env-scan-commits` take `--repo DIR`
+  and otherwise scan the repository you are in (`$BU` still names the repo when it is set, which keeps
+  CI and old callers working). `env-scan-commits` reads `identities.yaml` from the repo it scans, and
+  without one it stops with exit 2 (or take `--conf FILE`). `env-check` shows `(hidden)` for a variable
+  whose name contains TOKEN, SECRET, PASSWORD, PASSWD, KEY or CREDENTIAL (`--show` prints it), and
+  refuses a name that is not a plain identifier. `fu-open` has no built-in editor: a mapped app that is
+  not installed falls back to the system opener.
 - CI that fails closed: file, commit and pull request text scans plus gitleaks, shellcheck, the
   tests on Linux and macOS, `claude plugin validate --strict`, and an install of the plugin on a clean
   machine.

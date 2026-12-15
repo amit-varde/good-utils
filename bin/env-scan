@@ -21,6 +21,8 @@
 #   Adapted from github.com/amit-varde/env-kit (scripts/scan.sh).
 #
 # OPTIONS:
+#   --repo DIR       The repo to scan (default: $BU if set, else the git
+#                    repository you are in)
 #   --staged         Scan only what is staged (use in a pre-commit hook)
 #   --skip CATEGORY  Do not report this category (repeatable)
 #   --only CATEGORY  Report only this category (repeatable)
@@ -28,16 +30,20 @@
 #   -h, --help       Show this help
 #
 # ENVIRONMENT:
-#   BU   The repo to scan (set by env.sh; defaults to this script's repo)
+#   BU   The repo to scan when --repo is not given. It only ever names the
+#        repo to scan: the libraries always come from this script's own root,
+#        so an installed env-scan never reads them from another checkout.
 #
 # EXIT CODES:
 #   0 - Clean
 #   1 - Findings
-#   2 - Bad usage
+#   2 - Bad usage, or no repo to scan (not inside a git repository, and
+#       neither --repo nor $BU given)
 #
 # USAGE:
 #   env-scan                         # everything git would commit
 #   env-scan --staged                # pre-commit gate
+#   env-scan --repo ~/work/some-repo # a repo other than the current one
 #   env-scan --skip abs-path --skip email
 #   env-scan --only secret
 #   env-scan -h | --help
@@ -49,16 +55,22 @@
 # =============================================================================
 set -uo pipefail
 
-: "${BU:=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)}"
+# The libraries come from this script's own root. $BU is read once, below, as the
+# repo to scan, and is never used to find a library.
+SCAN_BU="${BU:-}"
+BU="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$BU/lib/common.bash"
 handle_help "$@"
 
 CATS_ALL="secret assign abs-path email blocklist"
-SKIP=""; ONLY=""; STAGED=0; QUIET=0
+SKIP=""; ONLY=""; STAGED=0; QUIET=0; REPO=""
 valid_cat() { case " $CATS_ALL " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --staged) STAGED=1 ;;
+        --repo)
+            [ $# -ge 2 ] || { err "--repo needs a directory"; exit 2; }
+            REPO="$2"; shift ;;
         --skip|--only)
             [ $# -ge 2 ] || { err "$1 needs a category (one of: $CATS_ALL)"; exit 2; }
             valid_cat "$2" || { err "Unknown category: $2 (one of: $CATS_ALL)"; exit 2; }
@@ -75,14 +87,26 @@ want() { # category -> 0 when it should be reported
     case " $ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac
 }
 
+# The repo to scan: --repo, else $BU as the caller set it, else the git repository
+# the shell is in. Never this script's own root, unless that is where you are.
+if [ -n "$REPO" ]; then TARGET="$REPO"
+elif [ -n "$SCAN_BU" ]; then TARGET="$SCAN_BU"
+elif TARGET="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$TARGET" ]; then :
+else
+    err "No repo to scan: run this inside a git repository, or pass --repo DIR"
+    exit 2
+fi
+[ -d "$TARGET" ] || { err "Not a directory: $TARGET"; exit 2; }
+TARGET="$(cd "$TARGET" && pwd)" || { err "Cannot enter $TARGET"; exit 2; }
+
 # Patterns and the blocklist live in one place; see lib/scan-patterns.bash.
 # shellcheck source=../lib/scan-patterns.bash
-SCAN_ROOT="$BU"
+SCAN_ROOT="$TARGET"
 source "$BU/lib/scan-patterns.bash"
 BLOCKLIST="$(blocklist_file)"
 BL="$(blocklist_pattern)"
 
-cd "$BU" || { err "Cannot enter $BU"; exit 2; }
+cd "$TARGET" || { err "Cannot enter $TARGET"; exit 2; }
 # The files to look at: what git would commit, else everything.
 if git rev-parse --git-dir >/dev/null 2>&1; then
     if [ "$STAGED" -eq 1 ]; then FILES="$(git diff --cached --name-only --diff-filter=ACMR)"

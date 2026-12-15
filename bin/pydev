@@ -42,7 +42,8 @@
 # =============================================================================
 set -euo pipefail
 
-: "${BU:=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)}"
+# The libraries come from this script's own root. An exported $BU never redirects them.
+BU="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$BU/lib/common.bash"
 handle_help "$@"
 

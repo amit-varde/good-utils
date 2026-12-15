@@ -31,7 +31,12 @@
 #
 # OPTIONS:
 #   --range RANGE   Commits to scan, any git range (default origin/main..HEAD)
-#   --conf FILE     Identity allow list (default $BU/identities.yaml)
+#   --repo DIR      The repo to scan (default: $BU if set, else the git
+#                   repository you are in)
+#   --conf FILE     Identity allow list (default identities.yaml at the top of
+#                   the repo being scanned; a relative path is read from that
+#                   repo). There is no built-in list, so a repo without one
+#                   must pass --conf, and the scan fails closed otherwise
 #   --records FILE  Read the commits from FILE ("-" is stdin) instead of from
 #                   git, so a commit that exists only on GitHub can be checked
 #                   with the same rules. A record is the SHA, the author, the
@@ -45,12 +50,14 @@
 #   -h, --help      Show this help
 #
 # ENVIRONMENT:
-#   BU   The repo to scan (set by env.sh; defaults to this script's repo)
+#   BU   The repo to scan when --repo is not given. It only ever names the
+#        repo to scan: the libraries always come from this script's own root,
+#        so an installed env-scan-commits never reads them from another checkout.
 #
 # EXIT CODES:
 #   0 - Clean
 #   1 - Findings
-#   2 - Bad usage, or a config that cannot be read
+#   2 - Bad usage, a config that cannot be read, or no repo to scan
 #
 # FAILURE MODES:
 #   identities.yaml missing or unparseable  exit 2, scan nothing. Fails CLOSED:
@@ -67,12 +74,16 @@
 # USAGE:
 #   env-scan-commits                                  # origin/main..HEAD
 #   env-scan-commits --range HEAD~5..HEAD
+#   env-scan-commits --repo ~/work/some-repo --conf ~/identities.yaml
 #   env-scan-commits --range "$BEFORE..$AFTER" -q     # in CI
 #
 # =============================================================================
 set -uo pipefail
 
-: "${BU:=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)}"
+# The libraries come from this script's own root. $BU is read once, below, as the
+# repo to scan, and is never used to find a library.
+SCAN_BU="${BU:-}"
+BU="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$BU/lib/common.bash"
 handle_help "$@"
 # shellcheck source=../lib/yaml-subset.bash
@@ -82,19 +93,33 @@ source "$BU/lib/scan-patterns.bash"
 
 RANGE="origin/main..HEAD"
 RECORDS=""
-CONF="$BU/identities.yaml"
+CONF=""
+REPO=""
 QUIET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --range) [ $# -ge 2 ] || { err "--range needs a value"; exit 2; }; RANGE="$2"; shift 2 ;;
         --conf)  [ $# -ge 2 ] || { err "--conf needs a value";  exit 2; }; CONF="$2";  shift 2 ;;
+        --repo)  [ $# -ge 2 ] || { err "--repo needs a directory"; exit 2; }; REPO="$2"; shift 2 ;;
         --records) [ $# -ge 2 ] || { err "--records needs a file, or - for stdin"; exit 2; }; RECORDS="$2"; shift 2 ;;
         -q|--quiet) QUIET=1; shift ;;
         *) err "unknown argument: $1"; exit 2 ;;
     esac
 done
 
-cd "$BU" || { err "cannot enter $BU"; exit 2; }
+# The repo to scan: --repo, else $BU as the caller set it, else the git repository
+# the shell is in. Never this script's own root, unless that is where you are.
+if [ -n "$REPO" ]; then TARGET="$REPO"
+elif [ -n "$SCAN_BU" ]; then TARGET="$SCAN_BU"
+elif TARGET="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$TARGET" ]; then :
+else
+    err "no repo to scan: run this inside a git repository, or pass --repo DIR"
+    exit 2
+fi
+[ -d "$TARGET" ] || { err "not a directory: $TARGET"; exit 2; }
+TARGET="$(cd "$TARGET" && pwd)" || { err "cannot enter $TARGET"; exit 2; }
+cd "$TARGET" || { err "cannot enter $TARGET"; exit 2; }
+[ -n "$CONF" ] || CONF="$TARGET/identities.yaml"
 
 # --- the allow list ----------------------------------------------------------
 # Fails closed: no file, or a file outside the subset, stops the scan rather
@@ -115,7 +140,7 @@ if [ "${#ALLOW[@]}" -eq 0 ]; then
     exit 2
 fi
 
-BLOCK_RE="$(blocklist_pattern "$BU")"
+BLOCK_RE="$(blocklist_pattern "$TARGET")"
 
 # --- the commits --------------------------------------------------------------
 # Two sources, one set of checks: a git range, or records handed in (see
