@@ -228,14 +228,17 @@ release_schema:
   Z: auto")"
 release_conf_schema_x "$f" >/dev/null; rc=$?
 check "X missing is also 3"            '[ "$rc" -eq 3 ]'
+# pick BAD KEY DEFAULT: the line BAD when it sets KEY, else "KEY: DEFAULT". A
+# function, because bash 3.2 cannot parse a case statement inside $( ).
+pick() { case "$1" in "$2":*) printf '%s' "$1" ;; *) printf '%s: %s' "$2" "$3" ;; esac; }
 for bad in "X: one" "X: 01" "X: -1" "X: 1.5" "Y: manual" "Z: 3" "Y: minor"; do
   # one line replaced, never added: the parser refuses a duplicate key
   f="$(conf "$DIRS
 release_schema:
   tag_prefix: v
-  $(case "$bad" in X:*) echo "$bad";; *) echo "X: 0";; esac)
-  $(case "$bad" in Y:*) echo "$bad";; *) echo "Y: auto";; esac)
-  $(case "$bad" in Z:*) echo "$bad";; *) echo "Z: auto";; esac)")"
+  $(pick "$bad" X 0)
+  $(pick "$bad" Y auto)
+  $(pick "$bad" Z auto)")"
   check "\"$bad\" is refused"          '( release_conf_schema_x "$f" ) >/dev/null 2>&1; [ $? -eq 1 ]'
 done
 

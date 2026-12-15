@@ -5,10 +5,11 @@
 #   renamed or added must show up in the docs, and a doc must not name a skill
 #   that is gone. Checks:
 #     - every /gu:<name> in a markdown file or a SKILL.md is a skill that exists
-#     - no doc uses the old /gu-<name> spelling (CHANGELOG.md and
-#       docs/imported-from-env.md record it on purpose, so they are skipped)
+#     - no doc uses the old /gu-<name> spelling (CHANGELOG.md, docs/imported-from-env.md
+#       and docs/migrating-from-env.md record it on purpose, so they are skipped)
 #     - every skill is listed in plugins/gu/libexec/README.md
-#     - CHANGELOG.md has a heading for the version in plugins/gu/VERSION
+#     - CHANGELOG.md is a changelog that create_release.sh can write into (it
+#       starts "# Changelog"), and the migration page exists
 #     - the install commands in README.md name this marketplace and plugin
 # USAGE:       tests/test-gu-docs.sh
 # EXIT:        0 every check passed, 1 a check failed
@@ -26,7 +27,7 @@ check() { # NAME EXIT_CODE [DETAIL]
 }
 
 skills=$(ls "$PLUGIN/skills")
-docs=$(git ls-files '*.md' | grep -v -e '^CHANGELOG.md$' -e '^docs/imported-from-env.md$')
+docs=$(git ls-files '*.md' | grep -v -e '^CHANGELOG.md$' -e '^docs/imported-from-env.md$' -e '^docs/migrating-from-env.md$')
 
 bad=""
 for name in $(for f in $docs; do grep -hoE '/gu:[a-z][a-z-]*' "$f"; done | sort -u | sed 's#^/gu:##'); do
@@ -43,8 +44,10 @@ for s in $skills; do
 done
 check "every skill is listed in plugins/gu/libexec/README.md" "$([ -z "$bad" ]; echo $?)" "$bad"
 
-ver=$(tr -d '[:space:]' < "$PLUGIN/VERSION")
-check "CHANGELOG.md has a heading for $ver" "$(grep -qE "^## \[$ver\]" CHANGELOG.md; echo $?)"
+# create_release.sh writes each release's section under the first line, so that
+# line must be the title, and the one-off migration text lives elsewhere.
+check "CHANGELOG.md starts with its title" "$([ "$(head -1 CHANGELOG.md)" = '# Changelog' ]; echo $?)"
+check "the migration page exists and names the rename" "$(grep -qF '/gu:<name>' docs/migrating-from-env.md; echo $?)"
 
 mp=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' .claude-plugin/marketplace.json | head -1)
 pn=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' "$PLUGIN/.claude-plugin/plugin.json" | head -1)

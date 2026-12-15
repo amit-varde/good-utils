@@ -128,8 +128,7 @@ hint="$(release_notes_hint "$T/empty" 0)"
 check "the hint for no file shows the whole block" \
       'printf "%s\n" "$hint" | grep -q "release_dirs" && printf "%s\n" "$hint" | grep -q "X: 0"'
 
-# create_release.sh joins this list when it is imported (step 2.0.3).
-CALLERS=("$REL")
+CALLERS=("$REL" "$REPO/create_release.sh")
 for f in "${CALLERS[@]}"; do
     base="${f#"$REPO/"}"
     check "$base calls release_notes_next" "grep -q release_notes_next '$f'"

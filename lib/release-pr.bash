@@ -26,6 +26,8 @@
 #   release_pr_record_jq     the gh --jq program that builds one pull request record
 #   release_pr_restore_aside put the release.aside paths back in the worktree
 #   release_pr_flow          open or resume the pull request, wait, merge
+#   release_pr_version_paths  the files the release rewrites with the new version
+#   release_pr_install_versions  write the new version into those files
 #   release_pr_install_changelog [SRC [DEST]]
 #                            put this release's section on top of the changelog
 #   release_pr_resume_branch go back to the default branch and fast-forward it,
@@ -295,6 +297,51 @@ release_pr_install_changelog() {
     mv "$tmp" "$dest" || die "cannot write $dest"
 }
 
+# release_pr_version_paths: the files the release rewrites, one path per line
+# (release.version_file and release.version_json). Dies on a bad setting;
+# prints nothing when neither is set.
+release_pr_version_paths() {
+    local rows
+    rows="$(release_conf_version_files)" || return 1
+    [ -n "$rows" ] || return 0
+    printf '%s\n' "$rows" | cut -f2
+}
+
+# release_pr_install_versions: write the new version ($VERSION, X.Y.Z, no
+# prefix) into each file release.yaml names, in the checkout. A "file" holds the
+# version and nothing else; a "json" file has exactly one line that sets
+# "version" and only that value changes, so the rest of the file keeps its
+# layout. A file already at the new version is left alone, which is what makes
+# a re-run safe. Dies, changing nothing further, on a file that is missing, or a
+# json file with no or several "version" lines.
+release_pr_install_versions() {
+    local rows kind path n tmp
+    rows="$(release_conf_version_files)" || die "release.version_file or release.version_json is not usable (above). Nothing was changed."
+    [ -n "$rows" ] || return 0
+    while IFS=$'\t' read -r kind path; do
+        [ -f "$path" ] || die "release.version_$kind names $path, which is not a file in this checkout. Nothing was tagged."
+        tmp="$NOTES_DIR/version.tmp"
+        case "$kind" in
+            file)
+                printf '%s\n' "$VERSION" > "$tmp" || die "cannot write $tmp"
+                ;;
+            json)
+                n="$(grep -c -E '^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$path" || true)"
+                [ "$n" = 1 ] || die "$path has $n lines that set \"version\"; release.version_json needs exactly one. Nothing was tagged."
+                sed -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*\")[^\"]*(\")/\1$VERSION\2/" "$path" > "$tmp" \
+                    || die "cannot rewrite $path"
+                ;;
+        esac
+        if cmp -s "$tmp" "$path"; then
+            info "$path is already at $VERSION"
+        else
+            cat "$tmp" > "$path" || die "cannot write $path"
+            ok "$path is now $VERSION"
+        fi
+        rm -f "$tmp"
+    done <<< "$rows"
+}
+
 # Explicit --pr numbers, in the order given. Each must be merged into the
 # default branch. Writes number|title|labels rows for the bump and the notes.
 release_pr_explicit() {
@@ -519,7 +566,8 @@ release_pr_open() {
             printf '  [dry-run] gh api -X PUT repos/%s/contents/CHANGELOG.md -f message=%s -f branch=%s ...\n' "$SLUG" "Release $TAG" "$branch"
         else
             printf '  [dry-run] git checkout -b %s\n' "$branch"
-            printf '  [dry-run] git add CHANGELOG.md && git commit -m %s\n' "Release $TAG"
+            [ -z "$(release_pr_version_paths)" ] || printf '  [dry-run] write %s into: %s\n' "$VERSION" "$(release_pr_version_paths | tr '\n' ' ')"
+            printf '  [dry-run] git add CHANGELOG.md %s&& git commit -m %s\n' "$(release_pr_version_paths | tr '\n' ' ')" "Release $TAG"
             printf '  [dry-run] git push origin refs/heads/%s\n' "$branch"
         fi
         printf '  [dry-run] gh pr create --repo %s --base %s --head %s --title %s\n' \
