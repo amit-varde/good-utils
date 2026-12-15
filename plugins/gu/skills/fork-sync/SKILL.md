@@ -1,6 +1,6 @@
 ---
 name: fork-sync
-description: Keep a GitHub fork and the repo it was forked from in step, always through pull requests - pull the original's new commits into your fork (merge or rebase, conflicts walked one file at a time), send chosen fork commits back to the original as a PR, and, for the original's owner, pick commits out of forks into a PR. For the env repo it also runs the tests, setup-env.sh and env-doctor after a sync. Use for "/gu:fork-sync", "sync my fork", "pull from upstream", "update my fork from the original", "send this change upstream", "contribute back to the original", "what's new in the original", "take changes from a fork", "what have forks changed".
+description: Keep a GitHub fork and the repo it was forked from in step, always through pull requests - pull the original's new commits into your fork (merge or rebase, conflicts walked one file at a time), send chosen fork commits back to the original as a PR, and, for the original's owner, pick commits out of forks into a PR. If the fork lists follow-ups in .gu/fork.yaml, it reports the ones the incoming files trigger after a sync. Use for "/gu:fork-sync", "sync my fork", "pull from upstream", "update my fork from the original", "send this change upstream", "contribute back to the original", "what's new in the original", "take changes from a fork", "what have forks changed".
 argument-hint: "[repo] [--status|--pull|--send|--take]"
 ---
 
@@ -42,8 +42,7 @@ An open `sync/*` or `send/*` PR from an earlier run: offer to continue it instea
    `git commit --no-edit` (merge) or `git rebase --continue`. `Stop` runs `merge --abort` / `rebase --abort` and
    offers to remove the worktree.
 4. **Check.** Show `git -C <wt> log --oneline origin/<default>..HEAD | head` and the diff stat. Run the repo's
-   own tests on the worktree when they are quick (for env: `tests/check-helper-drift.sh`, `tests/test-gu-fork.sh`,
-   `tests/test-gu-worktree.sh`, and `shellcheck` as CI runs it, when installed).
+   own tests on the worktree when they are quick (the commands are in its README, AGENTS.md or CONTRIBUTING.md; `gu ctx` lists those files), and run the linter CI runs when it is installed.
 5. **PR (always, even for a fast-forward).** Ask, then `git -C <wt> push -u origin <branch>` and
    `gh pr create --repo <fork> --base <default> --head <branch>`, titled `Sync with <upstream>`; the body lists the
    incoming commits and any conflicts and how they were resolved. Run `gu readme` on it (README rule).
@@ -81,13 +80,24 @@ An open `sync/*` or `send/*` PR from an earlier run: offer to continue it instea
 4. README check (`gu readme`), then ask, push and `gh pr create --base <default> --head <branch>` on the original.
    Merging goes through `/gu:merge`.
 
-## The env repo
+## Repo follow-ups (`.gu/fork.yaml`)
 
-When `gu fork --status` prints `env: yes` (the repo is `$BU`), after **Land** and the checkout update:
-- `wiring:` files changed -> offer `./setup-env.sh --only <steps>` in `$BU`, picking steps from the paths:
-  `claude/` -> claude, `ssh/` -> ssh, `cursor/` -> cursor, `dotfiles/` -> dotfiles, `tools/` -> tools,
-  `env.sh`/`lib/`/`setup-env.sh` -> shell. It asks before each change and backs up what it replaces.
-- Then run `env-doctor -q` and report any `warn`/`FAIL` line with its fix.
-- Remind the user to open a new terminal (or `source $BU/env.sh`) if `env.sh`, `lib/` or `alias` changed.
-Personal settings belong in the git-ignored files (`.env.host`, `ssh/config.d/local.conf`); edits to shared files
-are what conflict on the next pull.
+A fork can need work after the original's files arrive: re-run a setup script, regenerate a lock file,
+restart a service. `gu fork --status` prints a `watch.<label>:` line per entry the fork listed in
+`.gu/fork.yaml`, with the incoming files that match, and a `hint.<label>:` line when any matched. After
+**Land** and the checkout update:
+- For each `hint.<label>` that printed, offer it to the user as a step. A hint is a sentence, never a
+  command to run on its own: say it, and run what it names only if the user agrees and it fits CONVENTIONS.md.
+- A `watch:` line saying the file is invalid names the problem. Say so and offer to fix `.gu/fork.yaml`;
+  no follow-up was checked in that case, so do not report "nothing to do".
+- With no `.gu/fork.yaml` there is nothing to add. Do not guess follow-ups from file names.
+
+The file is committed in the fork and read from its checkout, never from the original's branch, so it changes
+only through a reviewed sync PR. Format:
+
+```yaml
+watch:
+  setup: '^(setup\.sh|lib/)'          # extended regex over repo-relative paths
+hint:
+  setup: 'Re-run ./setup.sh, then open a new terminal'
+```
