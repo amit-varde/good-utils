@@ -4,17 +4,16 @@
 # =============================================================================
 #
 # DESCRIPTION: The one reader for release.yaml.
-#   Sourced by create_release.sh and bin/pin-env-repo.sh, after
+#   Sourced by create_release.sh and `gu release`, after
 #   lib/common.bash (it calls die from there). Keep the parsing here and
 #   nowhere else: two readers of one config file is two answers to the same
 #   question.
 #
-#   Why a parser at all. This repo's prerequisites are git, curl, gh and
-#   sqlite3 - there is no yq, and adding one would mean a tools/install_yq.sh
-#   for macOS plus four Linux package managers and an install step in both CI
-#   legs, in a repo whose whole value is "clone it onto any machine and it
-#   works". So release.yaml is restricted to a subset awk can read exactly,
-#   and the subset is enforced rather than assumed. See release.yaml for it.
+#   Why a parser at all. This repo's prerequisites are git and gh - there is
+#   no yq, and adding one would mean an install step on every machine and CI
+#   leg that cuts a release. So release.yaml is restricted to a subset awk can
+#   read exactly, and the subset is enforced rather than assumed. See
+#   release.yaml for it.
 #
 #   The parser itself is lib/yaml-subset.bash, shared with the gh/ config
 #   reader. This file calls it with ALLOW_LISTS=1, as lib/gh-conf.bash does,
@@ -25,16 +24,13 @@
 #   in one place is the same rule as keeping the parsing in one place - two
 #   programs for one subset is two answers to "is this file valid".
 #
-#   Strict on purpose, unlike env_conf_get in lib/common.bash. That one
-#   returns empty for a key it cannot find, which is right for optional shell
-#   settings; here, a release that read "draft" from a typo is the exact
+#   Strict on purpose, unlike a shell settings lookup that returns empty for a
+#   key it cannot find, which is right for optional settings; here, a release that read "draft" from a typo is the exact
 #   failure this file exists to prevent. Every unparseable line, duplicate
 #   key, missing required key and non-boolean boolean stops the caller.
 #
 #   Holds no state: the file is re-parsed per call, which validates all of it
 #   every time and leaves nothing to go stale. It is 50 lines of config.
-#
-#   Not named init-*, so env.sh's module loop does not source it into shells.
 #
 # FUNCTIONS:
 #   release_conf_file                 Path of the release.yaml being read
@@ -45,14 +41,27 @@
 #   release_conf_keys PREFIX [FILE]   Child key names under PREFIX, one per line
 #                                     (a list's name is given without its "[]")
 #   release_conf_list KEY [FILE]      The items of the list under KEY, in order
+#   release_conf_aside [FILE]         The release.aside paths, one per line:
+#                                     untracked local paths the release moves
+#                                     out of the worktree. Prints nothing when
+#                                     there is no list. Returns 1, with a
+#                                     message, on an empty, absolute, "." or
+#                                     ".." path or one inside .git
+#   release_conf_repo_slug URL        OWNER/NAME from a git remote URL, or nothing
+#   release_conf_guards [FILE]        The release.guards scripts, one per line,
+#                                     with the same path rules as release.aside
+#   release_conf_version_files [FILE] The files the release writes the new
+#                                     version to, as "KIND<TAB>PATH" (KIND is
+#                                     file or json), from release.version_file
+#                                     and release.version_json. Same path rules
 #
 #   KEY is the dotted path: "release_schema.tag_prefix", "release.draft",
-#   "pin.path". Key names are lower_snake_case, except the three version
+#   "release.workflow". Key names are lower_snake_case, except the three version
 #   fields of release_schema, X, Y and Z, which are uppercase on purpose.
 #
 #   The release layout (what release_dirs and release_schema mean) is checked
-#   here too, so create_release.sh, `gu release` and bin/pin-env-repo.sh refuse
-#   a file in the old layout the same way:
+#   here too, so create_release.sh and `gu release` refuse a file in the old
+#   layout the same way:
 #   release_conf_validate [FILE]      Die unless the layout is current: no
 #                                     top-level tag_prefix, release_dirs is ".",
 #                                     release_schema.tag_prefix is set, and
@@ -70,7 +79,7 @@
 #   RELEASE_CONF   Path of the release.yaml to read. Default: the one beside
 #                  this library's checkout. Deliberately not $BU, which is a
 #                  login-shell variable that can point at a different checkout
-#                  entirely - the same reason dotfile_conf_file pins its own.
+#                  entirely.
 #
 # EXIT CODES:
 #   Never exits on its own; calls die (exit 1) on a bad file, a bad key or a
@@ -296,4 +305,75 @@ release_conf_list() {
     [ -n "$key" ] || die "release_conf_list needs a key"
     flat="$(release_conf_flat "$f")" || exit 1
     printf '%s\n' "$flat" | awk -F'\t' -v k="${key}[]" '$1 == k { print $2 }'
+}
+
+# release_conf_repo_slug URL: OWNER/NAME from a git remote URL (https, ssh://
+# or scp-style, with or without a trailing .git), or nothing when URL is not
+# one: a local path names no GitHub repo.
+release_conf_repo_slug() {
+    printf '%s\n' "${1:-}" | sed -n -E \
+        -e 's#^(https?|ssh|git)://([^/@]+@)?[^/]+(:[0-9]+)?/([^/]+)/([^/]+)$#\4/\5#p' \
+        -e 's#^([^/@]+@)?[^/:]+:([^/]+)/([^/]+)$#\2/\3#p' | sed 's#\.git$##' | head -1
+}
+
+# _release_conf_relpath_ok PATH: 0 when PATH is a plain relative path inside the
+# repo. Both release.aside and the version files are moved or rewritten by the
+# release, so a path that leaves the worktree, or names .git, is refused.
+_release_conf_relpath_ok() {
+    case "$1" in
+        ""|.|/*|..|../*|*/..|*/../*|.git|.git/*) return 1 ;;
+    esac
+    return 0
+}
+
+# release_conf_aside [FILE]: the release.aside list, checked. The release moves
+# each path into the repo's .git directory and back, so a path that is not a
+# plain relative path inside the worktree would move something it must not.
+release_conf_aside() {
+    local f="${1:-}" items p
+    items="$(release_conf_list release.aside "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.aside: \"$p\" is not allowed. Use a path inside the repo, relative to its top, that is not . or .git and has no .. in it."
+            return 1
+        fi
+        printf '%s\n' "$p"
+    done <<< "$items"
+}
+
+# release_conf_guards [FILE]: the release.guards list, checked: scripts, relative
+# to the top of the repo, that the release runs before it tags (fast checks on
+# its own gates). Prints nothing when there is no list. Returns 1, with a
+# message, for a path that is not a plain relative path inside the repo.
+release_conf_guards() {
+    local f="${1:-}" items p
+    items="$(release_conf_list release.guards "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.guards: \"$p\" is not allowed. Use a script path inside the repo, relative to its top, with no .. in it and not under .git."
+            return 1
+        fi
+        printf '%s\n' "$p"
+    done <<< "$items"
+}
+
+# release_conf_version_files [FILE]: where the release writes the new version,
+# as "KIND<TAB>PATH" lines. KIND is "file" (release.version_file: the file holds
+# the version and nothing else) or "json" (release.version_json: a JSON file with
+# one top-level "version" line). Prints nothing when neither is set. Returns 1,
+# with a message, for a path that is not a plain relative path inside the repo.
+release_conf_version_files() {
+    local f="${1:-}" key kind p
+    for key in version_file version_json; do
+        p="$(release_conf_get "release.$key" "$f")" || return 1
+        [ -n "$p" ] || continue
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.$key: \"$p\" is not allowed. Use a path inside the repo, relative to its top, with no .. in it and not under .git."
+            return 1
+        fi
+        kind="${key#version_}"
+        printf '%s\t%s\n' "$kind" "$p"
+    done
 }

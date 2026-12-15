@@ -14,6 +14,8 @@ After this import, good-utils is the only home of these files. env does not trac
 | `lib/` term-colors, main-checkout, yaml-subset, gh-conf, scan-patterns, release-conf, release-tag | same path | none |
 | `lib/common.bash` | `lib/common.bash` | **trimmed**: 24 of its 86 functions, the generic ones (logging, prompts, help, file helpers, `main_checkout`). `editor_open` has no Cursor default |
 | `tools/gh_ruleset.sh`, `tools/gh_pr_template.sh`, `gh/` defaults and templates | same path | none |
+| `create_release.sh`, `lib/release-tarball.bash`, `docs/release.md`, `tests/test-release-backends.sh`, `tests/test-create-release.sh` and the fixtures `fake-gh` and `release-harness.bash` | same path (step 2.0.3) | The repo and branch are read from `origin` (or `RELEASE_REPO`), not from env's `env.conf`; the version is also written into `release.version_file` and `release.version_json`; the gate guards are the `release.guards` list; each release is recorded in `release.log` (was env's `~/.setup-env.log`); state is `.git/gu-release`; the submodule-pin text is gone. `lib/release-tarball.bash` still builds the whole tag: its manifest wiring is step 2.1.2 |
+| `CHANGELOG.md` | env's was the tool's own output | `create_release.sh` writes it: it holds `# Changelog` and one generated section per release. The import-time notes moved to `docs/migrating-from-env.md` |
 | `scripts/shell-files.sh`, `blocklist.example` | same path | none |
 | `identities.yaml` | same path | **narrowed**: only the GitHub noreply identity and GitHub's own web-UI committer are allowed. env also allows a personal-domain address |
 | `tests/` 9 tests | same path | none |
@@ -31,7 +33,8 @@ The `gu-push` and `gu-update` wrappers were dropped: `gu push` and `gu update` d
 | Item | Why it is not here |
 |---|---|
 | Tests for `gu br`, `gu push`, `gu update --to`, `gu worktree`, update plan, main checkout | They call the dropped wrappers or env's `alias` file, `env-doctor` or `ci.yml`. Each needs rewriting against `gu <verb>` |
-| Tests for release config, release notes, release tags, the yaml subset, shell-files | They read env's `release.yaml` or `create_release.sh`. They return with the release tooling in Phase 2 |
-| `create_release.sh` and `lib/release-{backend,gh,git,pr,tarball}.bash` | Phase 2. good-utils needs its own `release.yaml` first |
+| Tests for release config, release notes, release tags and the yaml subset | **Imported** (release plan step 2.0.1), against this repo's own `release.yaml`. The checks that the git backend and `create_release.sh` use the tag and notes modules arrived with the script (step 2.0.3) |
+| Test for the shell-file list | Still env's. It reads env's file layout |
+| `lib/release-{backend,git,gh,pr}.bash` | **Imported** (step 2.0.2). Two changes from env: the untracked paths set aside before the worktree gate come from an optional `release.aside` list in `release.yaml` (env hard-coded its own local tool install), and the state directory is `.git/gu-release` (was `.git/env-release`) |
 | Drift test between this `lib/common.bash` and env's | The shared functions must stay identical in both repos. The test runs in env's CI, which can fetch this file |
 | The `$BU` variable and `bu_print` | Named after the old bu repo. A rename touches every tool and test |
