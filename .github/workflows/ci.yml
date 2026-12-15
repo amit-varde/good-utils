@@ -139,6 +139,12 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh
 
+      # The release test's lint-gate checks run the real gate, which needs
+      # shellcheck. The Ubuntu image has it; the macOS image does not.
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
       - name: err and die name the line that called them
         run: ./tests/test-common-caller-info.sh
 
@@ -183,6 +189,8 @@ jobs:
           ./tests/test-release-tag.sh
           ./tests/test-release-notes.sh
           ./tests/test-release-libs.sh
+          ./tests/test-release-backends.sh
+          ./tests/test-create-release.sh
 
       # The docs name only skills that exist, list every skill, and match the
       # install commands to the marketplace and plugin names.

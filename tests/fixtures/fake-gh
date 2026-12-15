@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+set -uo pipefail
+printf '%s\n' "$*" >> "$GH_HOME/../gh.calls"
+D="$GH_HOME"
+# The real git, by absolute path: a test that runs create_release.sh with the
+# gh backend puts a git on PATH that refuses to run, and this fake is a child
+# of that run.
+G="${REAL_GIT:-git}"
+case "${1:-}" in
+  auth) exit 0 ;;
+  run)
+    # Filter the way `--jq 'select(.workflowName == .. and .headSha == ..)'` does
+    jq_arg=""
+    for a in "$@"; do case "$a" in *workflowName*) jq_arg="$a" ;; esac; done
+    wf="$(printf '%s' "$jq_arg"  | sed -n 's/.*workflowName == "\([^"]*\)".*/\1/p')"
+    sha="$(printf '%s' "$jq_arg" | sed -n 's/.*headSha == "\([^"]*\)".*/\1/p')"
+    # The last column is the run id, which the real `gh` has as databaseId.
+    # "-" for an empty conclusion, exactly as the gate's jq asks for it: a run
+    # still going has none, and an empty field cannot survive a read whose IFS
+    # is TAB. The fake has to be wrong in the same way the real one is not.
+    awk -F'\t' -v w="$wf" -v s="$sha" \
+        '$1 == w && $2 == s { printf("%s\t%s\t%s\t%s\n", $3, ($4 == "" ? "-" : $4), $5, 90000 + NR) }' "$D/runs"
+    # The one scripted transition. It fires AFTER the answer, so the first look
+    # sees $D/runs and every later one sees what the test queued.
+    [ -f "$D/runs.next" ] && mv -f "$D/runs.next" "$D/runs"
+    ;;
+  api)
+    # gh api ENDPOINT [-X METHOD] [-f key=value]... [--jq PROGRAM]
+    # Two kinds of caller. gate_ci asks for the check suites of a commit: a
+    # count that exists because `gh run list` is served from an index that lags
+    # a just-finished run, and $D/suites holds one status per line. The gh
+    # backend (lib/release-gh.bash) asks for git data, which this answers from
+    # the local bare origin with the real git, so a release made through the
+    # "API" leaves a real repository behind to be inspected. The jq program is
+    # not run: the caller asks for one value per endpoint, and the program's
+    # text says which.
+    ep="${2:-}"; method=GET; jq=""
+    shift 2
+    rm -rf "$D/f"; mkdir -p "$D/f"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -X) method="$2"; shift ;;
+        -f|-F) printf '%s' "${2#*=}" > "$D/f/${2%%=*}"; shift ;;
+        --jq) jq="$2"; shift ;;
+      esac
+      shift
+    done
+    O="${RELEASE_ORIGIN:-}"
+    og() { "$G" --git-dir="$O" "$@"; }
+    notfound() { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    if [ -s "$D/api-fail" ] && case "$method $ep" in *"$(cat "$D/api-fail")"*) true ;; *) false ;; esac; then
+      echo "gh: Validation Failed (HTTP 422)" >&2; exit 1
+    fi
+    case "$ep" in repos/*/*/*) ;; repos/*/*) printf 'main\n'; exit 0 ;; esac
+    case "$method $ep" in
+      "GET repos/"*/commits/*/check-suites)
+        awk 'BEGIN { d = 0; n = 0 }
+             NF { n++; if ($1 == "completed") d++ }
+             END { printf("%s\t%s\n", d, n) }' "$D/suites" ;;
+      "GET repos/"*/tarball/*)
+        sha="$(og rev-parse "${ep##*/}^{commit}" 2>/dev/null)" || notfound
+        og archive --format=tar.gz --prefix=fixture-repo/ "$sha" ;;
+      "GET repos/"*/git/matching-refs/tags/*)
+        og for-each-ref --format='%(refname)' "refs/tags/${ep##*/git/matching-refs/tags/}*" ;;
+      "GET repos/"*/git/ref/tags/*)
+        t="${ep##*/git/ref/tags/}"
+        og show-ref --verify --quiet "refs/tags/$t" || notfound
+        printf '%s\t%s\n' "$(og cat-file -t "refs/tags/$t")" "$(og rev-parse "refs/tags/$t")" ;;
+      "GET repos/"*/git/ref/heads/*)
+        og rev-parse --verify -q "refs/heads/${ep##*/git/ref/heads/}" || notfound ;;
+      "GET repos/"*/git/tags/*)
+        og rev-parse "${ep##*/}^{commit}" ;;
+      "GET repos/"*/compare/*)
+        range="${ep##*/compare/}"; a="${range%%...*}"; b="${range#*...}"
+        case "$jq" in
+          *commits*) og log --format=%s --no-merges "$a..$b" ;;
+          *) if [ "$(og rev-parse "$a^{commit}")" = "$(og rev-parse "$b^{commit}")" ]; then echo identical
+             elif og merge-base --is-ancestor "$a^{commit}" "$b^{commit}" 2>/dev/null; then echo ahead
+             else echo diverged; fi ;;
+        esac ;;
+      "GET repos/"*/commits\?sha=*)
+        og log --format=%s --no-merges "${ep##*sha=}" 2>/dev/null | head -100 ;;
+      "GET repos/"*/commits/*)
+        r="${ep##*/commits/}"
+        c="$(og rev-parse "$r^{commit}" 2>/dev/null)" || notfound
+        case "$jq" in
+          *committer.date*) og log -1 --format=%cs "$c" ;;
+          *author.name*)
+            ident="GitHub <noreply@github.com>"
+            [ -s "$D/api-identity" ] && ident="$(cat "$D/api-identity")"
+            if [ "$ident" = "unreadable" ]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi
+            printf '%s\037%s\037%s\037%s\n' "$c" "$ident" "$ident" "$(og log -1 --format=%B "$c")" ;;
+          *) printf '%s\n' "$c" ;;
+        esac ;;
+      "GET repos/"*/branches/*)
+        og rev-parse --verify -q "refs/heads/${ep##*/branches/}" || notfound ;;
+      "GET repos/"*/contents/*)
+        path="${ep#*/contents/}"; path="${path%%\?*}"; ref="${ep##*ref=}"
+        og cat-file -e "$ref:$path" 2>/dev/null || notfound
+        printf '%s\t%s\n' "$(og rev-parse "$ref:$path")" "$(og show "$ref:$path" | base64 | fold -w 60)" ;;
+      "PUT repos/"*/contents/*)
+        path="${ep#*/contents/}"
+        br="$(cat "$D/f/branch")"
+        wt="$(mktemp -d)"
+        "$G" clone -q "$O" "$wt" && "$G" -C "$wt" checkout -q "$br" || { rm -rf "$wt"; notfound; }
+        cat "$D/f/content" | { base64 -d 2>/dev/null || base64 -D; } > "$wt/$path"
+        ident_name="GitHub"; ident_mail="noreply@github.com"
+        if [ -s "$D/api-identity" ]; then
+          ident_name="$(sed 's/ <.*//' "$D/api-identity")"; ident_mail="$(sed 's/.*<\(.*\)>/\1/' "$D/api-identity")"
+        fi
+        "$G" -C "$wt" add -- "$path"
+        "$G" -C "$wt" -c user.name="$ident_name" -c user.email="$ident_mail" commit -q -m "$(cat "$D/f/message")"
+        "$G" -C "$wt" push -q origin "HEAD:refs/heads/$br"
+        "$G" -C "$wt" rev-parse HEAD
+        rm -rf "$wt" ;;
+      "POST repos/"*/git/refs)
+        ref="$(cat "$D/f/ref")"; sha="$(cat "$D/f/sha")"
+        if og show-ref --verify --quiet "$ref"; then echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; fi
+        og update-ref "$ref" "$sha" && printf '%s\n' "$ref" ;;
+      "POST repos/"*/git/tags)
+        printf 'object %s\ntype commit\ntag %s\ntagger GitHub <noreply@github.com> 1700000000 +0000\n\n%s\n' \
+          "$(cat "$D/f/object")" "$(cat "$D/f/tag")" "$(cat "$D/f/message")" | og hash-object -t tag -w --stdin ;;
+      *) echo "fake gh: no such endpoint: $method $ep" >&2; exit 1 ;;
+    esac
+    ;;
+  pr)
+    pr_num() {
+      local a
+      for a in "$@"; do
+        case "$a" in ''|*[!0-9]*) ;; *) printf '%s' "$a"; return ;; esac
+      done
+    }
+    case "${2:-}" in
+      list)
+        case " $* " in
+          *" --state open "*|*" --state=open "*) cat "$D/open" ;;
+          *) cat "$D/prs" ;;
+        esac
+        ;;
+      view)
+        case " $* " in
+          *statusCheckRollup*)
+            if [ -s "$D/checks" ]; then cat "$D/checks"; else
+              printf '%s\n' \
+                "secret and PII scan	COMPLETED	SUCCESS" \
+                "shell syntax and shellcheck	COMPLETED	SUCCESS" \
+                "tests (ubuntu-latest)	COMPLETED	SUCCESS" \
+                "tests (macos-latest)	COMPLETED	SUCCESS"
+            fi
+            if [ -f "$D/checks.next" ]; then mv -f "$D/checks.next" "$D/checks"; fi
+            ;;
+          *)
+            n="$(pr_num "$@")"
+            [ -n "$n" ] || exit 1
+            awk -F'|' -v n="$n" -v d="$D/body" '
+              function esc(p,    line, out, nr) {
+                out = ""; nr = 0
+                while ((getline line < p) > 0) {
+                  if (nr++) out = out "\\n"
+                  out = out line
+                }
+                close(p)
+                return out
+              }
+              $1 == n {
+                b = esc(d "/" n)
+                us = sprintf("%c", 31)
+                if (NF >= 5)
+                  printf "%s%s%s%s%s%s%s%shttps://example.invalid/pull/%s%s2026-01-02T00:00:00Z%s%s%s%s\n", $1, us, $2, us, $4, us, $5, us, $1, us, us, "", us, b
+                else
+                  printf "%s%s%s%sMERGED%smain%shttps://example.invalid/pull/%s%s2026-01-02T00:00:00Z%s%s%s%s\n", $1, us, $2, us, us, us, $1, us, us, $3, us, b
+                found = 1
+                exit
+              }
+              END { if (!found) exit 1 }
+            ' "$D/created" "$D/prs"
+            ;;
+        esac
+        ;;
+      create)
+        n=1
+        [ -s "$D/created" ] && n="$(awk 'END { print NR + 1 }' "$D/created")"
+        n=$((100 + n))
+        title="Release"; head=""; prev=""
+        for a in "$@"; do
+          [ "$prev" = "--title" ] && title="$a"
+          [ "$prev" = "--head" ] && head="$a"
+          prev="$a"
+        done
+        printf '%s|%s|%s|OPEN|main\n' "$n" "$title" "$head" >> "$D/created"
+        printf '%s|%s|%s\n' "$n" "$title" "$head" >> "$D/open"
+        printf 'https://example.invalid/pull/%s\n' "$n"
+        ;;
+      merge)
+        n="$(pr_num "$@")"
+        origin="${RELEASE_ORIGIN:-}"
+        [ -n "$origin" ] || { echo "fake gh: RELEASE_ORIGIN is unset" >&2; exit 1; }
+        wt="$(mktemp -d)"
+        "$G" clone -q "$origin" "$wt"
+        "$G" -C "$wt" checkout -q main
+        branch="$("$G" -C "$wt" for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/*' | head -1)"
+        [ -n "$branch" ] || { echo "fake gh: no release branch on origin" >&2; rm -rf "$wt"; exit 1; }
+        GIT_EDITOR=true "$G" -C "$wt" merge -q --no-ff "$branch" -m "Merge pull request #$n"
+        "$G" -C "$wt" push -q origin HEAD:main
+        sha="$("$G" -C "$wt" rev-parse HEAD)"
+        printf 'ci\t%s\tcompleted\tsuccess\thttps://example.invalid/run/merged\n' "$sha" >> "$D/runs"
+        rm -rf "$wt"
+        if [ -f "$D/open" ]; then
+          awk -F'|' -v n="$n" '$1 != n' "$D/open" > "$D/open.tmp" && mv "$D/open.tmp" "$D/open"
+        fi
+        if [ -f "$D/created" ]; then
+          awk -F'|' -v n="$n" 'BEGIN { OFS = "|" } $1 == n { $4 = "MERGED" } { print }' "$D/created" > "$D/created.tmp" && mv "$D/created.tmp" "$D/created"
+        fi
+        ;;
+      *) cat "$D/prs" ;;
+    esac
+    ;;
+  release)
+    case "${2:-}" in
+      view)   grep -qxF -- "${3:-}" "$D/releases" || exit 1
+              case " $* " in *" --json "*) printf 'https://example.invalid/r/%s\n' "${3:-}" ;; esac ;;
+      create) [ ! -s "$D/fail" ] || { echo "fake gh: release create refused" >&2; exit 1; }
+              printf '%s\n' "${3:-}" >> "$D/releases"
+              printf 'https://example.invalid/r/%s\n' "${3:-}" ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac

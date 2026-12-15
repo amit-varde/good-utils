@@ -82,6 +82,31 @@ done
 conf "$T/mixed.yaml" .fine ../nope
 check "one bad path refuses the whole list" '! release_conf_aside "$T/mixed.yaml" >/dev/null 2>&1'
 
+echo "the repo is read from origin's URL"
+for row in "https://github.com/an-owner/a-repo.git|an-owner/a-repo" "https://github.com/an-owner/a-repo|an-owner/a-repo" \
+           "git@github.com:an-owner/a-repo.git|an-owner/a-repo" "ssh://git@github.com/an-owner/a-repo.git|an-owner/a-repo" \
+           "ssh://git@github.com:22/an-owner/a-repo|an-owner/a-repo" "https://user@github.com/an-owner/a-repo.git|an-owner/a-repo"; do
+  url="${row%%|*}"; want="${row##*|}"
+  check "$url" '[ "$(release_conf_repo_slug "$url")" = "$want" ]'
+done
+check "a local path names no repo"      '[ -z "$(release_conf_repo_slug /tmp/some/origin.git)" ]'
+check "a relative path names no repo"   '[ -z "$(release_conf_repo_slug ../origin.git)" ]'
+check "an empty URL names no repo"      '[ -z "$(release_conf_repo_slug "")" ]'
+
+echo "the version files and guards are read strictly"
+printf 'release:\n  version_file: plugins/x/VERSION\n  version_json: plugins/x/plugin.json\n  guards:\n    - tests/guard-one.sh\n' > "$T/vf.yaml"
+check "the version files read as KIND and PATH" \
+      '[ "$(release_conf_version_files "$T/vf.yaml" | tr "\t\n" "=|")" = "file=plugins/x/VERSION|json=plugins/x/plugin.json|" ]'
+check "the guards read"                 '[ "$(release_conf_guards "$T/vf.yaml")" = tests/guard-one.sh ]'
+check "no version files gives nothing"  '[ -z "$(release_conf_version_files "$T/none.yaml")" ]'
+check "no guards gives nothing"         '[ -z "$(release_conf_guards "$T/none.yaml")" ]'
+for bad in /etc/VERSION ../VERSION a/../VERSION .git/VERSION; do
+  printf 'release:\n  version_file: %s\n' "$bad" > "$T/vbad.yaml"
+  check "version_file refused: $bad" '! release_conf_version_files "$T/vbad.yaml" >/dev/null 2>&1'
+  printf 'release:\n  guards:\n    - %s\n' "$bad" > "$T/gbad.yaml"
+  check "a guard refused: $bad" '! release_conf_guards "$T/gbad.yaml" >/dev/null 2>&1'
+done
+
 echo "the aside round trip"
 R="$T/repo"; mkdir -p "$R"
 git -C "$R" init -q -b main

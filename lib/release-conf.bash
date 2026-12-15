@@ -47,6 +47,13 @@
 #                                     there is no list. Returns 1, with a
 #                                     message, on an empty, absolute, "." or
 #                                     ".." path or one inside .git
+#   release_conf_repo_slug URL        OWNER/NAME from a git remote URL, or nothing
+#   release_conf_guards [FILE]        The release.guards scripts, one per line,
+#                                     with the same path rules as release.aside
+#   release_conf_version_files [FILE] The files the release writes the new
+#                                     version to, as "KIND<TAB>PATH" (KIND is
+#                                     file or json), from release.version_file
+#                                     and release.version_json. Same path rules
 #
 #   KEY is the dotted path: "release_schema.tag_prefix", "release.draft",
 #   "release.workflow". Key names are lower_snake_case, except the three version
@@ -300,6 +307,25 @@ release_conf_list() {
     printf '%s\n' "$flat" | awk -F'\t' -v k="${key}[]" '$1 == k { print $2 }'
 }
 
+# release_conf_repo_slug URL: OWNER/NAME from a git remote URL (https, ssh://
+# or scp-style, with or without a trailing .git), or nothing when URL is not
+# one: a local path names no GitHub repo.
+release_conf_repo_slug() {
+    printf '%s\n' "${1:-}" | sed -n -E \
+        -e 's#^(https?|ssh|git)://([^/@]+@)?[^/]+(:[0-9]+)?/([^/]+)/([^/]+)$#\4/\5#p' \
+        -e 's#^([^/@]+@)?[^/:]+:([^/]+)/([^/]+)$#\2/\3#p' | sed 's#\.git$##' | head -1
+}
+
+# _release_conf_relpath_ok PATH: 0 when PATH is a plain relative path inside the
+# repo. Both release.aside and the version files are moved or rewritten by the
+# release, so a path that leaves the worktree, or names .git, is refused.
+_release_conf_relpath_ok() {
+    case "$1" in
+        ""|.|/*|..|../*|*/..|*/../*|.git|.git/*) return 1 ;;
+    esac
+    return 0
+}
+
 # release_conf_aside [FILE]: the release.aside list, checked. The release moves
 # each path into the repo's .git directory and back, so a path that is not a
 # plain relative path inside the worktree would move something it must not.
@@ -308,11 +334,46 @@ release_conf_aside() {
     items="$(release_conf_list release.aside "$f")" || return 1
     [ -n "$items" ] || return 0
     while IFS= read -r p; do
-        case "$p" in
-            ""|.|/*|..|../*|*/..|*/../*|.git|.git/*)
-                err "release.aside: \"$p\" is not allowed. Use a path inside the repo, relative to its top, that is not . or .git and has no .. in it."
-                return 1 ;;
-        esac
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.aside: \"$p\" is not allowed. Use a path inside the repo, relative to its top, that is not . or .git and has no .. in it."
+            return 1
+        fi
         printf '%s\n' "$p"
     done <<< "$items"
+}
+
+# release_conf_guards [FILE]: the release.guards list, checked: scripts, relative
+# to the top of the repo, that the release runs before it tags (fast checks on
+# its own gates). Prints nothing when there is no list. Returns 1, with a
+# message, for a path that is not a plain relative path inside the repo.
+release_conf_guards() {
+    local f="${1:-}" items p
+    items="$(release_conf_list release.guards "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.guards: \"$p\" is not allowed. Use a script path inside the repo, relative to its top, with no .. in it and not under .git."
+            return 1
+        fi
+        printf '%s\n' "$p"
+    done <<< "$items"
+}
+
+# release_conf_version_files [FILE]: where the release writes the new version,
+# as "KIND<TAB>PATH" lines. KIND is "file" (release.version_file: the file holds
+# the version and nothing else) or "json" (release.version_json: a JSON file with
+# one top-level "version" line). Prints nothing when neither is set. Returns 1,
+# with a message, for a path that is not a plain relative path inside the repo.
+release_conf_version_files() {
+    local f="${1:-}" key kind p
+    for key in version_file version_json; do
+        p="$(release_conf_get "release.$key" "$f")" || return 1
+        [ -n "$p" ] || continue
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.$key: \"$p\" is not allowed. Use a path inside the repo, relative to its top, with no .. in it and not under .git."
+            return 1
+        fi
+        kind="${key#version_}"
+        printf '%s\t%s\n' "$kind" "$p"
+    done
 }

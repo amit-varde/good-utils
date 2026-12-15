@@ -38,7 +38,9 @@
 #   gate_worktree              the worktree gate; sets SHA
 #   prepare_resume             set release.aside paths aside; for a resumed
 #                              pull request, return to the default branch
-#   publish_branch BRANCH      commit CHANGELOG.md on BRANCH and push it
+#   publish_branch BRANCH      commit CHANGELOG.md, and the files named by
+#                              release.version_file/version_json, on BRANCH and
+#                              push it
 #   after_merge NUM OLD        bring the default branch level with the merge; set SHA
 #   tag_create                 the annotated tag, locally
 #   tag_publish                push the tag to origin
@@ -159,10 +161,14 @@ release_git_publish_branch() {
         git checkout -b "$branch" || die "cannot create $branch"
     fi
     release_pr_install_changelog
-    git add -- CHANGELOG.md || die "cannot stage CHANGELOG.md"
-    if ! git diff --cached --quiet -- CHANGELOG.md; then
-        git commit -m "Release $TAG" || die "cannot commit CHANGELOG.md"
-        ok "committed CHANGELOG.md on $branch"
+    release_pr_install_versions
+    local -a staged=(CHANGELOG.md)
+    local vp
+    while IFS= read -r vp; do [ -z "$vp" ] || staged+=("$vp"); done <<< "$(release_pr_version_paths)"
+    git add -- "${staged[@]}" || die "cannot stage ${staged[*]}"
+    if ! git diff --cached --quiet -- "${staged[@]}"; then
+        git commit -m "Release $TAG" || die "cannot commit ${staged[*]}"
+        ok "committed ${staged[*]} on $branch"
     elif ! git log -1 --format=%s | grep -qx "Release $TAG"; then
         die "CHANGELOG.md has no new $TAG section to commit, and HEAD is not Release $TAG."
     else
