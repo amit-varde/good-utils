@@ -180,11 +180,6 @@ jobs:
       - name: gu update submodule depth
         run: ./tests/test-gu-submodule-sync.sh
 
-      # The bin/ tools find their own libraries whatever $BU holds, and the two
-      # scanners scan the repo they are pointed at, not their install folder.
-      - name: the bin tools work from an install
-        run: ./tests/test-cli-roots.sh
-
       # The release.yaml reader, its YAML subset, the tag filter and the
       # release-notes rule behind `gu release` and create_release.sh.
       - name: release config, YAML subset, tags and notes

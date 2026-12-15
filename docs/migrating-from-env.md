@@ -24,15 +24,6 @@ act once. Nothing here affects a first-time user.
 - **To migrate:** install the plugin (see the README), then delete the old skill folders
   `~/.claude/skills/gu-*`, or both sets will answer. Repos locked with the old `/gu-lock` stay locked
   and `/gu:unlock` releases them: the on-disk lock folder (`<gitdir>/gu-lock/`) is unchanged.
-- **The `bin/` tools find their own libraries.** Each loads them from its own location, whatever
-  `$BU` holds in your shell, so they run from an install and not only from a checkout.
-- **`env-scan` and `env-scan-commits` take the repository to scan.** `--repo DIR`, else `$BU` when it
-  is set, else the repository you are in. `env-scan-commits` reads `identities.yaml` from that
-  repository and stops with exit 2 without one (or take `--conf FILE`).
-- **`env-check` hides secrets.** A variable whose name contains TOKEN, SECRET, PASSWORD, PASSWD, KEY or
-  CREDENTIAL shows as `(hidden)`; `--show` prints it. A name that is not a plain identifier is refused.
-- **`fu-open` has no built-in editor.** A mapped app that is not installed falls back to the system
-  opener.
 
 ## Known gaps
 
