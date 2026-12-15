@@ -2,3 +2,8 @@ good-utils
 Copyright 2026 Amit Varde
 
 This product is licensed under the Apache License, Version 2.0. See LICENSE.
+
+Third-party material
+--------------------
+plugins/gu/skills/wizard is adapted from mattpocock/skills (Copyright (c) 2026
+Matt Pocock, MIT License). Its license text is in plugins/gu/skills/wizard/UPSTREAM-LICENSE.
