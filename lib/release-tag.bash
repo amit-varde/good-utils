@@ -3,9 +3,9 @@
 # File:        lib/release-tag.bash
 # =============================================================================
 #
-# DESCRIPTION: What a published tag is. create_release.sh and
-#   bin/pin-env-repo.sh both ask this, so the peel of an annotated tag and the
-#   X.Y.Z filter cannot drift into two awks.
+# DESCRIPTION: What a published tag is. create_release.sh asks this (through
+#   its git backend), so the peel of an annotated tag and the X.Y.Z filter
+#   live in one place and cannot drift into two awks.
 #
 #   Holds no state and calls nothing else. The caller fetches the tags; this
 #   only reads them.
@@ -24,8 +24,8 @@
 #   release_tag_select PREFIX asc|desc
 #                            stdin is tag names. Prints those that are
 #                            PREFIX + X.Y.Z, sorted by version. asc is oldest
-#                            first (pin's list). desc is newest first (an
-#                            unfinished release).
+#                            first (a list of releases). desc is newest
+#                            first (an unfinished release).
 #
 # =============================================================================
 

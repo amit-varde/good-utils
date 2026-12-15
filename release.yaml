@@ -1,0 +1,156 @@
+# -----------------------------------------------------------------------------
+# File: release.yaml
+# Description: Release settings for this repo.
+# -----------------------------------------------------------------------------
+# Read by `gu release` and, once it is imported, create_release.sh, through
+# lib/release-conf.bash. It is PARSED, not sourced, so it cannot run commands.
+#
+# Accepted subset, and nothing else:
+#   * "key: value" at the left margin         -> key
+#   * "key:" at the left margin, then         -> section
+#     "  key: value" indented by two spaces   -> section.key
+#   * blank lines, and "#" comment lines
+#   * a value may be bare, 'single-quoted' or "double-quoted"
+#   * on a bare value, whitespace followed by "#" starts a trailing comment
+#   * "  key:" then "    - value" lines indented four spaces      -> a list
+#     (release_backend only; read with release_conf_list)
+#
+# No anchors, no flow collections ({} []), no multi-line scalars, no tabs,
+# no third level of nesting, no duplicate keys, and no empty values:
+# `key:` opens a section and `key: ""` is refused, because once the quotes come
+# off the two are the same line and a release must not depend on telling them
+# apart. A key with nothing to say is removed, not blanked. A line outside the
+# subset is an ERROR that stops the script, never a line that is skipped: a
+# release that read a mistyped key as "off" is the failure this file exists to
+# prevent.
+#
+# The repo slug and the release branch are deliberately NOT here: they are
+# read from the repo's own origin remote and its default branch, so there is
+# no second copy of either to disagree with GitHub.
+# -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# release_dirs: the directories this release covers.
+#   Only "." (the whole repo) is supported today. Anything else is refused:
+#   sub-directory releases are not implemented yet. The key is required, so
+#   its name is fixed and this file is ready for them.
+# -----------------------------------------------------------------------------
+release_dirs: "."
+
+# -----------------------------------------------------------------------------
+# release_schema: how the next version vX.Y.Z is chosen.
+#
+#   tag_prefix  Written before the version in the tag: v + 0.3.0 = v0.3.0.
+#               Required. A fork tagging "release-1.2.0" sets it to "release-".
+#   X  Major. Set by hand, here. No pull request can change it.
+#             Raise it by 1 and the next release is X.0.0.
+#   Y  Minor. Automatic: +1 and Z resets to 0 when any pull request in the
+#             release is a feature (feat, add, new, introduce, or a
+#             feature/enhancement label).
+#   Z  Patch. Automatic: +1 for anything else: fixes, docs, chores, and
+#             breaking changes that are not features.
+#
+# From v0.2.0:
+#   only fix pull requests              -> v0.2.1
+#   fixes plus one feat                 -> v0.3.0
+#   a breaking "fix!:" and nothing else -> v0.2.1, listed under "Breaking",
+#                                          with a warning
+#   X changed to 1                      -> v1.0.0
+#
+# X must equal the major of the last tag or be one higher; anything else stops
+# the release. Y and Z only document the rule: "auto" is the only value.
+# With no tag yet, the first release is 0.1.0 when X is 0 and X.0.0 when X is
+# 1 or more.
+#
+# If X, Y and Z are missing here, the release stops and prints them. To
+# release anyway, pass all three for one run (they win over this file):
+#   --major=0 --minor=auto --patch=auto
+#
+# Key names are lower_snake_case everywhere in this file except these three:
+# X, Y and Z are uppercase on purpose.
+# -----------------------------------------------------------------------------
+release_schema:
+  tag_prefix: v
+  X: 0       # Major: manual
+  Y: auto    # Minor: new features
+  Z: auto    # Patch: fixes and everything else
+
+# -----------------------------------------------------------------------------
+# release_backend: which tool performs the release.
+#
+#   order  The backends, in the order they are tried. The first is the
+#          default; each one below it is the fallback when the one above
+#          cannot run. A backend cannot run when none of its paths holds a
+#          program that exits 0 for `--version`.
+#
+# Backends, each with the absolute paths to look for its program (the first
+# that runs wins):
+#   git_homebrew  Homebrew's git. All checks run. Not affected by Xcode.
+#   gh            GitHub's API through gh, no local git. Skips the worktree
+#                 gate, the gate guards and the README check, so it asks
+#                 before it is used: the default answer is No, and -y never
+#                 says yes for it. --backend gh is the explicit yes.
+#   git_local     The git that came with the system. All checks run.
+#
+# The gh paths are also used by the two git backends, which need gh for pull
+# requests, CI status and the GitHub release, so they are required even when
+# gh is not in the order.
+#
+# A program that runs and then refuses (a push rejected, a hook blocking) is
+# never retried with another backend. The choice is checked again before the
+# merge and before the tag. One run: ./create_release.sh --backend NAME.
+# `./create_release.sh --list-backends` prints what each path says.
+#
+# Leaving this block out is allowed: one backend, git_local, with git and gh
+# found on PATH, as releases worked before it existed.
+# -----------------------------------------------------------------------------
+release_backend:
+  order:
+    - git_homebrew   # default
+    - gh
+    - git_local
+  git_homebrew:
+    - /opt/homebrew/bin/git               # Apple silicon
+    - /usr/local/bin/git                  # Intel Mac
+    - /home/linuxbrew/.linuxbrew/bin/git  # Linux. env-scan:ignore - Homebrew's own install path, not a user's home
+  gh:
+    - /opt/homebrew/bin/gh
+    - /usr/local/bin/gh
+    - /usr/bin/gh
+  git_local:
+    - /usr/bin/git
+    - /Library/Developer/CommandLineTools/usr/bin/git  # works without the Xcode license
+
+release:
+  # The GitHub Actions workflow whose conclusion gates the tag, as its `name:`
+  # in .github/workflows/. The tag is refused unless this workflow has a
+  # completed, successful run for the exact commit being tagged.
+  workflow: ci
+
+  # How long the ci gate waits for a run of that workflow that is queued or
+  # still going before it refuses, and how often it asks GitHub, in seconds.
+  # The wait is ON by default because CI is the one gate a developer cannot
+  # fix, only outlast: this repo's own runs take about twenty minutes, most of
+  # it the macOS leg sitting in a queue, and without the wait every release
+  # cut after a merge pays the local gates again to learn nothing.
+  #
+  # It waits only while the run is unfinished. A red run, and a commit CI has
+  # never seen, are refused at once as before: the wait can never turn a red
+  # commit into a tag, and --skip-ci is still the only way past the gate.
+  #
+  # 0 does not wait at all, which is what --no-wait-ci does for a single run.
+  # --wait-ci=SECONDS overrides the budget for a single run. ci_wait_seconds
+  # must be 0 or at least ci_poll_seconds, and ci_poll_seconds at least 1.
+  ci_wait_seconds: 1800
+  ci_poll_seconds: 15
+
+  # Create the GitHub release as a draft, and/or marked as a prerelease.
+  draft: false
+  prerelease: false
+
+  # Where the release notes come from. "pr" lists the pull requests in this
+  # release: the ones named with --pr, or those merged after the last pull
+  # request titled "Release vX.Y.Z" (since the last tag, when there is no such
+  # pull request yet). "commits" uses commit subjects, which is also the
+  # automatic fallback when gh cannot be reached.
+  notes_from: pr

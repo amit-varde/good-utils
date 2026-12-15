@@ -31,7 +31,8 @@ The `gu-push` and `gu-update` wrappers were dropped: `gu push` and `gu update` d
 | Item | Why it is not here |
 |---|---|
 | Tests for `gu br`, `gu push`, `gu update --to`, `gu worktree`, update plan, main checkout | They call the dropped wrappers or env's `alias` file, `env-doctor` or `ci.yml`. Each needs rewriting against `gu <verb>` |
-| Tests for release config, release notes, release tags, the yaml subset, shell-files | They read env's `release.yaml` or `create_release.sh`. They return with the release tooling in Phase 2 |
-| `create_release.sh` and `lib/release-{backend,gh,git,pr,tarball}.bash` | Phase 2. good-utils needs its own `release.yaml` first |
+| Tests for release config, release notes, release tags and the yaml subset | **Imported** (release plan step 2.0.1), against this repo's own `release.yaml`. The checks that `create_release.sh` and the git backend use the tag and notes modules join them with those files in steps 2.0.2 and 2.0.3 |
+| Test for the shell-file list | Still env's. It reads env's file layout |
+| `create_release.sh` and `lib/release-{backend,gh,git,pr,tarball}.bash` | Phase 2 (steps 2.0.2, 2.0.3 and 2.1.2). The repo's own `release.yaml` exists now, without env's `pin` section |
 | Drift test between this `lib/common.bash` and env's | The shared functions must stay identical in both repos. The test runs in env's CI, which can fetch this file |
 | The `$BU` variable and `bu_print` | Named after the old bu repo. A rename touches every tool and test |
