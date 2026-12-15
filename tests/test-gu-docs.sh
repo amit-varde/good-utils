@@ -31,7 +31,8 @@ docs=$(git ls-files '*.md' | grep -v -e '^CHANGELOG.md$' -e '^docs/imported-from
 
 bad=""
 for name in $(for f in $docs; do grep -hoE '/gu:[a-z][a-z-]*' "$f"; done | sort -u | sed 's#^/gu:##'); do
-    printf '%s\n' "$skills" | grep -qx "$name" || bad="$bad /gu:$name"
+    # not "printf | grep -q": under pipefail that fails at random
+    [ -d "$PLUGIN/skills/$name" ] || bad="$bad /gu:$name"
 done
 check "every /gu:<name> in the docs is a skill" "$([ -z "$bad" ]; echo $?)" "$bad"
 
