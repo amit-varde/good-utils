@@ -33,6 +33,8 @@ The `gu-push` and `gu-update` wrappers were dropped: `gu push` and `gu update` d
 | Tests for `gu br`, `gu push`, `gu update --to`, `gu worktree`, update plan, main checkout | They call the dropped wrappers or env's `alias` file, `env-doctor` or `ci.yml`. Each needs rewriting against `gu <verb>` |
 | Tests for release config, release notes, release tags and the yaml subset | **Imported** (release plan step 2.0.1), against this repo's own `release.yaml`. The checks that `create_release.sh` and the git backend use the tag and notes modules join them with those files in steps 2.0.2 and 2.0.3 |
 | Test for the shell-file list | Still env's. It reads env's file layout |
-| `create_release.sh` and `lib/release-{backend,gh,git,pr,tarball}.bash` | Phase 2 (steps 2.0.2, 2.0.3 and 2.1.2). The repo's own `release.yaml` exists now, without env's `pin` section |
+| `create_release.sh`, `docs/release.md`, `tests/test-release-backends.sh`, `tests/test-create-release.sh` and the fixtures `fake-gh` and `release-harness.bash` | Step 2.0.3. The harness and both tests run `create_release.sh`, so they arrive with it |
+| `lib/release-tarball.bash` | Step 2.1.2, with the tarball manifest |
+| `lib/release-{backend,git,gh,pr}.bash` | **Imported** (step 2.0.2). Two changes from env: the untracked paths set aside before the worktree gate come from an optional `release.aside` list in `release.yaml` (env hard-coded its own local tool install), and the state directory is `.git/gu-release` (was `.git/env-release`) |
 | Drift test between this `lib/common.bash` and env's | The shared functions must stay identical in both repos. The test runs in env's CI, which can fetch this file |
 | The `$BU` variable and `bu_print` | Named after the old bu repo. A rename touches every tool and test |

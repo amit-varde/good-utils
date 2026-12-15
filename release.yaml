@@ -13,7 +13,7 @@
 #   * a value may be bare, 'single-quoted' or "double-quoted"
 #   * on a bare value, whitespace followed by "#" starts a trailing comment
 #   * "  key:" then "    - value" lines indented four spaces      -> a list
-#     (release_backend only; read with release_conf_list)
+#     (release_backend.* and release.aside; read with release_conf_list)
 #
 # No anchors, no flow collections ({} []), no multi-line scalars, no tabs,
 # no third level of nesting, no duplicate keys, and no empty values:
@@ -154,3 +154,11 @@ release:
   # pull request yet). "commits" uses commit subjects, which is also the
   # automatic fallback when gh cannot be reached.
   notes_from: pr
+
+  # Untracked local paths that are not part of the commit being tagged (a local
+  # tool install, say). The release moves each one into the repo's .git
+  # directory before the worktree gate and puts it back afterwards, so the gate
+  # does not call the worktree dirty. Relative to the top of the repo; a path
+  # that is tracked stays where it is. Leave the list out to move nothing.
+  # aside:
+  #   - .some-local-install
