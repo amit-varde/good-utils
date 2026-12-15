@@ -14,7 +14,7 @@ Follow `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. `gu` is this plugin's com
 | `files` | editing, creating or deleting tracked files (so also `reset --hard`, `checkout --`, `clean`) and in-tree build outputs | git ref changes |
 | `full` | both | fetch, reading |
 
-Every level also runs `chmod -R go-rwx`. That's the `lock` alias (700) without touching
+Every level also runs `chmod -R go-rwx`. That is mode 700 without touching
 the execute bits, because literal 700/755 would show every file as a mode change in git.
 `git` alone does not protect uncommitted edits from `reset --hard`, `checkout -- f` or `clean`.
 Repo hooks are off while a repo is locked.

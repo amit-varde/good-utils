@@ -8,7 +8,7 @@ argument-hint: "[owner/name | repo] [--clone|--info|--fork|--submodules]"
 
 Follow `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. `gu` is this plugin's command (its `bin/` is on PATH).
 With a bare `/gu:repo`, ask first: `Clone` · `Repo info` · `Fork` · `Update submodules` (also
-`--clone`, `--info`, `--fork`, `--submodules`). One repo at a time: there is no `/gu:repo-all`,
+`--clone`, `--info`, `--fork`, `--submodules`). One repo at a time: there is no `-all` twin,
 because cloning, forking and bumping submodules each name one repo.
 
 ## Clone

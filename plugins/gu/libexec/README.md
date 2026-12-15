@@ -1,6 +1,6 @@
 # good-utils: the gu skills and command
 
-Twenty-seven Claude Code skills for GitHub and multi-repo work under `$WORK`, built as one kit:
+Claude Code skills for GitHub and multi-repo work under `$WORK`, built as one kit:
 
 - **Skills** (`../skills/*/SKILL.md`, run as `/gu:<name>`) hold the judgement: which question to ask, what to recommend, when to stop.
 - **`gu`** (`../bin/gu` + `cmd/*.sh` + `lib.sh`) holds the mechanics: gathering facts, classifying them, safety checks.
@@ -28,7 +28,7 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 |---|---|---|
 | /gu:status, /gu:status-all | status of a repo, or of every repo and submodule | `ws` |
 | /gu:update, /gu:update-all | safely update this repo, named repos, or all, optionally switching branch | `ws --plan`, `update` |
-| /gu:lock, /gu:unlock (+ `-all`) | freeze or unfreeze repos | `lock`, `unlock` (`lock --status`) |
+| /gu:lock, /gu:lock-all, /gu:unlock, /gu:unlock-all | freeze or unfreeze repos | `lock`, `unlock` (`lock --status`) |
 | /gu:push, /gu:push-all | commit and push to the right branch | `push`, `ctx`, `readme`, `ws` |
 | /gu:pr-create | open a PR (titled after its worktree) | `ctx`, `push`, `pr` |
 | /gu:pr-status, /gu:pr-status-all | PR and CI state, failure diagnosis | `prs`, `pr`, `threads`, `ci` |
@@ -43,8 +43,10 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 | /gu:fork-sync, /gu:fork-sync-all | pull the original into a fork, send commits back, take from forks (PRs) | `fork`, `worktree`, `readme`, `pr` |
 | /gu:issues | find, file and triage issues | `ctx` |
 | /gu:auth | fix gh/git authentication | `auth` |
+| /gu:wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
+| /gu:surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
 
-A `-all` skill is ten lines: it reads its parent's SKILL.md and sets the scope. It exists only where
+The last two skills are general helpers and do not call `gu`. A `-all` skill is ten lines: it reads its parent's SKILL.md and sets the scope. It exists only where
 a tree-wide sweep means something; `merge`, `pr-create`, `pr-feedback`, `pr-review`, `actions`,
 `release`, `issues`, `repo` and `auth` act on one PR, run, release or checkout, so they have none.
 

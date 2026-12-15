@@ -10,7 +10,7 @@ Follow `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. `gu` is this plugin's com
 
 `--base BRANCH` sets the base and `--ready` opens it ready for review instead of as a draft; a bare
 argument that names a branch is still taken as the base. One repo at a time: there is no
-`/gu:pr-create-all`, since a PR belongs to one repo.
+`-all` twin, since a PR belongs to one repo.
 
 1. **Facts:** `gu ctx`. If `pr:` already shows an open PR, this is an update: push to it (/gu:push or /gu:pr-feedback).
    A submodule change is its own PR in the submodule's repo, followed by a bump PR in the parent.
