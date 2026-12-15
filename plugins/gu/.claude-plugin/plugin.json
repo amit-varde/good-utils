@@ -1,0 +1,14 @@
+{
+  "name": "gu",
+  "displayName": "good-utils",
+  "version": "0.1.0",
+  "description": "Git and GitHub workflow skills for Claude Code: status, push, pull requests, merge, worktrees, branches, releases, locks and multi-repo sweeps, backed by a gu command.",
+  "author": {
+    "name": "Amit Varde",
+    "url": "https://github.com/amit-varde"
+  },
+  "homepage": "https://github.com/amit-varde/good-utils",
+  "repository": "https://github.com/amit-varde/good-utils",
+  "license": "Apache-2.0",
+  "keywords": ["git", "github", "pull-request", "worktree", "workflow"]
+}

@@ -9,7 +9,7 @@ After this import, good-utils is the only home of these files. env does not trac
 
 | Path | From env | Change |
 |---|---|---|
-| `claude/skills/gu-*` (27 skills) and `claude/skills/gu-common` | same path | none. They move to `plugins/gu/` in the layout pull request |
+| `claude/skills/gu-*` (27 skills) and `claude/skills/gu-common` | same path, then moved | none in the import. The layout pull request moved them to `plugins/gu/` (see `plugins/gu/README.md`) |
 | `bin/` env-scan, env-scan-commits, fname, fu-dos2unix, fu-open, fu-split-file, run-cmd, run-make, run-py, pydev, pypi-setup-project, pypi-validate-project, env-check, env-check-path | same path | none |
 | `lib/` term-colors, main-checkout, yaml-subset, gh-conf, scan-patterns, release-conf, release-tag | same path | none |
 | `lib/common.bash` | `lib/common.bash` | **trimmed**: 24 of its 86 functions, the generic ones (logging, prompts, help, file helpers, `main_checkout`). `editor_open` has no Cursor default |

@@ -34,7 +34,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # would silently test a DIFFERENT checkout.
 export BU="$REPO"
 
-U="$REPO/claude/skills/gu-common/bin/gu"
+U="$REPO/plugins/gu/bin/gu"
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/gu-subsync-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 [ -n "$T" ] && [ -d "$T" ] || { echo "cannot create a temp dir" >&2; exit 1; }
@@ -285,7 +285,7 @@ check "gu help lists the depth"    "$(has "$out" "[--recursive|-r <depth>]")" "$
 check "gu help drops --no-submodules" "$(lacks "$out" "--no-submodules")" "$out"
 out=$(gu update --ff "$C" --bogus)
 check "an unknown option still dies" "$(has "$out" "unknown option --bogus")" "$out"
-sk="$REPO/claude/skills/gu-update/SKILL.md"
+sk="$REPO/plugins/gu/skills/update/SKILL.md"
 check "the skill takes --recursive" "$(has "$(sed -n '2,/^---$/p' "$sk")" "--recursive")"
 check "the skill reads SUBMODULE_FAILED" "$(has "$(cat "$sk")" "SUBMODULE_FAILED")"
 

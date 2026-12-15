@@ -21,8 +21,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # would silently test a DIFFERENT checkout.
 export BU="$REPO"
 
-U="$REPO/claude/skills/gu-common/bin/gu"
-SK="$REPO/claude/skills"
+U="$REPO/plugins/gu/bin/gu"
+SK="$REPO/plugins/gu/skills"
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/gu-scope-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 [ -n "$T" ] && [ -d "$T" ] || { echo "cannot create a temp dir" >&2; exit 1; }
@@ -192,7 +192,7 @@ for c in "ws" "locks" "lock --status" "unlock --status" "ctx --no-fetch --no-gh"
 done
 out=$(cd "$WORK/beta" && gu push --all-repos --message m 2>&1)
 check "gu push refuses --all-repos"  "$(has "$out" "one repo at a time")" "$out"
-check "  and names the skill"        "$(has "$out" "gu-push-all")" "$out"
+check "  and names the skill"        "$(has "$out" "/gu:push-all")" "$out"
 out=$(cd "$WORK/beta" && gu ws --force-defaults 2>&1)
 check "--force-defaults is the long spelling" "$(is "$(rows "$out")" 1)" "$out"
 out=$(cd "$WORK/beta" && gu -f ws 2>&1)
@@ -200,12 +200,12 @@ check "-f before the command works too"       "$(is "$(rows "$out")" 1)" "$out"
 
 echo "skills: every -all twin exists, and only where a sweep means something"
 for s in status update lock unlock br worktree push pr-status fork-sync; do
-  check "/gu-$s-all exists" "$([ -f "$SK/gu-$s-all/SKILL.md" ] && echo 0 || echo 1)"
+  check "/gu:$s-all exists" "$([ -f "$SK/$s-all/SKILL.md" ] && echo 0 || echo 1)"
 done
 for s in merge pr-create pr-feedback pr-review actions release issues repo auth; do
-  check "/gu-$s-all does not exist" "$([ -e "$SK/gu-$s-all" ] && echo 1 || echo 0)"
+  check "/gu:$s-all does not exist" "$([ -e "$SK/$s-all" ] && echo 1 || echo 0)"
 done
-for d in "$SK"/gu-*/; do
+for d in "$SK"/*/; do
   d="${d%/}"; n=$(basename "$d")
   [ -f "$d/SKILL.md" ] || continue
   fm=$(sed -n '2,/^---$/p' "$d/SKILL.md")
@@ -214,7 +214,7 @@ for d in "$SK"/gu-*/; do
 done
 
 echo "CONVENTIONS.md states the rule the skills rely on"
-conv=$(cat "$SK/gu-common/CONVENTIONS.md")
+conv=$(cat "$REPO/plugins/gu/libexec/CONVENTIONS.md")
 check "it has a Scope section"   "$(has "$conv" '**Scope.**')"
 check "it has an Options section" "$(has "$conv" '**Options.**')"
 check "it names --all-repos"      "$(has "$conv" "--all-repos")"

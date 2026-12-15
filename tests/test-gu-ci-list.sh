@@ -20,7 +20,7 @@ unset GU_FORCE
 
 command -v jq >/dev/null || { echo "jq is required for this test" >&2; exit 1; }
 
-U="$REPO/claude/skills/gu-common/bin/gu"
+U="$REPO/plugins/gu/bin/gu"
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/gu-ci-list-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 [ -n "$T" ] && [ -d "$T" ] || { echo "cannot create a temp dir" >&2; exit 1; }

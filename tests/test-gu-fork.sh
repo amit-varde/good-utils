@@ -19,7 +19,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # their own shell would silently test a DIFFERENT checkout. Pin it.
 export BU="$REPO"
 
-U="$REPO/claude/skills/gu-common/bin/gu"
+U="$REPO/plugins/gu/bin/gu"
 # TMPDIR ends with a slash on macOS, which would put "//" inside every path
 # built from it. bootstrap.sh and setup-env.sh normalise the paths they print,
 # so a "//" here compares a raw path against a normalised one and fails.
