@@ -155,6 +155,24 @@ release:
   # automatic fallback when gh cannot be reached.
   notes_from: pr
 
+  # Scripts, relative to the top of the repo, that the release runs before it
+  # tags: fast, read-only checks on the release's own gates (a lint gate can go
+  # green while checking nothing, so a test that it still finds files belongs
+  # here). Each must exit 0. Leave the list out to run none; --local-tests runs
+  # the whole tests/ directory instead.
+  # guards:
+  #   - tests/test-shell-files.sh
+
+  # The files that hold this repo's version. The release pull request writes
+  # the new version into each of them, in the same commit as the changelog, so
+  # the tag, these files and the changelog agree. Relative to the top of the
+  # repo. version_file holds the version and nothing else; version_json is a
+  # JSON file with exactly one line that sets "version". Leave both out when the
+  # version lives only in the tag. The gh backend cannot write them and refuses
+  # to run while they are set.
+  version_file: plugins/gu/VERSION
+  version_json: plugins/gu/.claude-plugin/plugin.json
+
   # Untracked local paths that are not part of the commit being tagged (a local
   # tool install, say). The release moves each one into the repo's .git
   # directory before the worktree gate and puts it back afterwards, so the gate

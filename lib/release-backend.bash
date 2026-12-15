@@ -303,7 +303,7 @@ release_backend_select() {
        ${state:+$state
        }The known cause on a Mac: an Xcode update whose license was not accepted.
        Either accept it:  sudo xcodebuild -license accept
-       or install a git that Xcode does not own:  tools/install_git.sh
+       or install a git that Xcode does not own:  brew install git
        Or release through the API without git:  ./create_release.sh --backend gh
        (it skips checks; see docs/release.md). Then run ./create_release.sh again."
     fi

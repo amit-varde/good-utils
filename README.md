@@ -7,7 +7,7 @@ them. A skill holds the judgement (which question to ask, what to recommend, whe
 mechanics: it gathers facts, classifies them and runs the safety checks, so a skill makes one call
 instead of ten.
 
-Status: **pre-release (0.1.0, not yet tagged).** Read [CHANGELOG.md](CHANGELOG.md) before relying on it.
+Status: **pre-release (0.1.0, not yet tagged).** Coming from env? Read [docs/migrating-from-env.md](docs/migrating-from-env.md) first. The release history is [CHANGELOG.md](CHANGELOG.md).
 A Homebrew formula for the `gu` command alone is planned and does not exist yet.
 
 ## Install

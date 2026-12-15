@@ -32,9 +32,9 @@ check "descending is newest first" \
 check "strip removes the prefix" '[ "$(release_tag_strip release- release-1.2.3)" = 1.2.3 ]'
 check "strip refuses a different prefix" '! release_tag_strip release- v1.2.3 >/dev/null'
 
-# The checks that create_release.sh and the git backend peel through this
-# module, and keep no private peel of their own, join this file with those
-# files (steps 2.0.2 and 2.0.3).
+check "the git backend peels through the module" "grep -q release_tag_peel '$REPO/lib/release-git.bash'"
+check "the git backend keeps no private peel" "! grep -q 'peeled =' '$REPO/lib/release-git.bash'"
+check "create_release.sh keeps no private peel" "! grep -q 'peeled =' '$REPO/create_release.sh'"
 
 if [ "$fail" -eq 0 ]; then echo "$pass checks passed"; exit 0; fi
 echo "$fail failed, $pass passed"
