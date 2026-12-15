@@ -4,17 +4,16 @@
 # =============================================================================
 #
 # DESCRIPTION: The one reader for release.yaml.
-#   Sourced by create_release.sh and bin/pin-env-repo.sh, after
+#   Sourced by create_release.sh and `gu release`, after
 #   lib/common.bash (it calls die from there). Keep the parsing here and
 #   nowhere else: two readers of one config file is two answers to the same
 #   question.
 #
-#   Why a parser at all. This repo's prerequisites are git, curl, gh and
-#   sqlite3 - there is no yq, and adding one would mean a tools/install_yq.sh
-#   for macOS plus four Linux package managers and an install step in both CI
-#   legs, in a repo whose whole value is "clone it onto any machine and it
-#   works". So release.yaml is restricted to a subset awk can read exactly,
-#   and the subset is enforced rather than assumed. See release.yaml for it.
+#   Why a parser at all. This repo's prerequisites are git and gh - there is
+#   no yq, and adding one would mean an install step on every machine and CI
+#   leg that cuts a release. So release.yaml is restricted to a subset awk can
+#   read exactly, and the subset is enforced rather than assumed. See
+#   release.yaml for it.
 #
 #   The parser itself is lib/yaml-subset.bash, shared with the gh/ config
 #   reader. This file calls it with ALLOW_LISTS=1, as lib/gh-conf.bash does,
@@ -25,16 +24,13 @@
 #   in one place is the same rule as keeping the parsing in one place - two
 #   programs for one subset is two answers to "is this file valid".
 #
-#   Strict on purpose, unlike env_conf_get in lib/common.bash. That one
-#   returns empty for a key it cannot find, which is right for optional shell
-#   settings; here, a release that read "draft" from a typo is the exact
+#   Strict on purpose, unlike a shell settings lookup that returns empty for a
+#   key it cannot find, which is right for optional settings; here, a release that read "draft" from a typo is the exact
 #   failure this file exists to prevent. Every unparseable line, duplicate
 #   key, missing required key and non-boolean boolean stops the caller.
 #
 #   Holds no state: the file is re-parsed per call, which validates all of it
 #   every time and leaves nothing to go stale. It is 50 lines of config.
-#
-#   Not named init-*, so env.sh's module loop does not source it into shells.
 #
 # FUNCTIONS:
 #   release_conf_file                 Path of the release.yaml being read
@@ -47,12 +43,12 @@
 #   release_conf_list KEY [FILE]      The items of the list under KEY, in order
 #
 #   KEY is the dotted path: "release_schema.tag_prefix", "release.draft",
-#   "pin.path". Key names are lower_snake_case, except the three version
+#   "release.workflow". Key names are lower_snake_case, except the three version
 #   fields of release_schema, X, Y and Z, which are uppercase on purpose.
 #
 #   The release layout (what release_dirs and release_schema mean) is checked
-#   here too, so create_release.sh, `gu release` and bin/pin-env-repo.sh refuse
-#   a file in the old layout the same way:
+#   here too, so create_release.sh and `gu release` refuse a file in the old
+#   layout the same way:
 #   release_conf_validate [FILE]      Die unless the layout is current: no
 #                                     top-level tag_prefix, release_dirs is ".",
 #                                     release_schema.tag_prefix is set, and
@@ -70,7 +66,7 @@
 #   RELEASE_CONF   Path of the release.yaml to read. Default: the one beside
 #                  this library's checkout. Deliberately not $BU, which is a
 #                  login-shell variable that can point at a different checkout
-#                  entirely - the same reason dotfile_conf_file pins its own.
+#                  entirely.
 #
 # EXIT CODES:
 #   Never exits on its own; calls die (exit 1) on a bad file, a bad key or a

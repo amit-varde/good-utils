@@ -47,6 +47,8 @@ act once. Nothing in 0.1.0 is breaking for a first-time user.
 - `gu fork --status` reads follow-ups from an optional `.gu/fork.yaml` in the fork (`watch` entries are
   regular expressions over incoming files, `hint` entries say what to do). It replaces the setup wiring
   for env's own repository that was written into the command. A hint is text and is never run.
+- `release.yaml`: the release settings `gu release` reads (tag prefix `v`, major version 0, the CI workflow
+  that gates a tag), with tests for its reader, the YAML subset it uses, tag filtering and the version rule.
 - CI that fails closed: file, commit and pull request text scans plus gitleaks, shellcheck, the
   tests on Linux and macOS, `claude plugin validate --strict`, and an install of the plugin on a clean
   machine.
