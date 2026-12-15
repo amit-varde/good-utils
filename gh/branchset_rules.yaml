@@ -156,6 +156,42 @@ default_branch:
   required_linear_history: false
   bypass_actors:
 
+# 1b. Every CI job must pass before anything reaches the default branch.
+# Narrower than default_branch above and independent of it: it requires green
+# checks only, no review, and it is what lets "auto-merge" wait for CI (without
+# a required check GitHub has nothing to wait for). Rulesets add up, so both
+# can be on one repo and the stricter of the two applies.
+#
+#   tools/gh_ruleset.sh --enable required_ci
+#
+# It also stops a direct push of a commit that has not passed. The repository
+# setting "Allow auto-merge" is separate and is not part of any ruleset.
+#
+# tools/gh_ruleset.sh cannot say which app must report a check. The rule first
+# made on amit-varde/good-utils also accepts these checks from GitHub Actions
+# only; re-applying it from this file drops that, leaving the check names.
+#
+# These are job names from .github/workflows/ci.yml with the matrix expanded:
+# renaming a job or changing the os list must be followed here, or no pull
+# request can merge. A job GitHub cannot find a runner for is reported as
+# cancelled, which blocks the merge until it is re-run.
+required_ci:
+  description: 'Every CI job passes before anything reaches the default branch'
+  target: branch
+  enforcement: active
+  include:
+    - ~DEFAULT_BRANCH
+  status_checks:
+    - secret and PII scan
+    - shell syntax and shellcheck
+    - tests (ubuntu-latest)
+    - tests (macos-latest)
+    - plugin install (ubuntu-latest)
+    - plugin install (macos-latest)
+  # Off, as above: a branch need not be up to date with the trunk to merge.
+  status_checks_strict: false
+  bypass_actors:
+
 # 2. Release tag immutability.
 # A published tag is what another repo pins as a submodule (see release.yaml
 # and bin/pin-env-repo.sh). Moving or deleting one breaks every consumer and is
