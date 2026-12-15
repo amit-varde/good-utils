@@ -152,3 +152,8 @@ jobs:
 
       - name: gu update submodule depth
         run: ./tests/test-gu-submodule-sync.sh
+
+      # The docs name only skills that exist, list every skill, and match the
+      # install commands to the marketplace and plugin names.
+      - name: the docs match the plugin
+        run: ./tests/test-gu-docs.sh
