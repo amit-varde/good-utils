@@ -188,6 +188,10 @@ required_ci:
     - tests (macos-latest)
     - plugin install (ubuntu-latest)
     - plugin install (macos-latest)
+    - cli package (ubuntu-latest)
+    - cli package (macos-latest)
+    - homebrew formula (ubuntu-latest)
+    - homebrew formula (macos-latest)
   # Off, as above: a branch need not be up to date with the trunk to merge.
   status_checks_strict: false
   bypass_actors:
