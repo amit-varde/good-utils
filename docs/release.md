@@ -217,6 +217,9 @@ only if you keep such paths in your checkout.
 CI already ran it on both platforms for this commit, and running it here is
 slower and strictly weaker.
 
+Every test the gate starts, guards included, runs without `RELEASE_CONF`: the
+release tests build their own config, and must not read the one being released.
+
 Each escape hatch names what it skips — `--skip-ci`, `--skip-lint`,
 `--skip-readme` — so there is no blanket `--force`. `--skip-ci` prints the SHA
 that is going out ungated.
