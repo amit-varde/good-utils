@@ -169,7 +169,7 @@ release_git_publish_branch() {
     if ! git diff --cached --quiet -- "${staged[@]}"; then
         git commit -m "Release $TAG" || die "cannot commit ${staged[*]}"
         ok "committed ${staged[*]} on $branch"
-    elif ! git log -1 --format=%s | grep -qx "Release $TAG"; then
+    elif ! git log -1 --format=%s | grep -x "Release $TAG" >/dev/null; then
         die "CHANGELOG.md has no new $TAG section to commit, and HEAD is not Release $TAG."
     else
         info "changelog commit already exists on $branch"

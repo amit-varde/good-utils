@@ -46,8 +46,13 @@ check "libexec/lib is in step with lib/"  "$rc" "$out"
 echo "no trace of the old layout"
 hits=$(grep -rIl -e '\.claude/skills' -e 'skills/gu-common' "$PLUGIN" 2>/dev/null | tr '\n' ' ')
 check "nothing under plugins/gu names ~/.claude/skills" "$([ -z "$hits" ]; echo $?)" "$hits"
-hits=$(grep -rIn -E '(^|[^A-Za-z0-9/:.-])/gu-[a-z]' "$PLUGIN/skills" "$PLUGIN/libexec/CONVENTIONS.md" 2>/dev/null | head -3 | tr '\n' ' ')
+# A slash after >, ) or } is inside a path such as <gitdir>/gu-lock, not a command.
+hits=$(grep -rIn -E '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$PLUGIN/skills" "$PLUGIN/libexec/CONVENTIONS.md" 2>/dev/null | head -3 | tr '\n' ' ')
 check "skills use /gu:name, not /gu-name" "$([ -z "$hits" ]; echo $?)" "$hits"
+# The reverse slip: renaming the command also renamed the lock folder, and the lock
+# stopped locking. Only lock.sh, which cleans those up, may spell a path with gu:.
+hits=$(grep -rIn -E '[A-Za-z0-9_)}>.]/gu:[a-z]|gu:[a-z-]+/' "$PLUGIN" 2>/dev/null | grep -v '/libexec/cmd/lock\.sh:' | tr '\n' ' ')
+check "no file or folder path is spelled gu:name" "$([ -z "$hits" ]; echo $?)" "$hits"
 bad=""
 for f in "$PLUGIN"/skills/*/SKILL.md; do
   d=$(basename "$(dirname "$f")")

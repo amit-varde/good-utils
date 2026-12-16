@@ -62,7 +62,7 @@ pypi_validate_project() {
         fi
     done
 
-    if find "$git_root/src" -name "__init__.py" -type f 2>/dev/null | grep -q .; then
+    if find "$git_root/src" -name "__init__.py" -type f 2>/dev/null | grep . >/dev/null; then
         info "✓ Found package __init__.py"
     else
         err "Missing package __init__.py in src/"

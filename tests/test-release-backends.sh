@@ -303,8 +303,8 @@ out="$(relb $FAST --backend gh --allow-push)"; rc=$?
 check "a re-run publishes it: --allow-push"      '[ "$rc" -eq 0 ] && [ "$(remote_tags)" = "v0.1.0 " ] && called "release create v0.1.0"'
 check "the tag on origin is annotated and is the merge commit" \
       '[ "$(origin_tag_type v0.1.0)" = tag ] && [ "$(git --git-dir="$BARE" rev-parse "v0.1.0^{commit}")" = "$(git --git-dir="$BARE" rev-parse main)" ]'
-check "and its message is the release notes"     'git --git-dir="$BARE" cat-file -p refs/tags/v0.1.0 | grep -q "a feature"'
-check "the changelog on main has the section"    'git --git-dir="$BARE" show main:CHANGELOG.md | grep -qx "## v0.1.0"'
+check "and its message is the release notes"     'git --git-dir="$BARE" cat-file -p refs/tags/v0.1.0 | grep "a feature" >/dev/null'
+check "the changelog on main has the section"    'git --git-dir="$BARE" show main:CHANGELOG.md | grep -x "## v0.1.0" >/dev/null'
 out="$(relb $FAST --backend gh --version v0.1.0)"; rc=$?
 check "a second run is a no-op"                  '[ "$rc" -eq 0 ] && contains "$out" "already released"'
 
@@ -377,6 +377,18 @@ check "an API call GitHub refuses stops the run, with nothing half-made" \
       '[ "$rc" -ne 0 ] && contains "$out" "could not create release/v0.1.0" && [ -z "$(remote_tags)" ] && ! called "pr create"'
 : > "$T/gh/api-fail"
 
+echo "the gh backend and a tarball manifest"
+# GitHub's tarball endpoint has no path filter, and the tarball is built after
+# the tag is public, so the pair is refused before anything is created.
+fresh_b; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+CONF="$T/manifest.yaml"
+{ cat "$T/backends.yaml"; printf '  tarball_manifest: packaging/manifest-cli.yaml\n'; } > "$CONF"
+out="$(relb $FAST --backend gh)"; rc=$?
+check "release.tarball_manifest is refused under --backend gh, with nothing made" \
+      '[ "$rc" -ne 0 ] && contains "$out" "can only archive the whole tag" && [ -z "$(remote_tags)" ] && ! origin_has_branch release/v0.1.0'
+CONF="$T/backends.yaml"
+
 echo "every operation exists in both backends"
 ops="$(cat "$REPO/create_release.sh" "$REPO"/lib/release-*.bash | grep -v '^[[:space:]]*#' | grep -o 'backend_op [a-z_]*' | awk '{ print $2 }' | sort -u)"
 missing=""
@@ -387,7 +399,7 @@ done
 check "backend_op is used" '[ -n "$ops" ]'
 check "no operation is missing from either file" '[ -z "$missing" ]' "$missing"
 check "the git backends never call a function the other one has to" \
-      '! grep -v "^[[:space:]]*#" "$REPO/lib/release-git.bash" | grep -q "release_gh_"'
+      '! grep -v "^[[:space:]]*#" "$REPO/lib/release-git.bash" | grep "release_gh_" >/dev/null'
 
 echo
 echo "$pass passed, $fail failed"

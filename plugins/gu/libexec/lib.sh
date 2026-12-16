@@ -393,7 +393,8 @@ op_in_progress() {
   elif [ -f "$g/REVERT_HEAD" ]; then echo REVERT
   else echo -; fi
 }
-lock_field()  { local s; s="$(commondir "$1")/gu-lock/state"; [ -f "$s" ] && sed -n "s/^$2=//p" "$s"; }  # $2: level|reason|date|prev_hooks...
+lock_dir()    { echo "$(commondir "$1")/gu-lock"; }   # hooks/guard-hook.sh runs alone and spells it out too
+lock_field()  { local s; s="$(lock_dir "$1")/state"; [ -f "$s" ] && sed -n "s/^$2=//p" "$s"; }  # $2: level|reason|date|prev_hooks...
 lock_level()  { lock_field "$1" level; }
 slug() {              # owner/repo of a remote (default origin)
   G "$1" remote get-url "${2:-origin}" | sed -E 's#^(https://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##'
@@ -607,7 +608,7 @@ wt_merge_note() {     # $1 main, $2 branch, $3 file from wt_gh_prs or "" -> one 
 wt_lock_stale() {     # $1 main. A lock copied before the commondir fix does not cover linked worktrees.
   local top="$1" hook
   [ -n "$(lock_level "$top")" ] || return 0
-  hook="$(commondir "$top")/gu-lock/hooks/reference-transaction"
+  hook="$(lock_dir "$top")/hooks/reference-transaction"
   if [ -f "$hook" ] && ! grep -q commondir "$hook"; then
     warn "lock hook is old and does not cover linked worktrees; unlock and lock this repo again"
   fi
