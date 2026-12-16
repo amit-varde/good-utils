@@ -94,6 +94,10 @@ SEED="$T/seed"
 mkdir -p "$SEED"
 ( cd "$REPO" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - ) \
     | tar -xf - -C "$SEED" || { echo "could not copy the checkout into the fixture" >&2; exit 1; }
+# The fixture starts with no releases of its own. This repo's CHANGELOG.md gains
+# a "## vX.Y.Z" section with each release, and a fixture release of that version
+# would find its section already written.
+printf '# Changelog\n' > "$SEED/CHANGELOG.md" || { echo "could not reset the fixture changelog" >&2; exit 1; }
 # Without the release_backend block (see the header), without the version file
 # and tarball manifest keys (a check that wants them adds them), without
 # publish_workflow (so the script creates the release unless a check says a
