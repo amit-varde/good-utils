@@ -363,6 +363,19 @@ unpacks it on Ubuntu and macOS and runs every tool
 tool, command or template is not listed, or when a listed script needs a file
 that is not.
 
+### What the installer expects of a release
+
+[`install.sh`](../install.sh) ([docs/install.md](install.md)) downloads these four assets, so a GitHub
+release it can install from must have all of them. `create_release.sh` does not attach assets; the
+release workflow that does is not written yet.
+
+| Asset | Content |
+|---|---|
+| `gu-<version>.tar.gz` | the tarball above |
+| `gu-<version>.tar.gz.sha256` | its checksum file |
+| `VERSION` | the version alone, as in `plugins/gu/VERSION`: how the installer learns what "latest" is |
+| `install.sh` | the installer at the tagged commit |
+
 ### The Homebrew formula
 
 [`packaging/homebrew/gu.rb.tmpl`](../packaging/homebrew/gu.rb.tmpl) is the
