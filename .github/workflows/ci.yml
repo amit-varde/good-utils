@@ -195,6 +195,25 @@ jobs:
       - name: gu scope and options
         run: ./tests/test-gu-scope.sh
 
+      # gu br, push, update --to and worktree against throwaway repos and local
+      # bare origins: every refusal says so and changes nothing. gh is a fake.
+      - name: gu br lists, switches, creates and deletes
+        run: ./tests/test-gu-br.sh
+
+      - name: gu push commits and pushes, or refuses
+        run: ./tests/test-gu-push.sh
+
+      - name: gu update --to switches and fast-forwards
+        run: ./tests/test-gu-update-to.sh
+
+      - name: gu worktree add, list, move, remove, reset and cleanup
+        run: ./tests/test-gu-worktree.sh
+
+      # The plan row of `gu ws --plan` decides how deep an update goes into
+      # submodules, and the update skill passes that depth on.
+      - name: gu update plan depth
+        run: ./tests/test-update-plan.sh
+
       - name: gu update submodule depth
         run: ./tests/test-gu-submodule-sync.sh
 
