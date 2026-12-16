@@ -64,6 +64,14 @@
 #                                                    rule
 #                   status_checks_strict             boolean: branches must be
 #                                                    up to date before merging
+#                   status_checks_integration_id     numeric id of the one app
+#                                                    whose results satisfy
+#                                                    status_checks; 15368 is
+#                                                    GitHub Actions on
+#                                                    github.com. Left out, any
+#                                                    app or status of that name
+#                                                    does, and --enable removes
+#                                                    a pin the ruleset has
 #                   branch_name_pattern,
 #                   commit_message_pattern,
 #                   commit_author_email_pattern,
@@ -127,6 +135,10 @@ default_branch:
   # re-run cannot quietly put it back.
   pr_require_extra_approval_unattributed: false
   pr_require_last_push_approval: false
+  # The checks below count only when GitHub Actions reports them. Without this,
+  # any token that can write a commit status could report "tests (...)" as
+  # passed. GitHub Enterprise Server numbers its apps itself: change it there.
+  status_checks_integration_id: 15368
   # JOB names, not the workflow name. This was wrong on first write and PR #21
   # is how it was found: the value was "ci", which is the workflow's `name:` in
   # .github/workflows/ci.yml - but a required status check matches the name of
@@ -167,9 +179,8 @@ default_branch:
 # It also stops a direct push of a commit that has not passed. The repository
 # setting "Allow auto-merge" is separate and is not part of any ruleset.
 #
-# tools/gh_ruleset.sh cannot say which app must report a check. The rule first
-# made on amit-varde/good-utils also accepts these checks from GitHub Actions
-# only; re-applying it from this file drops that, leaving the check names.
+# The checks count only when GitHub Actions reports them
+# (status_checks_integration_id below).
 #
 # These are job names from .github/workflows/ci.yml with the matrix expanded:
 # renaming a job or changing the os list must be followed here, or no pull
@@ -181,6 +192,8 @@ required_ci:
   enforcement: active
   include:
     - ~DEFAULT_BRANCH
+  # GitHub Actions, as in default_branch above.
+  status_checks_integration_id: 15368
   status_checks:
     - secret and PII scan
     - shell syntax and shellcheck
