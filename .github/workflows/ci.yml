@@ -182,6 +182,11 @@ jobs:
       - name: gu release warnings
         run: ./tests/test-gu-release.sh
 
+      # A locked repo refuses a commit, status reports it, unlock puts the
+      # repo's hooks back, and a repo left by the broken lock is recovered.
+      - name: gu lock blocks, reports and unlocks
+        run: ./tests/test-gu-lock.sh
+
       - name: gu scope and options
         run: ./tests/test-gu-scope.sh
 
