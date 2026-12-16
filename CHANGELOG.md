@@ -1,1 +1,33 @@
 # Changelog
+
+## v0.1.0
+
+### Features
+- feat: changelog entries can list pull request titles only #26 https://github.com/amit-varde/good-utils/pull/26 2026-12-16
+- feat: release.yml publishes a pushed tag #25 https://github.com/amit-varde/good-utils/pull/25 2026-12-16
+- feat: install.sh, the command-line installer #20 https://github.com/amit-varde/good-utils/pull/20 2026-12-16
+- feat: Homebrew formula for gu, with a local formula test #19 https://github.com/amit-varde/good-utils/pull/19 2026-12-16
+- feat: build the gu command-line tarball from a package manifest #17 https://github.com/amit-varde/good-utils/pull/17 2026-12-16
+- Add gu dev and gu pins: product release workflow across submodules #15 https://github.com/amit-varde/good-utils/pull/15 2026-12-16
+- Add the wizard and surface-for-decisions skills #3 https://github.com/amit-varde/good-utils/pull/3 2026-12-15
+
+### Fixes
+- fix(ruleset): send the app a required status check must come from #24 https://github.com/amit-varde/good-utils/pull/24 2026-12-16
+- fix(release): run the tests gate without the release's RELEASE_CONF #22 https://github.com/amit-varde/good-utils/pull/22 2026-12-16
+- fix: the formula test must not autoremove other formulae #21 https://github.com/amit-varde/good-utils/pull/21 2026-12-16
+- Fix gu lock: it reported "locked" but blocked nothing #18 https://github.com/amit-varde/good-utils/pull/18 2026-12-16
+
+### Other
+- Require the cli package and homebrew formula checks on main #23 https://github.com/amit-varde/good-utils/pull/23 2026-12-16
+- Stop pipes into grep -q failing at random #16 https://github.com/amit-varde/good-utils/pull/16 2026-12-16
+- Stop the scanners passing what they should report #14 https://github.com/amit-varde/good-utils/pull/14 2026-12-16
+- Stop two tests failing at random #13 https://github.com/amit-varde/good-utils/pull/13 2026-12-16
+- ci: cancel a running run only when new commits arrive #12 https://github.com/amit-varde/good-utils/pull/12 2026-12-15
+- Record the required_ci ruleset that guards main #11 https://github.com/amit-varde/good-utils/pull/11 2026-12-15
+- Import the release backend libraries and create_release.sh #9 https://github.com/amit-varde/good-utils/pull/9 2026-12-15
+- Make the bin tools run from an install #7 https://github.com/amit-varde/good-utils/pull/7 2026-12-16
+- gu fork: replace the env-specific wiring with a per-repo .gu/fork.yaml #6 https://github.com/amit-varde/good-utils/pull/6 2026-12-15
+- Docs: README and CHANGELOG for the /gu:xxx plugin #5 https://github.com/amit-varde/good-utils/pull/5 2026-12-15
+- CI: scan pull request text, install the plugin on a clean machine #4 https://github.com/amit-varde/good-utils/pull/4 2026-12-15
+- Import the generic gu skills, CLI tools and shared libraries from env #1 https://github.com/amit-varde/good-utils/pull/1 2026-12-15
+
