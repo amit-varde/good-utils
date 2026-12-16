@@ -630,6 +630,43 @@ out="$(rel $FAST --allow-push --tag-only)"; rc=$?
 check "the tarball is built"            '[ "$rc" -eq 0 ] && [ -s "$WORK/dist/fixture-repo-0.1.0.tar.gz" ]'
 check "and there is no GitHub release"  '! called "release create"'
 
+echo "a tarball manifest names the package and its files"
+# add_manifest LINE...: a manifest and the release.yaml key, committed and pushed
+add_manifest() {
+  mkdir -p "$WORK/pack" && printf '%s\n' "$@" > "$WORK/pack/m.yaml" || return 1
+  printf '  tarball_manifest: pack/m.yaml\n' >> "$WORK/release.yaml"
+  push_here "a tarball manifest"
+}
+fresh || exit 1
+add_manifest 'name: kit' 'files:' '  - LICENSE' '  - docs/release.md'; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+out="$(rel $FAST -n)"; rc=$?
+check "a dry run shows the manifest's name and files" \
+      '[ "$rc" -eq 0 ] && contains "$out" "--prefix=kit-0.1.0/ v0.1.0 -- LICENSE docs/release.md" && [ ! -e "$WORK/dist" ]'
+out="$(rel $FAST --allow-push)"; rc=$?
+check "the release builds the tarball under the manifest's name" \
+      '[ "$rc" -eq 0 ] && [ -s "$WORK/dist/kit-0.1.0.tar.gz" ] && [ ! -e "$WORK/dist/fixture-repo-0.1.0.tar.gz" ]'
+check "with the listed files and no others" \
+      '[ "$(tar_files "$WORK/dist/kit-0.1.0.tar.gz")" = "$(printf "LICENSE\ndocs/release.md")" ]'
+
+# A manifest that cannot be used is found before anything exists, not after the
+# tag is public.
+fresh || exit 1
+add_manifest 'name: kit' 'files:' '  - LICENSE' '  - not-there.txt'; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+out="$(rel $FAST --allow-push)"; rc=$?
+check "a listed file that is missing stops the release" \
+      '[ "$rc" -ne 0 ] && contains "$out" "\"not-there.txt\" is not a file in HEAD" && contains "$out" "Nothing was created"'
+check "with no tag, here or on origin" \
+      '[ -z "$(git -C "$WORK" tag)" ] && [ -z "$(remote_tags)" ] && ! called "release create"'
+
+fresh || exit 1
+printf '  tarball_manifest: ../outside.yaml\n' >> "$WORK/release.yaml"
+push_here "a manifest outside the repo"; green
+out="$(rel $FAST -n)"; rc=$?
+check "a manifest path out of the repo is refused" \
+      '[ "$rc" -ne 0 ] && contains "$out" "release.tarball_manifest" && contains "$out" "is not allowed"'
+
 echo "a published tag is never moved"
 fresh || exit 1; green
 # Origin gets a v0.1.0 of its own, at a commit this clone does not have, and

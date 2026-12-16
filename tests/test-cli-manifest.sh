@@ -185,10 +185,11 @@ echo "== the reader refuses what it should =="
 R="$T/repo"; mkdir -p "$R/dir" && git -C "$R" init -q -b main
 printf 'a\n' > "$R/a.txt"; printf 'b\n' > "$R/dir/b.txt"
 man() { printf '%s\n' "$@" > "$R/m.yaml"; }
+MAIL='tests@cli.invalid' # env-scan:ignore - .invalid is reserved and unroutable
 save() {
   git -C "$R" add -A
-  GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.invalid \
-    git -C "$R" commit -q --allow-empty -m t # env-scan:ignore - .invalid is reserved
+  GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL="$MAIL" GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL="$MAIL" \
+    git -C "$R" commit -q --allow-empty -m t
 }
 load() { ( cd "$R" && release_tarball_manifest_load HEAD m.yaml && printf '%s:%s' "$TARBALL_MANIFEST_NAME" "${TARBALL_MANIFEST_FILES[*]}" ) 2>&1; }
 refused() { # NAME EXPECTED-TEXT LINE...
