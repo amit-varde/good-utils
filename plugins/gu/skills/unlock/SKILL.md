@@ -18,7 +18,8 @@ Follow `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. `gu` is this plugin's com
 3. Run `gu unlock <repo> [--recursive]`. On `(sandbox? ...)`, give the user the printed `! gu unlock ...`.
 4. Verify with `gu lock --status` and `git -C <repo> status --short`, which should show no mode noise.
    Unlock restores `core.hooksPath`, write access, and the group/other permissions each path had
-   before the lock. A `PARTIAL` repo (an interrupted lock) unlocks the same way.
+   before the lock. A `PARTIAL` repo (an interrupted lock, or a broken one from an earlier gu) unlocks the same way.
+   Relay any `note:` about a lost `core.hooksPath`: the user has to set it again.
 5. A `note: original permissions unknown` line means an older `gu` locked the repo and recorded
    nothing, so group/other access stays removed. Relay it, then ask `Leave it private`
    (recommended) · `Grant group/other read` (`chmod -R go+rX <repo>`, which also exposes private

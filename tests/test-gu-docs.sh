@@ -36,7 +36,8 @@ for name in $(for f in $docs; do grep -hoE '/gu:[a-z][a-z-]*' "$f"; done | sort 
 done
 check "every /gu:<name> in the docs is a skill" "$([ -z "$bad" ]; echo $?)" "$bad"
 
-hits=$(for f in $docs; do grep -HnE '(^|[^A-Za-z0-9/:.-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
+# A slash after >, ) or } is inside a path such as <gitdir>/gu-lock, not a command.
+hits=$(for f in $docs; do grep -HnE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
 check "no doc uses the old /gu-<name> spelling" "$([ -z "$hits" ]; echo $?)" "$hits"
 
 bad=""

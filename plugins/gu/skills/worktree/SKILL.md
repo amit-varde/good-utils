@@ -22,7 +22,7 @@ Resolve the repo (argument, or the current repo). `gu ctx <repo>` for the branch
 would create a branch, say so and point at `/gu:unlock`. A detached worktree (`--detach`) is still allowed for
 reading: `gu` skips the hooks for that one `git worktree add`, and the lock then refuses commits and checkouts
 inside the new worktree. A repo locked before linked-worktree support keeps its old hook copy until the next
-`gu lock`: when `<gitdir>/gu:lock/hooks/reference-transaction` does not mention `commondir`, say that the lock
+`gu lock`: when `<gitdir>/gu-lock/hooks/reference-transaction` does not mention `commondir`, say that the lock
 does not cover linked worktrees yet and suggest `/gu:unlock` then `/gu:lock`. `gu worktree --add` warns about this too.
 
 **Name.** Ask before creating anything. This question is the exception to "Don't add Other": four choices,

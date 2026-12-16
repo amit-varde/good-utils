@@ -17,6 +17,13 @@
 # originals survive) and `gu unlock` undoes it. A lock made by an older gu has no
 # modes-before: unlock leaves group/other access removed and says how to grant it, because
 # guessing would expose private files.
+#
+# Broken locks: an earlier gu wrote the state to <gitdir>/gu:lock while the hooks read
+# <gitdir>/gu-lock, so the lock blocked nothing, and its unlock removed the folder but left
+# core.hooksPath pointing into it. `gu lock` and `gu unlock` first undo such a lock from its
+# own records (lock_repair), then carry on; `gu lock --status` reads it as PARTIAL. A repair
+# killed part way can be run again. `gu lock` killed between the repair and the new lock
+# leaves the repo unlocked, which `gu lock --status` shows.
 
 LOCK_HOOKS="pre-commit prepare-commit-msg commit-msg pre-merge-commit pre-rebase pre-push pre-applypatch applypatch-msg reference-transaction"
 SANDBOX_HINT="(sandbox? run it yourself: ! gu $GU_CMDLINE)"
@@ -63,7 +70,7 @@ restore_modes() {   # $1 top, $2 file written by save_modes
 
 lock_leftover() {   # $1 top -> 0 when an interrupted lock left traces but no `state`
   local ld
-  ld="$(commondir "$1")/gu:lock"
+  ld="$(lock_dir "$1")"
   [ -f "$ld/state" ] && return 1
   [ -f "$ld/state.tmp" ] && return 0
   [ "$(G "$1" config --local --get core.hooksPath)" = "$ld/hooks" ]
@@ -71,7 +78,7 @@ lock_leftover() {   # $1 top -> 0 when an interrupted lock left traces but no `s
 
 lock_prepare() {    # $1 top, $2 level, $3 reason: save what unlock needs; the repo is not changed
   local top="$1" level="$2" reason="$3" ld prev prev_set=0 h
-  ld="$(commondir "$top")/gu:lock"
+  ld="$(lock_dir "$top")"
   prev=$(G "$top" config --local --get core.hooksPath) && prev_set=1
   mkdir -p "$ld/hooks" 2>/dev/null || die "cannot write $ld $SANDBOX_HINT"
   for h in $LOCK_HOOKS; do
@@ -88,7 +95,7 @@ lock_prepare() {    # $1 top, $2 level, $3 reason: save what unlock needs; the r
 
 lock_apply() {      # $1 top, $2 level, $3 fresh (1 = nothing changed yet). Safe to repeat.
   local top="$1" level="$2" fresh="$3" gd ld
-  gd=$(commondir "$top"); ld="$gd/gu:lock"
+  gd=$(commondir "$top"); ld="$(lock_dir "$top")"
   if [ "$level" != files ] && ! G "$top" config --local core.hooksPath "$ld/hooks"; then
     # The first change. On a fresh lock there is nothing to undo, so leave no state behind.
     [ "$fresh" = 1 ] && rm -rf "$ld"
@@ -102,9 +109,20 @@ lock_apply() {      # $1 top, $2 level, $3 fresh (1 = nothing changed yet). Safe
     || die "cannot write $ld/state $SANDBOX_HINT"
 }
 
-lock_one() {        # $1 top, $2 level, $3 reason
-  local top="$1" level="$2" reason="$3" ld fresh=1
-  ld="$(commondir "$top")/gu:lock"
+lock_one() {        # $1 top, $2 level, $3 reason, $4 level_set (1: --level was given)
+  local top="$1" level="$2" reason="$3" level_set="$4" ld fresh=1 old
+  if lock_broken "$top"; then
+    # Keep the level and reason the broken lock was asked for, unless new ones were given.
+    old="$(broken_dir "$top")/state"
+    if [ -f "$old" ]; then
+      [ "$level_set" = 1 ] || level=$(sed -n 's/^level=//p' "$old")
+      [ -n "$reason" ] || reason=$(sed -n 's/^reason=//p' "$old")
+      case "$level" in git|files|full) ;; *) level=git ;; esac
+    fi
+    echo "note: cleaning up a broken lock of $top, which blocked nothing"
+    lock_repair "$top"
+  fi
+  ld="$(lock_dir "$top")"
   if [ -f "$ld/state" ]; then
     if [ "$(lock_field "$top" phase)" != applying ]; then
       echo "already locked: $top ($(lock_level "$top"))"; return 0
@@ -120,26 +138,35 @@ lock_one() {        # $1 top, $2 level, $3 reason
   echo "locked ($level): $top"
 }
 
-unlock_one() {      # $1 top. Safe to repeat: state is removed only after everything is restored.
-  local top="$1" gd ld st level cur prev
-  gd=$(commondir "$top"); ld="$gd/gu:lock"; st="$ld/state"
-  if [ ! -f "$st" ]; then
-    lock_leftover "$top" || { echo "not locked: $top"; return 0; }
-    echo "note: undoing an interrupted lock of $top"
-    st="$ld/state.tmp"
-  fi
+hooks_restore() {   # $1 top, $2 the earlier core.hooksPath ('' = unset it)
+  local cur
+  cur=$(G "$1" config --local --get core.hooksPath)
+  if [ -n "$2" ]; then G "$1" config --local core.hooksPath "$2"; else G "$1" config --local --unset core.hooksPath; fi
+  [ "$(G "$1" config --local --get core.hooksPath)" != "$cur" ] || die "cannot write $(commondir "$1")/config $SANDBOX_HINT"
+}
+
+hooks_lost_note() { # $1 top
+  echo "note: the earlier core.hooksPath of $1 was not kept. If the repo had its own, set it again: git -C $1 config core.hooksPath <dir>"
+}
+
+# Restores everything the lock folder records, then removes the folder. Safe to repeat.
+unlock_undo() {     # $1 top, $2 lock folder, $3 its state file
+  local top="$1" ld="$2" st="$3" gd level cur prev
+  gd=$(commondir "$top")
   level=$(sed -n 's/^level=//p' "$st" 2>/dev/null)
-  # Touch core.hooksPath only while it points at a gu-lock copy: otherwise we never set it,
+  # Touch core.hooksPath only while it points at this folder's copy: otherwise we never set it,
   # or the user has since changed it.
   cur=$(G "$top" config --local --get core.hooksPath)
   case "$cur" in
-    */gu-lock/hooks)
+    */"${ld##*/}"/hooks)
       prev=$(sed -n 's/^prev_hooks=//p' "$st" 2>/dev/null)
       case "$prev" in
-        ''|*/gu-lock/hooks) G "$top" config --local --unset core.hooksPath ;;
-        *) G "$top" config --local core.hooksPath "$prev" ;;
+        */gu:lock/hooks) hooks_lost_note "$top"; prev="" ;;
+        */gu-lock/hooks)
+          # Put it back only when a broken lock was laid over a real one, which stays.
+          if [ "$ld" != "$(lock_dir "$top")" ] && [ -f "$gd/gu-lock/state" ]; then prev="$gd/gu-lock/hooks"; else prev=""; fi ;;
       esac
-      [ "$(G "$top" config --local --get core.hooksPath)" = "$cur" ] && die "cannot write $gd/config $SANDBOX_HINT" ;;
+      hooks_restore "$top" "$prev" ;;
   esac
   if [ "$level" != git ] && [ -f "$ld/readonly-before" ]; then
     tracked_paths "$top" | perl -0ne '
@@ -152,6 +179,53 @@ unlock_one() {      # $1 top. Safe to repeat: state is removed only after everyt
     echo "note: original permissions unknown, so group/other access stays removed. To grant group/other read: chmod -R go+rX $top (this also exposes private files)"
   fi
   rm -rf "$ld"
+}
+
+broken_dir()  { echo "$(commondir "$1")/gu:lock"; }   # only ever read and removed, never created
+
+lock_broken() {     # $1 top -> 0 when a broken (gu:lock) lock left something behind
+  [ -d "$(broken_dir "$1")" ] && return 0
+  case "$(G "$1" config --local --get core.hooksPath)" in */gu:lock/hooks) return 0 ;; esac
+  return 1
+}
+
+lock_repair() {     # $1 top. Undo a broken lock; a real gu-lock lock under it stays. Safe to repeat.
+  local top="$1" gd bad st good=""
+  gd=$(commondir "$top"); bad=$(broken_dir "$top")
+  st="$bad/state"; [ -f "$st" ] || st="$bad/state.tmp"
+  if [ -f "$st" ]; then
+    unlock_undo "$top" "$bad" "$st"
+  else
+    rm -rf "$bad"     # no state: the lock stopped before it changed the repo
+  fi
+  [ -d "$bad" ] && die "cannot remove $bad $SANDBOX_HINT"
+  case "$(G "$top" config --local --get core.hooksPath)" in
+    */gu:lock/hooks)
+      # The broken unlock removed the folder, and with it the only record of the earlier value.
+      [ -f "$gd/gu-lock/state" ] && [ "$(lock_level "$top")" != files ] && good="$gd/gu-lock/hooks"
+      hooks_restore "$top" "$good"
+      [ -n "$good" ] || hooks_lost_note "$top" ;;
+  esac
+}
+
+unlock_one() {      # $1 top. Safe to repeat: state is removed only after everything is restored.
+  local top="$1" ld st repaired=0
+  if lock_broken "$top"; then
+    echo "note: cleaning up a broken lock of $top, which blocked nothing"
+    lock_repair "$top"
+    repaired=1
+  fi
+  ld="$(lock_dir "$top")"; st="$ld/state"
+  if [ ! -f "$st" ]; then
+    if lock_leftover "$top"; then
+      echo "note: undoing an interrupted lock of $top"
+      st="$ld/state.tmp"
+    else
+      if [ "$repaired" = 1 ]; then echo "unlocked: $top"; else echo "not locked: $top"; fi
+      return 0
+    fi
+  fi
+  unlock_undo "$top" "$ld" "$st"
   echo "unlocked: $top"
 }
 
@@ -162,7 +236,9 @@ lock_status() {     # [repo...] [--all-repos]: which repos and submodules are lo
   for r in "${REPOS[@]}"; do
     for t in "$r" $(init_submodules "$r"); do
       lv=$(lock_level "$t")
-      if [ -n "$lv" ]; then
+      if lock_broken "$t"; then
+        echo "$(repo_label "$t")|PARTIAL|-|-|broken lock that blocks nothing; gu lock redoes it, gu unlock removes it"
+      elif [ -n "$lv" ]; then
         word=LOCKED
         [ "$(lock_field "$t" phase)" = applying ] && word=PARTIAL
         echo "$(repo_label "$t")|$word|$lv|$(lock_field "$t" date)|$(lock_field "$t" reason)"
@@ -176,10 +252,10 @@ lock_status() {     # [repo...] [--all-repos]: which repos and submodules are lo
 }
 
 lock_main() {       # $1 lock|unlock, rest: args
-  local action="$1" level=git recursive=0 reason="" status=0 scope="" repos=() r t; shift
+  local action="$1" level=git level_set=0 recursive=0 reason="" status=0 scope="" repos=() r t; shift
   while [ $# -gt 0 ]; do
     case "$1" in
-      --level) level="$2"; shift ;; --level=*) level="${1#*=}" ;;
+      --level) level="$2"; level_set=1; shift ;; --level=*) level="${1#*=}"; level_set=1 ;;
       --recursive|-r) recursive=1 ;;
       --reason) reason="$2"; shift ;; --reason=*) reason="${1#*=}" ;;
       --status) status=1 ;;
@@ -197,7 +273,7 @@ lock_main() {       # $1 lock|unlock, rest: args
   repos_from_args ${scope:+"$scope"} ${repos[@]+"${repos[@]}"}
   for r in "${REPOS[@]}"; do
     for t in $(lock_targets "$r" "$recursive"); do
-      if [ "$action" = lock ]; then lock_one "$t" "$level" "$reason"; else unlock_one "$t"; fi
+      if [ "$action" = lock ]; then lock_one "$t" "$level" "$reason" "$level_set"; else unlock_one "$t"; fi
     done
   done
 }
