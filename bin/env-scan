@@ -125,6 +125,8 @@ hit() { # category file line
 # scan FILE CATEGORY REGEX [-i] [OK_REGEX]: report file:line of every matching line not
 # marked env-scan:ignore. A line whose matches all fit OK_REGEX (placeholders) is fine.
 # The matching text is never printed: it may be the secret itself.
+# No "grep -q" on a pipe here. It leaves at the first match, the writer gets a
+# broken pipe, pipefail makes that the status, and a finding is dropped.
 scan_re() {
     local f="$1" cat="$2" re="$3" ci="${4:-}" ok="${5:-}" n text
     want "$cat" || return 0
@@ -134,10 +136,10 @@ scan_re() {
         # Comments that only show an example value are not assignments.
         if [ "$cat" = assign ]; then
             case "$text" in [[:space:]]*"#"*|"#"*) continue ;; esac
-            echo "$text" | grep -qEi 'name|YOUR_|placeholder|example' && continue
+            echo "$text" | grep -Ei 'name|YOUR_|placeholder|example' >/dev/null && continue
         fi
         if [ -n "$ok" ]; then
-            printf '%s\n' "$text" | grep -oE ${ci:+-i} -e "$re" | grep -qvE -e "$ok" || continue
+            printf '%s\n' "$text" | grep -oE ${ci:+-i} -e "$re" | grep -vE -e "$ok" >/dev/null || continue
         fi
         hit "$cat" "$f" "$n"
     done < <(grep -InE ${ci:+-i} -e "$re" -- "$f" 2>/dev/null)
