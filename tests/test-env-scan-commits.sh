@@ -143,6 +143,12 @@ GIT_COMMITTER_NAME="$ALLOWED_NAME" GIT_COMMITTER_EMAIL="$ALLOWED_MAIL" \
 out="$(scan --range "$GOOD..HEAD")"; rc=$?
 check "a long message is still caught" '[ "$rc" -eq 1 ] && contains "$out" "message matches a blocklist term"'
 
+BLOCKED_SHA="$(git -C "$SRC" rev-parse HEAD)"
+commit_as "$ALLOWED_NAME" "$ALLOWED_MAIL" "a clean commit on top"
+out="$(scan --range "$GOOD..HEAD")"
+check "names the commit on the finding's line, when it is not the newest" \
+  'contains "$out" "[message] ${BLOCKED_SHA:0:8} message matches"'
+
 echo "no blocklist available, as on a pull request from a fork"
 rm -f "$SRC/.blocklist.local"
 out="$(scan --range "HEAD~1..HEAD")"; rc=$?

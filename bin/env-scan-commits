@@ -173,6 +173,7 @@ done < <(emit_idents)
 if [ -n "$BLOCK_RE" ]; then
     while IFS= read -r -d $'\x1e' record; do
         sha="${record%%$'\x1f'*}"
+        sha="${sha#$'\n'}"   # every record after the first starts on a new line
         msg="${record#*$'\x1f'}"
         [ -n "$sha" ] || continue
         # grep must read to the end. With -q it leaves at the first match, the
