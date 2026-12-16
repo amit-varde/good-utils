@@ -53,12 +53,12 @@ check "a breaking label alone is a patch" '[ "$(release_notes_bump "1|anything|b
 for w in feat add new introduce; do
     row="1|$w the thing|"
     check "the notes and the bump agree on \"$w\"" \
-          'printf "%s" "$(release_notes_render "$row")" | grep -q "^## Features$" && [ "$(release_notes_bump "$row")" = minor ]'
+          'printf "%s" "$(release_notes_render "$row")" | grep "^## Features$" >/dev/null && [ "$(release_notes_bump "$row")" = minor ]'
 done
 
 notes="$(release_notes_render "$rows")"
-check "breaking is its own section" 'printf "%s" "$notes" | grep -q "^## Breaking$"'
-check "a breaking row is listed under Breaking, not Features" '! printf "%s" "$notes" | sed -n "/^## Features/,/^## Fixes/p" | grep -q "drop the old flag"'
+check "breaking is its own section" 'printf "%s" "$notes" | grep "^## Breaking$" >/dev/null'
+check "a breaking row is listed under Breaking, not Features" '! printf "%s" "$notes" | sed -n "/^## Features/,/^## Fixes/p" | grep "drop the old flag" >/dev/null'
 
 # ---- breaking rows with no version signal -----------------------------------
 check "a breaking fix is named"          '[ "$(release_notes_breaking "$rows_breaking_only")" = "- fix(gu br)!: refuse more (#43)" ]'
@@ -94,9 +94,9 @@ check "X that is not a number fails (4)" '[ "$rc" -eq 4 ]'
 release_notes_next "" v "" "1|fix: x|" >/dev/null; rc=$?
 check "an empty X fails (4), even with no tag" '[ "$rc" -eq 4 ]'
 check "the error for 3 names the choices" \
-      'release_notes_next_error 3 v1.2.3 v 3 "release_schema.X in release.yaml" | grep -q "set it to 1 or 2"'
+      'release_notes_next_error 3 v1.2.3 v 3 "release_schema.X in release.yaml" | grep "set it to 1 or 2" >/dev/null'
 check "the error for 2 says the major cannot go down" \
-      'release_notes_next_error 2 v1.2.3 v 0 "--major=0" | grep -q "cannot go down"'
+      'release_notes_next_error 2 v1.2.3 v 0 "--major=0" | grep "cannot go down" >/dev/null'
 
 # ---- --version's major ------------------------------------------------------
 check "a version with major X is fine"   'release_notes_version_major_ok 0 0.3.0'
@@ -123,10 +123,10 @@ settings="$(release_notes_settings "$T/empty")"
 check "no release.yaml gives v and none" '[ "$settings" = "v none" ]' "$settings"
 printf 'tag_prefix: v\nfirst_version: 0.1.0\n' > "$T/old/release.yaml"
 out="$(release_notes_settings "$T/old" 2>&1)"; rc=$?
-check "the old layout is refused"        '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "moved to release_schema.tag_prefix"' "$out"
+check "the old layout is refused"        '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep "moved to release_schema.tag_prefix" >/dev/null' "$out"
 hint="$(release_notes_hint "$T/empty" 0)"
 check "the hint for no file shows the whole block" \
-      'printf "%s\n" "$hint" | grep -q "release_dirs" && printf "%s\n" "$hint" | grep -q "X: 0"'
+      'printf "%s\n" "$hint" | grep "release_dirs" >/dev/null && printf "%s\n" "$hint" | grep "X: 0" >/dev/null'
 
 CALLERS=("$REL" "$REPO/create_release.sh")
 for f in "${CALLERS[@]}"; do

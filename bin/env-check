@@ -76,7 +76,7 @@ env_check() {
         elif [[ -z "${!var:-}" ]]; then
             err "$var is NOT set"
             rc=1
-        elif [[ "$show" -eq 0 ]] && printf '%s\n' "$var" | grep -Eiq -e "$secret_re"; then
+        elif [[ "$show" -eq 0 ]] && printf '%s\n' "$var" | grep -Ei -e "$secret_re" >/dev/null; then
             success "$var is set: (hidden, --show prints it)"
         else
             success "$var is set: ${!var}"

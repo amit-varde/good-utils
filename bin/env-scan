@@ -154,7 +154,7 @@ while IFS= read -r f; do
     NFILES=$((NFILES + 1))
     # A public-key comment is a label (often user@host), not an account email.
     pubkey=0
-    head -n 1 "$f" | grep -qE '^(ssh-(ed25519|rsa)|ecdsa-sha2-|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-)[[:space:]]' && pubkey=1
+    head -n 1 "$f" | grep -E '^(ssh-(ed25519|rsa)|ecdsa-sha2-|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-)[[:space:]]' >/dev/null && pubkey=1
     scan_re "$f" secret "$SECRET_RE"
     scan_re "$f" assign "$ASSIGN_STRICT_RE" -i
     scan_re "$f" abs-path "$PATH_RE" "" "$PATH_OK_RE"

@@ -1,0 +1,28 @@
+# This is the Homebrew formula of gu, from amit-varde/good-utils. It is made from
+# packaging/homebrew/gu.rb.tmpl in that repository by scripts/render-formula.sh:
+# change the template there, not the copy in a tap.
+class Gu < Formula
+  desc "Git and GitHub helpers: the gu command and standalone shell tools"
+  homepage "https://github.com/amit-varde/good-utils"
+  url "@URL@"
+  sha256 "@SHA256@"
+  license "Apache-2.0"
+
+  depends_on "gh"
+  depends_on "git"
+
+  def install
+    # The tarball keeps the repo's layout: bin/<tool> finds lib/ beside it and
+    # plugins/gu/bin/gu finds its libexec/, so it is installed as it is.
+    # tools/ and gh/ come along but are not linked onto PATH.
+    libexec.install Dir["*"]
+    bin.install_symlink libexec/"plugins/gu/bin/gu"
+    bin.install_symlink Dir[libexec/"bin/*"]
+  end
+
+  test do
+    assert_equal "good-utils #{version}", shell_output("#{bin}/gu --version").strip
+    assert_equal (libexec/"plugins/gu").realpath.to_s, shell_output("#{bin}/gu --prefix").strip
+    assert_match "Scan the repo for secrets", shell_output("#{bin}/env-scan --help")
+  end
+end

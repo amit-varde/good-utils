@@ -281,12 +281,14 @@ nobody watching has to say so explicitly:
 ## The release tarball
 
 After the tag is pushed, and before the GitHub release, the script builds a
-tarball of the tag into `dist/` in the repo root:
+tarball of the tag into `dist/` in the repo root. `<name>` below is the
+[package manifest](#the-package-manifest)'s name (`gu` here), or the repository's
+name when there is no manifest:
 
 | File | What it is |
 |---|---|
-| `dist/<repo>-<version>.tar.gz` | every file of the tag, under the top folder `<repo>-<version>/` (for v0.3.0 of this repo: `good-utils-0.3.0/`) |
-| `dist/<repo>-<version>.tar.gz.sha256` | `<hash>  <file name>`; verify with `cd dist && shasum -a 256 -c good-utils-0.3.0.tar.gz.sha256` (or `sha256sum -c`) |
+| `dist/<name>-<version>.tar.gz` | the manifest's files, or every file of the tag, under the top folder `<name>-<version>/` (for v0.3.0 of this repo: `gu-0.3.0/`) |
+| `dist/<name>-<version>.tar.gz.sha256` | `<hash>  <file name>`; verify with `cd dist && shasum -a 256 -c gu-0.3.0.tar.gz.sha256` (or `sha256sum -c`) |
 
 - **Built from the tag, not the working tree**: `git archive <tag> | gzip -n`.
   `gzip -n` leaves the file name and the clock out of the gzip header, and
@@ -314,22 +316,82 @@ tarball of the tag into `dist/` in the repo root:
   already pushed and nothing is lost. Re-run `./create_release.sh --version
   <tag>`: it builds the tarball and then creates the GitHub release. A release
   that is already finished is not rebuilt; make the pair by hand from the repo
-  root:
+  root. With a package manifest:
+
+```bash
+scripts/build-tarball.sh --ref v0.3.0
+```
+
+  Without one:
 
 ```bash
 git archive --format=tar --prefix=good-utils-0.3.0/ v0.3.0 | gzip -n > dist/good-utils-0.3.0.tar.gz
 cd dist && shasum -a 256 good-utils-0.3.0.tar.gz > good-utils-0.3.0.tar.gz.sha256
 ```
 
+### The package manifest
+
+`release.tarball_manifest` in [`release.yaml`](../release.yaml) names a file
+list, here [`packaging/manifest-cli.yaml`](../packaging/manifest-cli.yaml):
+
+```yaml
+name: gu
+files:
+  - LICENSE
+  - bin/env-scan
+  - lib/common.bash
+```
+
+- **Name.** The tarball is `dist/<name>-<version>.tar.gz` with the top folder
+  `<name>-<version>/`. Here that is `gu-0.3.0.tar.gz`, not `good-utils-...`.
+- **Files.** One tracked file per line. A directory, a pattern, a path out of
+  the repo, a missing file, a duplicate or an unknown key stops the run.
+- **Read from the tag**, so the same tag gives the same files and bytes
+  whatever the checkout holds now. A dry run has no tag and reads `HEAD`.
+- **Checked before anything is created.** The preflight reads the manifest at
+  `HEAD`, so a bad one is found before the release pull request, not after the
+  tag is public.
+- **Not under `--backend gh`.** GitHub's tarball endpoint has no path filter, so
+  the preflight refuses that pair.
+- **Without the key** the tarball is the whole tag, named after the repository.
+
+`scripts/build-tarball.sh [--ref TAG] [--out DIR]` builds the same pair with no
+release: it reads `release.yaml`, the manifest and `release.version_file` from
+that commit, and calls the same function. CI's `cli package` job builds it,
+unpacks it on Ubuntu and macOS and runs every tool
+(`tests/test-cli-package.sh`). `tests/test-cli-manifest.sh` fails when a new
+tool, command or template is not listed, or when a listed script needs a file
+that is not.
+
+### The Homebrew formula
+
+[`packaging/homebrew/gu.rb.tmpl`](../packaging/homebrew/gu.rb.tmpl) is the
+formula of `gu`. It installs the whole tarball into the formula's `libexec` and
+links `gu` and every `bin/` tool into Homebrew's `bin`; `tools/` and `gh/` are
+installed and not linked. It depends on `git` and `gh`.
+
+| I want to | Run |
+|---|---|
+| Fill in the URL and checksum | `scripts/render-formula.sh --url URL --sha256 HASH` |
+| Test the formula from a commit, with no release | `scripts/test-formula.sh [--ref REF]` |
+
+`scripts/test-formula.sh` installs into this machine's Homebrew and uninstalls
+again; `--help` says what it changes and how it recovers from a killed run. CI's
+`homebrew formula` job runs it on Ubuntu and macOS.
+
+The published copy is `Formula/gu.rb` in
+[amit-varde/homebrew-tap](https://github.com/amit-varde/homebrew-tap), and no
+copy exists before the first release. Change the template, not that copy. The
+release workflow that will open the tap pull request is not built yet.
+
+### How it is built
+
 The build is `lib/release-tarball.bash`. The archive command is one function
 there (`release_tarball_archive`), which asks the chosen backend: the git
 backends run `git archive`; the `gh` backend, which has no git, downloads
 `gh api repos/<slug>/tarball/<tag>` (whole repo only) and repacks it under the
-same top folder. Both keep the temporary names, checksum and moves. The function also takes a path
-list (today the whole tree, `.`), which is how a manifest can drive it.
-
-The CLI package built from a manifest, and the files that go in it, is a later
-step; today the tarball is the whole tag.
+same top folder. Both keep the temporary names, checksum and moves. The function takes a path
+list: the manifest's files, or `.` for the whole tag.
 
 ---
 
@@ -454,7 +516,8 @@ finish only the rest.
 | After the merge | `git checkout`, `git fetch` or the fast-forward failed, or `origin/main` did not move | **the pull request is merged**, nothing is tagged, the checkout is on `release/vX.Y.Z` | fix what the message names, then `./create_release.sh --version vX.Y.Z`. It goes back to `main` and fast-forwards it itself (a dirty tree is refused first, and nothing is switched), runs the gates and tags the merge commit. It does not open or merge another pull request |
 | Tag | `git tag` failed, or you declined | the pull request is already merged; a local tag if `git tag` succeeded | `git tag -d <tag>` drops a local tag. The changelog on the default branch stays; the next step is still the tag |
 | **Push** | You declined, or `-y` without `--allow-push` | the local tag. The release pull request is already merged, so the default branch moved | run again and it resumes **at the tag push**. To abandon the tag: `git tag -d <tag>` |
-| Tarball | `dist/` cannot be written, the archive failed, or no `shasum`/`sha256sum` (checked in preflight, so before anything is created) | the tag is on origin; no partial file under the final name in `dist/` (hidden `.tmp` files only after a kill) | run again and it builds the tarball, then creates the release. Or by hand, the two commands in [The release tarball](#the-release-tarball) |
+| Tarball manifest | `release.tarball_manifest` is not a path inside the repo, the file is missing or unreadable at `HEAD`, it lists something that is not a file, or the backend is `gh` | nothing | fix the manifest and commit it, use a git backend, or remove the key |
+| Tarball | `dist/` cannot be written, the archive failed, or no `shasum`/`sha256sum` (checked in preflight, so before anything is created) | the tag is on origin; no partial file under the final name in `dist/` (hidden `.tmp` files only after a kill) | run again and it builds the tarball, then creates the release. Or by hand, the commands in [The release tarball](#the-release-tarball) |
 | Release | `gh release create` failed | the tag is on origin, no release | run again and it creates **only the release**. The exact `gh` command is in the message. If the notes file is gone, say `--version <tag>` |
 | Done | – | tag and release published, `dist/` holds the tarball and checksum, one line in the release log (`.git/gu-release/release.log`, or `$RELEASE_LOG`) | a mistake after this point is fixed with the **next patch release** |
 

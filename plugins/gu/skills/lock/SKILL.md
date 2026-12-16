@@ -21,7 +21,7 @@ Repo hooks are off while a repo is locked.
 
 1. `gu lock --status [repo...]` shows the current state (`--all-repos` for the whole tree; `gu locks`
    is the same report). If the user only asked which repos are locked, show it and stop.
-   `PARTIAL` means a lock was interrupted: ask `Finish locking` (`gu lock <repo>`) · `Undo it`
+   `PARTIAL` means a lock was interrupted, or a broken one from an earlier gu that blocks nothing (the reason column says which): ask `Finish locking` (`gu lock <repo>`) · `Undo it`
    (`gu unlock <repo>`).
    The repo to lock is the shared scope rule (CONVENTIONS.md): this repo, or the ones named.
    `/gu:lock-all` is every repo under `$WORK`.

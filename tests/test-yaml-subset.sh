@@ -249,7 +249,7 @@ check "the commented naming_conventions block is still valid config" \
       'gh_conf_flat "$nc" >/dev/null 2>&1'
 bp="$(gh_conf_get naming_conventions.branch_name_pattern "$nc")"
 cp="$(gh_conf_get naming_conventions.commit_message_pattern "$nc")"
-accepts()  { printf '%s' "$2" | grep -qE "$1"; }
+accepts()  { printf '%s' "$2" | grep -E "$1" >/dev/null; }
 check "the branch pattern is set"        '[ -n "$bp" ]'
 check "it accepts a Claude Code branch"  'accepts "$bp" claude/blissful-ishizaka-d08e9f'
 check "it accepts a Cursor branch"       'accepts "$bp" cursor/some-change'
@@ -278,7 +278,7 @@ check "every template dest is inside .github" \
 # GitHub only applies a template automatically from this exact path; a config
 # with only a chooser directory means no template is ever filled in.
 check "one template installs as the repo default" \
-      'gh_conf_flat "$f" | grep -qx "default.dest'"$(printf '\t')"'.github/pull_request_template.md"'
+      'gh_conf_flat "$f" | grep -x "default.dest'"$(printf '\t')"'.github/pull_request_template.md" >/dev/null'
 
 echo "gh-conf refusals"
 check "a non-boolean is refused, not read as off" \
@@ -288,7 +288,7 @@ check "a missing file is refused"        '( gh_conf_flat "$T/no-such-file.yaml" 
 check "an absent key is empty, not an error" \
       '[ -z "$(gh_conf_get default_branch.nope "$REPO/gh/branchset_rules.yaml")" ]'
 check "gh_conf_keys strips the [] of a list" \
-      'gh_conf_keys default_branch "$REPO/gh/branchset_rules.yaml" | grep -qx include'
+      'gh_conf_keys default_branch "$REPO/gh/branchset_rules.yaml" | grep -x include >/dev/null'
 
 echo
 echo "$pass passed, $fail failed"

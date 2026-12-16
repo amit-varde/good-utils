@@ -8,7 +8,8 @@ mechanics: it gathers facts, classifies them and runs the safety checks, so a sk
 instead of ten.
 
 Status: **pre-release (0.1.0, not yet tagged).** Coming from env? Read [docs/migrating-from-env.md](docs/migrating-from-env.md) first. The release history is [CHANGELOG.md](CHANGELOG.md).
-A Homebrew formula for the `gu` command alone is planned and does not exist yet.
+A tarball and a Homebrew formula for the command line (`gu` and the tools in `bin/`) are planned and not
+published yet; see [Command-line package](#command-line-package).
 
 ## Install
 
@@ -33,6 +34,20 @@ Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. 
 `/gu:pins` also need Python 3.11 or newer, and `/gu:dev` needs pyyaml; they say how to install
 whichever is missing. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
+
+## Command-line package
+
+`gu` and the standalone tools also build into `gu-<version>.tar.gz`, which keeps this repository's
+layout, so nothing needs configuring: `bin/<tool>` finds `lib/` beside it, and
+`plugins/gu/bin/gu` finds its `libexec/`. The skills are not in it; they come with the plugin.
+
+```bash
+scripts/build-tarball.sh
+```
+
+This writes `dist/gu-<version>.tar.gz` and its `.sha256` from `HEAD`. The files are those listed in
+[packaging/manifest-cli.yaml](packaging/manifest-cli.yaml). No installer or published release exists
+yet. [docs/release.md](docs/release.md) says how a release builds the same tarball.
 
 ## Skills
 
@@ -69,6 +84,7 @@ The full rules are in CONVENTIONS.md, linked above.
 | `plugins/gu/` | The plugin: skills, the `gu` command and what it runs. See [plugins/gu/README.md](plugins/gu/README.md) |
 | `.claude-plugin/marketplace.json` | The marketplace that lists the plugin |
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
+| `packaging/` | What goes into the command-line tarball, and the Homebrew formula template |
 | `tests/`, `scripts/` | Tests (shell, and `tests/py` for the Python behind `gu dev`) and the scripts CI runs |
 | `docs/` | Provenance notes, the release process, and the `gu dev` reference |
 

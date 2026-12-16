@@ -1,0 +1,114 @@
+# -----------------------------------------------------------------------------
+# File:        packaging/manifest-cli.yaml
+# Description: The files of the command-line package, gu-<version>.tar.gz.
+# -----------------------------------------------------------------------------
+# Read through lib/release-tarball.bash by scripts/build-tarball.sh and by
+# create_release.sh (release.tarball_manifest in release.yaml), as of the commit
+# being packaged. The same two-level YAML subset as release.yaml, parsed by
+# lib/yaml-subset.bash: it is data, never sourced.
+#
+#   name    The package name. The tarball is <name>-<version>.tar.gz with the
+#           top folder <name>-<version>/; the version is release.version_file.
+#   files   One tracked file per line, relative to the top of the repo. A
+#           directory or a pattern is refused: what ships is what is written.
+#
+# The tarball keeps the repo's own layout, so nothing is remapped on install:
+# bin/<tool> finds lib/ beside it, and plugins/gu/bin/gu finds its libexec/.
+#
+# tests/test-cli-manifest.sh keeps this list complete. It fails when a new file
+# under bin/, tools/, gh/, plugins/gu/bin or plugins/gu/libexec is not listed,
+# and when a listed script sources or runs a file that is not.
+#
+# Left out on purpose:
+#   identities.yaml   env-scan-commits takes the allow list from the repo it
+#                     scans; a copy here would be a list nobody chose
+#   plugins/gu/skills, .claude-plugin/
+#                     they belong to the plugin, installed from the marketplace
+#   create_release.sh, lib/release-*.bash, release.yaml, scripts/, tests/, docs/
+#                     for maintaining this repo, not for users of the tools
+#
+# tools/ and gh/ ship, but an installer does not put them on PATH.
+# -----------------------------------------------------------------------------
+
+name: gu
+
+files:
+  - LICENSE
+  - NOTICE
+  - README.md
+  # tools on PATH
+  - bin/env-check
+  - bin/env-check-path
+  - bin/env-scan
+  - bin/env-scan-commits
+  - bin/fname
+  - bin/fu-dos2unix
+  - bin/fu-open
+  - bin/fu-split-file
+  - bin/pydev
+  - bin/pypi-setup-project
+  - bin/pypi-validate-project
+  - bin/run-cmd
+  - bin/run-make
+  - bin/run-py
+  # libraries the tools source
+  - lib/common.bash
+  - lib/term-colors.bash
+  - lib/main-checkout.bash
+  - lib/yaml-subset.bash
+  - lib/scan-patterns.bash
+  - lib/gh-conf.bash
+  # repository setup scripts, not on PATH, and the defaults they read
+  - tools/gh_pr_template.sh
+  - tools/gh_ruleset.sh
+  - gh/branchset_rules.yaml
+  - gh/pr_templates.yaml
+  - gh/pull_request_bugs_template.md
+  - gh/pull_request_feature_template.md
+  - gh/pull_request_template.md
+  # the gu command (no skills)
+  - plugins/gu/VERSION
+  - plugins/gu/bin/gu
+  - plugins/gu/libexec/CONVENTIONS.md
+  - plugins/gu/libexec/README.md
+  - plugins/gu/libexec/cmd/auth.sh
+  - plugins/gu/libexec/cmd/br.sh
+  - plugins/gu/libexec/cmd/branches.sh
+  - plugins/gu/libexec/cmd/ci.sh
+  - plugins/gu/libexec/cmd/ctx.sh
+  - plugins/gu/libexec/cmd/dev.sh
+  - plugins/gu/libexec/cmd/fork.sh
+  - plugins/gu/libexec/cmd/lock.sh
+  - plugins/gu/libexec/cmd/locks.sh
+  - plugins/gu/libexec/cmd/pins.sh
+  - plugins/gu/libexec/cmd/pr.sh
+  - plugins/gu/libexec/cmd/prs.sh
+  - plugins/gu/libexec/cmd/push.sh
+  - plugins/gu/libexec/cmd/readme.sh
+  - plugins/gu/libexec/cmd/release.sh
+  - plugins/gu/libexec/cmd/threads.sh
+  - plugins/gu/libexec/cmd/unlock.sh
+  - plugins/gu/libexec/cmd/update.sh
+  - plugins/gu/libexec/cmd/worktree.sh
+  - plugins/gu/libexec/cmd/ws.sh
+  - plugins/gu/libexec/hooks/guard-hook.sh
+  - plugins/gu/libexec/lib.sh
+  - plugins/gu/libexec/lib/main-checkout.bash
+  - plugins/gu/libexec/lib/release-conf.bash
+  - plugins/gu/libexec/lib/scan-patterns.bash
+  - plugins/gu/libexec/lib/yaml-subset.bash
+  - plugins/gu/libexec/pretty.awk
+  - plugins/gu/libexec/py/python.bash
+  - plugins/gu/libexec/py/release_mgt/__init__.py
+  - plugins/gu/libexec/py/release_mgt/__main__.py
+  - plugins/gu/libexec/py/release_mgt/errors.py
+  - plugins/gu/libexec/py/release_mgt/git.py
+  - plugins/gu/libexec/py/release_mgt/help.py
+  - plugins/gu/libexec/py/release_mgt/journal.py
+  - plugins/gu/libexec/py/release_mgt/naming.py
+  - plugins/gu/libexec/py/release_mgt/pins.py
+  - plugins/gu/libexec/py/release_mgt/versions.py
+  - plugins/gu/libexec/py/release_mgt/workspace.py
+  - plugins/gu/libexec/py/run-release-mgt.py
+  - plugins/gu/libexec/py/workspace.example.yaml
+  - plugins/gu/libexec/release-notes.bash

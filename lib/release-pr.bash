@@ -206,11 +206,11 @@ release_pr_bucket() {
     s="$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]')"
     lb="$(printf '%s' "$labels" | tr '[:upper:]' '[:lower:]')"
     case "$lb" in *breaking*) printf 'breaking'; return ;; esac
-    printf '%s\n' "$s" | grep -qE '^[a-z]+(\([^)]*\))?!:|breaking' && { printf 'breaking'; return; }
+    printf '%s\n' "$s" | grep -E '^[a-z]+(\([^)]*\))?!:|breaking' >/dev/null && { printf 'breaking'; return; }
     case "$lb" in *feature*|*enhancement*) printf 'features'; return ;; esac
-    printf '%s\n' "$s" | grep -qE '^(feat|add|new|introduce)' && { printf 'features'; return; }
+    printf '%s\n' "$s" | grep -E '^(feat|add|new|introduce)' >/dev/null && { printf 'features'; return; }
     case "$lb" in *bug*) printf 'fixes'; return ;; esac
-    printf '%s\n' "$s" | grep -qE '^(fix|revert)' && { printf 'fixes'; return; }
+    printf '%s\n' "$s" | grep -E '^(fix|revert)' >/dev/null && { printf 'fixes'; return; }
     printf 'other'
 }
 
