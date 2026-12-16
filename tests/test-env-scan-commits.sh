@@ -128,6 +128,21 @@ GIT_COMMITTER_NAME="$ALLOWED_NAME" GIT_COMMITTER_EMAIL="$ALLOWED_MAIL" \
 out="$(scan --range "$GOOD..HEAD")"; rc=$?
 check "fails on the body too"      '[ "$rc" -eq 1 ]'
 
+echo "a blocklist term at the top of a long message"
+# The message is far larger than a pipe buffer, with the term first. A check
+# that stops reading at the first match, under pipefail, can report this clean.
+GOOD="$(git -C "$SRC" rev-parse HEAD)"
+churn
+git -C "$SRC" add -A
+{ printf 'work for an-employer\n\n'
+  i=0; while [ "$i" -lt 5000 ]; do printf 'an ordinary line of a long commit message, number %d\n' "$i"; i=$((i + 1)); done
+} > "$T/long-message"
+GIT_AUTHOR_NAME="$ALLOWED_NAME" GIT_AUTHOR_EMAIL="$ALLOWED_MAIL" \
+GIT_COMMITTER_NAME="$ALLOWED_NAME" GIT_COMMITTER_EMAIL="$ALLOWED_MAIL" \
+  git -C "$SRC" commit -q -F "$T/long-message"
+out="$(scan --range "$GOOD..HEAD")"; rc=$?
+check "a long message is still caught" '[ "$rc" -eq 1 ] && contains "$out" "message matches a blocklist term"'
+
 echo "no blocklist available, as on a pull request from a fork"
 rm -f "$SRC/.blocklist.local"
 out="$(scan --range "HEAD~1..HEAD")"; rc=$?

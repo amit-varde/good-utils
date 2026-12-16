@@ -152,7 +152,8 @@ fi
 id_allowed() {
     local who="$1" p
     for p in "${ALLOW[@]}"; do
-        printf '%s' "$who" | grep -qiE -- "$p" && return 0
+        # No "grep -q" on a pipe in this script: see the message check below.
+        printf '%s' "$who" | grep -iE -- "$p" >/dev/null && return 0
     done
     return 1
 }
@@ -174,7 +175,10 @@ if [ -n "$BLOCK_RE" ]; then
         sha="${record%%$'\x1f'*}"
         msg="${record#*$'\x1f'}"
         [ -n "$sha" ] || continue
-        printf '%s' "$msg" | grep -qiE -- "$BLOCK_RE" \
+        # grep must read to the end. With -q it leaves at the first match, the
+        # writer gets a broken pipe, pipefail makes that the status, and a
+        # message holding a blocked term passes as clean.
+        printf '%s' "$msg" | grep -iE -- "$BLOCK_RE" >/dev/null \
             && report message "$sha" "message matches a blocklist term"
     done < <(emit_messages)
 fi

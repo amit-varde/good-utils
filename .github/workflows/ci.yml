@@ -156,6 +156,9 @@ jobs:
       - name: commit identities are checked, and never echoed
         run: ./tests/test-env-scan-commits.sh
 
+      - name: the file scan reports what is on a very long line
+        run: ./tests/test-env-scan.sh
+
       - name: one blocklist per repo, reachable from every worktree
         run: ./tests/test-blocklist-worktree.sh
 
