@@ -8,7 +8,7 @@ mechanics: it gathers facts, classifies them and runs the safety checks, so a sk
 instead of ten.
 
 Status: **pre-release (0.1.0, not yet tagged).** Coming from env? Read [docs/migrating-from-env.md](docs/migrating-from-env.md) first. The release history is [CHANGELOG.md](CHANGELOG.md).
-A tarball and a Homebrew formula for the command line (`gu` and the tools in `bin/`) are planned and not
+A tarball, an installer and a Homebrew formula for the command line (`gu` and the tools in `bin/`) are not
 published yet; see [Command-line package](#command-line-package).
 
 ## Install
@@ -44,8 +44,12 @@ scripts/build-tarball.sh
 ```
 
 This writes `dist/gu-<version>.tar.gz` and its `.sha256` from `HEAD`. The files are those listed in
-[packaging/manifest-cli.yaml](packaging/manifest-cli.yaml). No installer or published release exists
-yet. [docs/release.md](docs/release.md) says how a release builds the same tarball.
+[packaging/manifest-cli.yaml](packaging/manifest-cli.yaml).
+[docs/release.md](docs/release.md) says how a release builds the same tarball.
+
+On Linux, or a Mac without Homebrew, [install.sh](install.sh) installs that tarball into `~/.local` once
+a release is published; it needs `git` and `gh` and edits no shell startup file.
+[docs/install.md](docs/install.md) has the command, the options and how to uninstall.
 
 ## Skills
 
@@ -82,8 +86,9 @@ The full rules are in CONVENTIONS.md, linked above.
 | `.claude-plugin/marketplace.json` | The marketplace that lists the plugin |
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
 | `packaging/` | What goes into the command-line tarball, and the Homebrew formula template |
+| `install.sh` | The installer for that tarball, attached to each release |
 | `tests/`, `scripts/` | Tests and the scripts CI runs |
-| `docs/` | Provenance notes |
+| `docs/` | Installing, releasing and provenance notes |
 
 ## Contributing
 

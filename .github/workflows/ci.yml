@@ -271,6 +271,11 @@ jobs:
       - name: build the tarball, unpack it, run every tool
         run: ./tests/test-cli-package.sh
 
+      # install.sh against a fake file:// release: install, upgrade, refusals,
+      # uninstall, and a kill before and after every command it runs.
+      - name: install.sh installs, upgrades, uninstalls and survives a kill
+        run: ./tests/test-install.sh
+
   # The Homebrew formula, tested before any release exists: the tarball of this
   # commit, the formula rendered with a file:// URL, then brew audit --strict,
   # install, test and uninstall on a machine that is thrown away afterwards.
