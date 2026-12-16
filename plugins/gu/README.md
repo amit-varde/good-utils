@@ -9,7 +9,7 @@ Git and GitHub workflow skills for Claude Code, and the `gu` command behind them
 | `.claude-plugin/plugin.json` | Plugin id `gu`, display name `good-utils`, version |
 | `skills/<name>/SKILL.md` | One skill per folder, run as `/gu:<name>` (for example `/gu:status`, `/gu:push`, `/gu:merge`) |
 | `bin/gu` | The command. On Claude's PATH while the plugin is enabled; skills call plain `gu` |
-| `libexec/` | What `gu` runs: `cmd/` (one file per command), `lib.sh`, `lib/`, `hooks/`, `CONVENTIONS.md` |
+| `libexec/` | What `gu` runs: `cmd/` (one file per command), `lib.sh`, `lib/`, `hooks/`, `CONVENTIONS.md`, and `py/` (the Python behind `gu dev` and `gu pins`, with `workspace.example.yaml`) |
 | `VERSION` | The version `gu --version` prints. Must equal the version in `plugin.json` |
 
 `gu --prefix` prints the plugin directory (or the install prefix, for a Homebrew install).
@@ -21,4 +21,5 @@ Start with [libexec/README.md](libexec/README.md) for the commands and
 
 ## Requirements
 
-`git` and `gh`. `/gu:auth` signs `gh` in. Claude Code only: claude.ai and Cowork do not install a plugin that has a `bin/` directory.
+`git` and `gh`. `/gu:auth` signs `gh` in. `gu dev` and `gu pins` also need Python 3.11 or newer, and
+`gu dev` needs pyyaml; both check first and print the install command. Claude Code only: claude.ai and Cowork do not install a plugin that has a `bin/` directory.

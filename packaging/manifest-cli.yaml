@@ -76,9 +76,11 @@ files:
   - plugins/gu/libexec/cmd/branches.sh
   - plugins/gu/libexec/cmd/ci.sh
   - plugins/gu/libexec/cmd/ctx.sh
+  - plugins/gu/libexec/cmd/dev.sh
   - plugins/gu/libexec/cmd/fork.sh
   - plugins/gu/libexec/cmd/lock.sh
   - plugins/gu/libexec/cmd/locks.sh
+  - plugins/gu/libexec/cmd/pins.sh
   - plugins/gu/libexec/cmd/pr.sh
   - plugins/gu/libexec/cmd/prs.sh
   - plugins/gu/libexec/cmd/push.sh
@@ -96,4 +98,17 @@ files:
   - plugins/gu/libexec/lib/scan-patterns.bash
   - plugins/gu/libexec/lib/yaml-subset.bash
   - plugins/gu/libexec/pretty.awk
+  - plugins/gu/libexec/py/python.bash
+  - plugins/gu/libexec/py/release_mgt/__init__.py
+  - plugins/gu/libexec/py/release_mgt/__main__.py
+  - plugins/gu/libexec/py/release_mgt/errors.py
+  - plugins/gu/libexec/py/release_mgt/git.py
+  - plugins/gu/libexec/py/release_mgt/help.py
+  - plugins/gu/libexec/py/release_mgt/journal.py
+  - plugins/gu/libexec/py/release_mgt/naming.py
+  - plugins/gu/libexec/py/release_mgt/pins.py
+  - plugins/gu/libexec/py/release_mgt/versions.py
+  - plugins/gu/libexec/py/release_mgt/workspace.py
+  - plugins/gu/libexec/py/run-release-mgt.py
+  - plugins/gu/libexec/py/workspace.example.yaml
   - plugins/gu/libexec/release-notes.bash

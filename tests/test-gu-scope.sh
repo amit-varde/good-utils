@@ -202,7 +202,7 @@ echo "skills: every -all twin exists, and only where a sweep means something"
 for s in status update lock unlock br worktree push pr-status fork-sync; do
   check "/gu:$s-all exists" "$([ -f "$SK/$s-all/SKILL.md" ] && echo 0 || echo 1)"
 done
-for s in merge pr-create pr-feedback pr-review actions release issues repo auth; do
+for s in merge pr-create pr-feedback pr-review actions release issues repo auth dev pins; do
   check "/gu:$s-all does not exist" "$([ -e "$SK/$s-all" ] && echo 1 || echo 0)"
 done
 for d in "$SK"/*/; do

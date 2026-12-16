@@ -30,7 +30,9 @@ claude plugin marketplace add ./
 claude plugin install gu@gu
 ```
 
-Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. Claude Code only:
+Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. `/gu:dev` and
+`/gu:pins` also need Python 3.11 or newer, and `/gu:dev` needs pyyaml; they say how to install
+whichever is missing. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
 
 ## Command-line package
@@ -61,6 +63,7 @@ under `$WORK`.
 | See where things stand | `status`, `status-all`, `pr-status`, `pr-status-all` |
 | Keep repos current | `update`, `update-all`, `fork-sync`, `fork-sync-all` |
 | Ship a change | `push`, `push-all`, `pr-create`, `pr-feedback`, `merge`, `release` |
+| Product releases across submodules | `dev`, `pins` ([docs/dev.md](docs/dev.md)) |
 | Review | `pr-review`, `issues`, `actions` |
 | Branches and worktrees | `br`, `br-all`, `worktree`, `worktree-all`, `repo` |
 | Protect a repo | `lock`, `lock-all`, `unlock`, `unlock-all` |

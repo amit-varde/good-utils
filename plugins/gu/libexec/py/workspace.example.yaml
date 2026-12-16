@@ -1,0 +1,54 @@
+# workspace.yaml for `gu dev`: copy this file to the root of your product repo as
+# workspace.yaml and replace the names. `gu dev` finds it by walking up from the working
+# directory; it never reads this example. Reference: docs/dev.md in the good-utils repo.
+#
+# Every name below is a placeholder. Nothing in `gu dev` assumes a repository name, a
+# branch prefix or a tag shape; they all come from this file.
+
+# The branch every work branch merges into, on origin.
+default_branch: main
+
+# Work-branch prefixes (required). A branch is <prefix><MM>-<name> for major and minor
+# work and <prefix><MM>-<NN>-<name> for a patch, for example minor/1-price,
+# patch/1-4-ABC-123 and major/2-reprice with the values below.
+minor_branch_prefix: minor/
+patch_branch_prefix: patch/
+major_branch_prefix: major/
+
+# Every repo the workflow drives. Exactly one has product: true; its tag is the release.
+repos:
+  - name: product            # a label used in messages
+    path: .                  # relative to this file; "." is the product repo itself
+    product: true
+    submodule: false
+    version_files:           # files holding one `version = "MM.NN.pp"` assignment each
+      - pyproject.toml
+
+  - name: lib
+    path: libs/lib           # a submodule of the product repo
+    product: false
+    submodule: true          # pushed and merged before the product repo
+    version_files:
+      - pyproject.toml
+      - src/lib/__init__.py
+
+# Optional. Every key below defaults to the value shown when the whole `release:` block,
+# or any key inside it, is left out.
+release:
+  tag_prefix: "v"            # product tags look like v1.4.0
+
+  version_assignment:
+    # Names recognised on the left of `= "MM.NN.pp"` in version_files. The first is the
+    # name written to a version file that has no assignment yet.
+    variable_names: ["__version__", "version"]
+
+  merge_strategy: squash     # squash | merge | rebase: the `gh pr merge --<strategy>` flag
+
+  pr:                        # {version} and {branch} are the only placeholders
+    title_template: "{version} {branch}"
+    body_template: "Release {version} {branch}."
+
+  commit_messages:
+    set_version: "Set version to {version}."    # written once by start-feature
+    bump_version: "Bump version to {version}."  # written by bump-version and bump-versions
+    track_branch: "Track {branch}."             # the .gitmodules branch-tracking commit
