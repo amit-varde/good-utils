@@ -102,13 +102,15 @@ out=$(status); check "status says unlocked" "$(has "$out" "|unlocked|")" "$out"
 
 echo "level full, in a repo with no hooksPath of its own"
 new_repo full
+printf '#!/bin/sh\necho ran >>"%s"\n' "$T/full.hook-ran" >"$R/.git/hooks/pre-commit"
+chmod +x "$R/.git/hooks/pre-commit"
 gu lock "$R" --level full >/dev/null
 check "tracked files are read-only"      "$([ ! -w "$R/a" ]; echo $?)"
 check "a commit is refused"              "$(nok commit)"
 gu unlock "$R" >/dev/null
 check "unlock makes them writable"       "$([ -w "$R/a" ]; echo $?)"
 check "  and leaves hooksPath unset"     "$(is "$(hooks)" "")" "$(hooks)"
-check "  and commits work"               "$(ok commit)"
+check "  and the repo's own hook runs"   "$(hook_runs)"
 
 echo "broken lock (gu:lock folder): status reports it, unlock removes it"
 new_repo b1 .myhooks
