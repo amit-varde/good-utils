@@ -1087,22 +1087,10 @@ def cmd_status(ctx: Context) -> int:
     return 0
 
 
-def _release(args: argparse.Namespace) -> str | None:
-    return args.release or os.environ.get("release")
-
-
-def _env_name() -> str | None:
-    return os.environ.get("NAME") or os.environ.get("Name")
-
-
-def _env_int(name: str) -> int | None:
-    raw = os.environ.get(name)
-    if raw is None or raw == "":
-        return None
-    try:
-        return int(raw)
-    except ValueError as exc:
-        raise CommandError(f"{name}={raw} is not an integer") from exc
+def _required_name(args: argparse.Namespace) -> str:
+    if not args.name:
+        raise CommandError(f"{args.command} needs --name NAME")
+    return args.name
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1138,11 +1126,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ctx = open_context(dry=True if args.dry_run else None)
         if args.command == "start-minor":
-            return cmd_start(ctx, "minor", args.name or _env_name() or "", _release(args))
+            return cmd_start(ctx, "minor", _required_name(args), args.release)
         if args.command in ("start-bugfix", "start-patch"):
-            return cmd_start(ctx, "patch", args.name or _env_name() or "", _release(args))
+            return cmd_start(ctx, "patch", _required_name(args), args.release)
         if args.command in ("start-feature", "start-major"):
-            return cmd_start(ctx, "major", args.name or _env_name() or "", None)
+            return cmd_start(ctx, "major", _required_name(args), None)
         if args.command == "sync":
             return cmd_sync(ctx)
         if args.command == "finish":
@@ -1152,12 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "repo-versions-update":
             return cmd_repo_versions_update(ctx)
         if args.command == "bump-version":
-            return cmd_bump_version(
-                ctx,
-                args.major if args.major is not None else _env_int("major"),
-                args.minor if args.minor is not None else _env_int("minor"),
-                args.patch if args.patch is not None else _env_int("patch"),
-            )
+            return cmd_bump_version(ctx, args.major, args.minor, args.patch)
         if args.command == "bump-versions":
             return cmd_bump_versions(ctx)
         if args.command == "ci":

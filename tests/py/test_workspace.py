@@ -135,6 +135,47 @@ def test_start_minor_dry_run_pushes_nothing(tmp_path: Path, monkeypatch, capsys)
     assert 'version = "1.4.0"' in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
 
 
+def _tagged_product(root: Path) -> None:
+    _init(root, "1.4.0")
+    _git(root, "-c", "tag.gpgsign=false", "tag", "-a", "v1.4.0", "-m", "v1.4.0")
+    _workspace(root, [("product", ".", True)])
+
+
+@pytest.mark.parametrize("variable", ["NAME", "Name"])
+def test_the_name_is_not_read_from_the_environment(
+    tmp_path: Path, monkeypatch, capsys, variable: str
+):
+    _tagged_product(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(variable, "stray")
+    assert main(["--dry-run", "start-minor"]) == 1
+    err = capsys.readouterr().err
+    assert "start-minor needs --name NAME" in err
+    assert "stray" not in err
+
+
+def test_the_release_is_not_read_from_the_environment(tmp_path: Path, monkeypatch, capsys):
+    _tagged_product(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("release", "9.9.9")  # no such tag: reading it would fail the command
+    assert main(["--dry-run", "start-minor", "--name", "price"]) == 0
+    assert "minor/1-price" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("variable", ["major", "minor", "patch"])
+def test_version_numbers_are_not_read_from_the_environment(
+    tmp_path: Path, monkeypatch, capsys, variable: str
+):
+    _tagged_product(tmp_path)
+    _git(tmp_path, "checkout", "-b", "minor/1-price")
+    monkeypatch.chdir(tmp_path)
+    baseline = main(["--dry-run", "bump-version"])
+    without = capsys.readouterr().err
+    monkeypatch.setenv(variable, "not-a-number")
+    assert main(["--dry-run", "bump-version"]) == baseline
+    assert capsys.readouterr().err == without
+
+
 @pytest.mark.parametrize("command", ["start-feature", "start-major"])
 def test_start_feature_pushes_the_branch_and_does_not_tag(
     tmp_path: Path, monkeypatch, command: str

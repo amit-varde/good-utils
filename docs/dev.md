@@ -47,10 +47,10 @@ as a flag (`gu dev --status` is `gu dev status`). `gu dev` alone prints the help
 or a step refused, 2 the workspace could not be read (no `workspace.yaml`, invalid YAML, a
 missing key, no pyyaml).
 
-**Inputs from the environment.** Each of these is read only when its option is not given:
-`NAME` or `Name` for `--name`, `release` for `--release`, `major`, `minor` and `patch` for
-the `bump-version` options, and `DRY_RUN=1` for `--dry-run`. They exist so a Makefile can
-pass `make target NAME=x` through. Unset them in a shell where they mean something else.
+**Inputs from the environment.** `DRY_RUN=1` does what `--dry-run` does. The name, the
+release and the version numbers come only from their options, so a variable that happens to
+be set in your shell never changes what is branched or released. A Makefile passes them on
+explicitly: `gu dev start-minor --name "$(NAME)"`.
 
 ## workspace.yaml
 

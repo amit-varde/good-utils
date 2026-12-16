@@ -30,7 +30,7 @@ has() { case "$1" in *"$2"*) echo 0 ;; *) echo 1 ;; esac; }
 # Keep the user's git config (signing, hooks) out of the throwaway repos.
 export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : >"$GIT_CONFIG_GLOBAL"
-unset GU_COLOR NO_COLOR DRY_RUN NAME Name release major minor patch GU_FORCE
+unset GU_COLOR NO_COLOR DRY_RUN GU_FORCE
 PY="${GU_PYTHON:-$(command -v python3)}"
 REAL_PY=$("$PY" -c 'import sys; print(sys.executable)' 2>/dev/null) || REAL_PY=""
 if [ -z "$REAL_PY" ] || ! "$REAL_PY" -c 'import sys, yaml; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then

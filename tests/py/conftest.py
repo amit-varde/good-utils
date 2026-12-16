@@ -26,11 +26,5 @@ def _hermetic_env(tmp_path_factory, monkeypatch):
         "GU_COLOR",
         "NO_COLOR",
         "DRY_RUN",
-        "NAME",
-        "Name",
-        "release",
-        "major",
-        "minor",
-        "patch",
     ):
         monkeypatch.delenv(name, raising=False)
