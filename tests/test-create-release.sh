@@ -544,8 +544,10 @@ echo "the release tarball"
 # partial file under the final name.
 SHA_CMD="shasum -a 256"; command -v shasum >/dev/null 2>&1 || SHA_CMD="sha256sum"
 # tar_files TARBALL -> its files, the top folder stripped, one per line, sorted
-tar_files() { tar -tzf "$1" | sed 's|^[^/]*/||' | grep -v '^$' | grep -v '/$' | sort; }
-tree_files() { git -C "$WORK" ls-tree -r --name-only "$1" | sort; }
+# by byte: a UTF-8 locale would put docs/ before LICENSE, and the hand-written
+# lists below would then match on one machine and not on another.
+tar_files() { tar -tzf "$1" | sed 's|^[^/]*/||' | grep -v '^$' | grep -v '/$' | LC_ALL=C sort; }
+tree_files() { git -C "$WORK" ls-tree -r --name-only "$1" | LC_ALL=C sort; }
 # dist/ must be ignored: an unignored dist/ would make the clean-tree gate
 # refuse the NEXT release, long after the build that caused it.
 check "dist/ is git-ignored here"       '( cd "$REPO" && git check-ignore -q dist/x.tar.gz )'
