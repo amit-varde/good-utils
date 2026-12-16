@@ -42,8 +42,9 @@
 #
 #   After the push it builds dist/<name>-<version>.tar.gz and its .sha256 from
 #   the tag (lib/release-tarball.bash): the files of release.tarball_manifest
-#   under that manifest's name, or the whole tag under the repo's name. They are local only: the GitHub release
-#   does not carry them. Needs shasum or sha256sum.
+#   under that manifest's name, or the whole tag under the repo's name. They are
+#   local only: the GitHub release does not carry them. Needs shasum or
+#   sha256sum.
 #
 #   Pushing a tag is hard to undo, so the push is the point of no return and
 #   the one step -y cannot answer: an unattended run has to say --allow-push.
@@ -1160,9 +1161,10 @@ TARBALL_BY_HAND="git archive --format=tar --prefix=$TARBALL_NAME/ $TAG | gzip -n
 if [ -n "$TARBALL_MANIFEST" ]; then
     MANIFEST_REF="$TAG"; [ "$DRY" -eq 0 ] || MANIFEST_REF=HEAD
     release_tarball_manifest_load "$MANIFEST_REF" "$TARBALL_MANIFEST" \
-        || die "the tarball was not built: $TARBALL_MANIFEST at $MANIFEST_REF cannot be used.
-       The tag is what was released, so a fix goes into the next version.
-       Re-run with release.tarball_manifest removed to finish this one."
+        || die "the tag $TAG is pushed, but $TARBALL_MANIFEST at $MANIFEST_REF cannot be used, so
+       there is no tarball and no GitHub release yet. The tag does not change, so
+       a fixed manifest goes into the next version. To publish this one:
+         gh release create $TAG --repo $SLUG --verify-tag --title $TAG --notes-file $NOTES"
     TARBALL_NAME="$TARBALL_MANIFEST_NAME-$VERSION"
     TARBALL_PATHS=("${TARBALL_MANIFEST_FILES[@]}")
     TARBALL_BY_HAND="scripts/build-tarball.sh --ref $TAG"
