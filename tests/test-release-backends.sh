@@ -377,6 +377,18 @@ check "an API call GitHub refuses stops the run, with nothing half-made" \
       '[ "$rc" -ne 0 ] && contains "$out" "could not create release/v0.1.0" && [ -z "$(remote_tags)" ] && ! called "pr create"'
 : > "$T/gh/api-fail"
 
+echo "the gh backend and a tarball manifest"
+# GitHub's tarball endpoint has no path filter, and the tarball is built after
+# the tag is public, so the pair is refused before anything is created.
+fresh_b; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+CONF="$T/manifest.yaml"
+{ cat "$T/backends.yaml"; printf '  tarball_manifest: packaging/manifest-cli.yaml\n'; } > "$CONF"
+out="$(relb $FAST --backend gh)"; rc=$?
+check "release.tarball_manifest is refused under --backend gh, with nothing made" \
+      '[ "$rc" -ne 0 ] && contains "$out" "can only archive the whole tag" && [ -z "$(remote_tags)" ] && ! origin_has_branch release/v0.1.0'
+CONF="$T/backends.yaml"
+
 echo "every operation exists in both backends"
 ops="$(cat "$REPO/create_release.sh" "$REPO"/lib/release-*.bash | grep -v '^[[:space:]]*#' | grep -o 'backend_op [a-z_]*' | awk '{ print $2 }' | sort -u)"
 missing=""

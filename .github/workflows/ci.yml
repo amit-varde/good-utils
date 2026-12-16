@@ -193,6 +193,11 @@ jobs:
       - name: the bin tools work from an install
         run: ./tests/test-cli-roots.sh
 
+      # packaging/manifest-cli.yaml lists tracked files only, and every file the
+      # listed scripts source, run or read.
+      - name: the tarball manifest is tracked and complete
+        run: ./tests/test-cli-manifest.sh
+
       # The release.yaml reader, its YAML subset, the tag filter and the
       # release-notes rule behind `gu release` and create_release.sh.
       - name: release config, YAML subset, tags and notes
@@ -243,3 +248,20 @@ jobs:
       # skipping it.
       - name: validate, install on a clean HOME, run the installed copy
         run: ./tests/test-plugin-install.sh
+
+  # The command-line package is the files of packaging/manifest-cli.yaml and
+  # nothing else. This job builds the tarball, unpacks it on a runner and runs
+  # every tool in it with BU pointing somewhere wrong, so a file that only a
+  # checkout has fails here and not on a user's machine.
+  package:
+    name: cli package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: build the tarball, unpack it, run every tool
+        run: ./tests/test-cli-package.sh
