@@ -8,15 +8,30 @@
 #   Displays the value of each variable (for set ones) or an error (for missing
 #   ones). Useful for verifying environment setup before running scripts.
 #
+#   A variable whose NAME looks like a secret (it contains TOKEN, SECRET,
+#   PASSWORD, PASSWD, KEY or CREDENTIAL, in any case) is reported as set but
+#   its value is hidden, because the output of a check ends up in terminals,
+#   CI logs and shell history. --show prints the value anyway. A name that
+#   merely contains one of those words (KEYBOARD_LAYOUT) is hidden too: the
+#   rule errs on the side of hiding.
+#
 # ARGUMENTS:
 #   VAR_NAME    One or more environment variable names to check
 #
+# OPTIONS:
+#   --show      Print the value of secret-looking variables too
+#
+# ENVIRONMENT:
+#   ENV_CHECK_SECRET_RE   Extended regex (case-insensitive) for the names to
+#                         hide. Default: TOKEN|SECRET|PASSWORD|PASSWD|KEY|CREDENTIAL
+#
 # EXIT CODES:
 #   0 - All variables are set and non-empty
-#   1 - One or more variables are missing or empty, or none were given
+#   1 - One or more variables are missing, empty or not valid names, or none
+#       were given
 #
 # USAGE:
-#   env-check VAR1 VAR2 VAR3     (also: check-env)
+#   env-check [--show] VAR1 VAR2 VAR3     (also: check-env)
 #   env-check -h | --help
 #
 # EXAMPLES:
@@ -27,7 +42,7 @@
 #   # Check multiple variables
 #   env-check WORK PROJECT_NAME VIRTUAL_ENV
 #
-#   # Use in scripts for validation
+#   # Use in scripts for validation (values of the two secrets stay hidden)
 #   env-check JIRA_TOKEN API_KEY || exit 1
 #
 #   # Verify Python environment
@@ -36,20 +51,35 @@
 # =============================================================================
 set -euo pipefail
 
-: "${BU:=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)}"
+# The libraries come from this script's own root. An exported $BU never redirects them.
+BU="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$BU/lib/common.bash"
 handle_help "$@"
 
 env_check() {
-    if [[ $# -eq 0 ]]; then show_help; return 1; fi
-
-    local var rc=0
+    local show=0 var rc=0 secret_re="${ENV_CHECK_SECRET_RE:-TOKEN|SECRET|PASSWORD|PASSWD|KEY|CREDENTIAL}"
+    local -a vars=()
     for var in "$@"; do
-        if [[ -n "${!var:-}" ]]; then
-            success "$var is set: ${!var}"
-        else
+        case "$var" in
+            --show) show=1 ;;
+            *) vars+=("$var") ;;
+        esac
+    done
+    if [[ ${#vars[@]} -eq 0 ]]; then show_help; return 1; fi
+
+    for var in "${vars[@]}"; do
+        # ${!var} evaluates its argument as an expression, so a name like
+        # 'x[$(cmd)]' would run cmd. Only plain names are looked up.
+        if [[ ! "$var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            err "$var is not a valid variable name"
+            rc=1
+        elif [[ -z "${!var:-}" ]]; then
             err "$var is NOT set"
             rc=1
+        elif [[ "$show" -eq 0 ]] && printf '%s\n' "$var" | grep -Eiq -e "$secret_re"; then
+            success "$var is set: (hidden, --show prints it)"
+        else
+            success "$var is set: ${!var}"
         fi
     done
     return $rc
