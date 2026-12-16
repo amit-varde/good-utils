@@ -170,6 +170,11 @@ release:
   # automatic fallback when gh cannot be reached.
   notes_from: pr
 
+  # Each CHANGELOG.md entry is a pull request title. true (also when left out)
+  # indents a short description from the pull request body under it; false
+  # lists the titles only. The release notes are that CHANGELOG.md section.
+  changelog_descriptions: false
+
   # Scripts, relative to the top of the repo, that the release runs before it
   # tags: fast, read-only checks on the release's own gates (a lint gate can go
   # green while checking nothing, so a test that it still finds files belongs

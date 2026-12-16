@@ -815,6 +815,19 @@ check "the changelog names the pull request, its link and its date" \
       'contains "$out" "feat: install the skills #26 https://example.invalid/pull/26 2026-01-02"'
 check "and copies the Summary"         'contains "$out" "Add the installer."'
 check "under Features"                  'contains "$out" "### Features"'
+
+printf '  changelog_descriptions: false\n' >> "$WORK/release.yaml"
+push_here "titles only"; green
+out="$(rel $FAST -n)"; rc=$?
+check "changelog_descriptions: false keeps the titles" \
+      '[ "$rc" -eq 0 ] && contains "$out" "feat: install the skills #26 https://example.invalid/pull/26 2026-01-02"'
+check "and leaves the description out"  '! contains "$out" "Add the installer."'
+sed 's/changelog_descriptions: false/changelog_descriptions: maybe/' "$WORK/release.yaml" > "$T/release.yaml" \
+    && cp "$T/release.yaml" "$WORK/release.yaml"
+push_here "bad setting"; green
+out="$(rel $FAST -n)"; rc=$?
+check "a value that is not true or false is refused" \
+      '[ "$rc" -ne 0 ] && contains "$out" "release.changelog_descriptions must be true or false"'
 check "dry-run does not open a pull request" '! called "pr create"'
 check "and does not push a release branch" \
       '! git ls-remote --heads "$BARE" | grep "refs/heads/release/" >/dev/null'

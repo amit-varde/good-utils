@@ -117,7 +117,8 @@
 #   release_schema.X, .Y and .Z, release_backend (order and the paths of
 #   git_homebrew, gh and git_local), release.workflow,
 #   release.ci_wait_seconds, release.ci_poll_seconds, release.draft,
-#   release.prerelease, release.notes_from. Key names are lower_snake_case,
+#   release.prerelease, release.notes_from, release.changelog_descriptions
+#   (false lists only titles in CHANGELOG.md). Key names are lower_snake_case,
 #   except the uppercase X, Y and Z. A release.yaml in the old layout (a
 #   top-level tag_prefix, no release_dirs) is refused; a leftover first_version
 #   is ignored, with a warning.
@@ -369,6 +370,15 @@ esac
 [ "$SKIP_CI" -eq 0 ] || CI_WAIT=0
 RELEASE_DRAFT=0;      release_conf_bool release.draft      && RELEASE_DRAFT=1
 RELEASE_PRERELEASE=0; release_conf_bool release.prerelease && RELEASE_PRERELEASE=1
+
+# release.changelog_descriptions: false lists only the pull request titles in
+# CHANGELOG.md, and so in the release notes read from it. Left out, it is true.
+CHANGELOG_DESCRIPTIONS="$(release_conf_get release.changelog_descriptions)" || exit 1
+case "$CHANGELOG_DESCRIPTIONS" in
+    ''|true) CHANGELOG_DESCRIPTIONS=1 ;;
+    false)   CHANGELOG_DESCRIPTIONS=0 ;;
+    *) die "release.changelog_descriptions must be true or false, not \"$CHANGELOG_DESCRIPTIONS\"" ;;
+esac
 
 # A bad release.aside, release.guards or version file setting stops the run
 # before any gate.

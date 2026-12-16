@@ -186,6 +186,9 @@ From `v0.2.0`:
 Breaking, Fixes and Other) each pull request is one line — title, `#number`,
 link, merge date — and the description under it, copied from the pull
 request's `What this changes`, `Summary`, `The feature` or `The bug` section.
+With `release.changelog_descriptions: false` the description is left out and
+each pull request stays one line; this repo sets that. Left out, the key is
+`true`, and any other value is refused.
 The tag message is the grouped notes. The GitHub release body is the release's
 section of `CHANGELOG.md` when `release.yml` publishes it, and the grouped notes
 when `create_release.sh` does; so `--notes-file` changes only the tag message
