@@ -1,0 +1,9 @@
+# Lint and format settings for the Python in this repo: the release_mgt package behind
+# `gu dev` and `gu pins` (plugins/gu/libexec/py) and its tests (tests/py). CI runs
+# `ruff check` and `ruff format --check` with these.
+line-length = 100
+target-version = "py311"
+src = ["plugins/gu/libexec/py", "tests/py"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "T20"]

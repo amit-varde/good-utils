@@ -210,6 +210,22 @@ jobs:
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
 
+      # gu dev and gu pins run plugins/gu/libexec/py on Python 3.11+ with pyyaml.
+      # 3.11 is the oldest Python they accept, so it is the one tested.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pyyaml, pytest and ruff for the gu dev tests
+        run: python -m pip install "pyyaml>=6,<7" "pytest>=8" "ruff>=0.6"
+
+      - name: gu dev and gu pins (lint, pytest, the gu wrapper)
+        run: |
+          ruff check plugins/gu/libexec/py tests/py
+          ruff format --check plugins/gu/libexec/py tests/py
+          python -m pytest -q tests/py
+          GU_PYTHON="$(command -v python)" ./tests/test-gu-dev.sh
+
   # A marketplace install copies plugins/gu alone into a cache. This job does what
   # a user does, on a runner that has never seen the plugin: validate the manifests
   # with the claude CLI, add this checkout as a marketplace, install gu@gu into a

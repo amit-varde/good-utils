@@ -29,7 +29,9 @@ claude plugin marketplace add ./
 claude plugin install gu@gu
 ```
 
-Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. Claude Code only:
+Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. `/gu:dev` and
+`/gu:pins` also need Python 3.11 or newer, and `/gu:dev` needs pyyaml; they say how to install
+whichever is missing. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
 
 ## Skills
@@ -42,6 +44,7 @@ under `$WORK`.
 | See where things stand | `status`, `status-all`, `pr-status`, `pr-status-all` |
 | Keep repos current | `update`, `update-all`, `fork-sync`, `fork-sync-all` |
 | Ship a change | `push`, `push-all`, `pr-create`, `pr-feedback`, `merge`, `release` |
+| Product releases across submodules | `dev`, `pins` ([docs/dev.md](docs/dev.md)) |
 | Review | `pr-review`, `issues`, `actions` |
 | Branches and worktrees | `br`, `br-all`, `worktree`, `worktree-all`, `repo` |
 | Protect a repo | `lock`, `lock-all`, `unlock`, `unlock-all` |
@@ -66,8 +69,8 @@ The full rules are in CONVENTIONS.md, linked above.
 | `plugins/gu/` | The plugin: skills, the `gu` command and what it runs. See [plugins/gu/README.md](plugins/gu/README.md) |
 | `.claude-plugin/marketplace.json` | The marketplace that lists the plugin |
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
-| `tests/`, `scripts/` | Tests and the scripts CI runs |
-| `docs/` | Provenance notes |
+| `tests/`, `scripts/` | Tests (shell, and `tests/py` for the Python behind `gu dev`) and the scripts CI runs |
+| `docs/` | Provenance notes, the release process, and the `gu dev` reference |
 
 ## Contributing
 

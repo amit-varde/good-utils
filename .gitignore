@@ -10,5 +10,10 @@
 # Build output
 dist/
 
+# Python caches (tests/py, plugins/gu/libexec/py)
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
 # macOS
 .DS_Store

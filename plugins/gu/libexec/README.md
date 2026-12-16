@@ -43,14 +43,21 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 | /gu:fork-sync, /gu:fork-sync-all | pull the original into a fork, send commits back, take from forks (PRs) | `fork`, `worktree`, `readme`, `pr` |
 | /gu:issues | find, file and triage issues | `ctx` |
 | /gu:auth | fix gh/git authentication | `auth` |
+| /gu:dev | branch, version and release workflow for a product repo and the submodules its `workspace.yaml` lists | `dev` |
+| /gu:pins | audit a repo's submodule pointers: pinned or tracking, and pushed | `pins` |
 | /gu:wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
 | /gu:surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
 
 The last two skills are general helpers and do not call `gu`. A `-all` skill is ten lines: it reads its parent's SKILL.md and sets the scope. It exists only where
 a tree-wide sweep means something; `merge`, `pr-create`, `pr-feedback`, `pr-review`, `actions`,
-`release`, `issues`, `repo` and `auth` act on one PR, run, release or checkout, so they have none.
+`release`, `issues`, `repo`, `auth`, `dev` and `pins` act on one PR, run, release, checkout or workspace, so they
+have none.
 
 `gu help` lists every command with its usage.
+
+`dev` and `pins` are the two commands written in Python (`py/release_mgt`, run through
+`py/run-release-mgt.py`); `py/python.bash` checks for Python 3.11+ (and pyyaml, for `dev`) first and
+names the install command when one is missing. See `docs/dev.md` in the good-utils repo.
 
 ## Adding a command
 
