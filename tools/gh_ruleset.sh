@@ -25,7 +25,9 @@
 # OPTIONS:
 #       --repo TARGET   The repo to act on: owner/name, a GitHub URL, or a
 #                       local path. Default: the repo holding $PWD
-#       --enable NAME…  Create or update these rulesets from the config
+#       --enable NAME…  Create or update these rulesets from the config. An
+#                       update replaces the live ruleset with the config's, so
+#                       read REQUIRED STATUS CHECKS below first
 #       --enable-all    Every ruleset in the config
 #       --disable NAME… Delete these rulesets from the repo
 #       --disable-all   Delete every ruleset the config names
@@ -36,6 +38,20 @@
 #   -n, --dry-run       Print the method, endpoint and JSON; change nothing
 #   -y, --yes           Accept every prompt
 #   -h, --help          Show this help
+#
+# REQUIRED STATUS CHECKS:
+#   status_checks_integration_id, a key of a ruleset in the config, is the
+#   numeric id of the one GitHub App whose results satisfy that ruleset's
+#   status_checks. Without it, a status of the same name from any app or anyone
+#   with write access satisfies them. GitHub Actions is 15368 on github.com. To
+#   read the id behind each check:
+#     gh api repos/OWNER/REPO/commits/BRANCH/check-runs \
+#       --jq '.check_runs[] | "\(.app.id) \(.app.slug) \(.name)"'
+#
+#   A config without the key works as before: only the check names are sent.
+#   Updating a ruleset replaces its whole check list, so that REMOVES an app
+#   pin the live ruleset has. One app per ruleset: checks reported by two apps
+#   go in two rulesets.
 #
 # ENVIRONMENT:
 #   GH_RULESET_CONF  Config path. Overridden by --conf. Default: the
@@ -239,7 +255,8 @@ ruleset_payload() {
                   "pr_require_code_owner_review pr_require_thread_resolution " \
                   "pr_require_last_push_approval " \
                   "pr_require_extra_approval_unattributed " \
-                  "status_checks status_checks_strict", a, " ")
+                  "status_checks status_checks_strict " \
+                  "status_checks_integration_id", a, " ")
             for (i in a) ok_ref[a[i]] = 1
             npat = split("branch_name_pattern commit_message_pattern " \
                   "commit_author_email_pattern committer_email_pattern " \
@@ -317,14 +334,22 @@ ruleset_payload() {
 
                 if (ln["status_checks"] > 0) {
                     s = bool("status_checks_strict"); if (s == "absent") s = "false"
+                    # Left out of a check, GitHub takes a result of that name
+                    # from anyone, and a PUT replaces the whole list: omitting a
+                    # configured app here would silently widen a live ruleset.
+                    app = count("status_checks_integration_id")
+                    if (app == 0) fail("\"status_checks_integration_id\" must be the id of a GitHub App, not 0")
+                    from = app > 0 ? "," q("integration_id") ":" app : ""
                     checks = ""
                     for (i = 1; i <= ln["status_checks"]; i++)
-                        checks = checks (i > 1 ? "," : "") "{" q("context") ":" q(list["status_checks", i]) "}"
+                        checks = checks (i > 1 ? "," : "") "{" q("context") ":" q(list["status_checks", i]) from "}"
                     rule("{" q("type") ":" q("required_status_checks") "," q("parameters") ":{" \
                          q("strict_required_status_checks_policy") ":" s "," \
                          q("required_status_checks") ":[" checks "]}}")
                 } else if ("status_checks_strict" in val) {
                     fail("\"status_checks_strict\" with no \"status_checks\" list says a branch must be up to date with nothing")
+                } else if ("status_checks_integration_id" in val) {
+                    fail("\"status_checks_integration_id\" with no \"status_checks\" list names an app for no check")
                 }
 
                 for (i = 1; i <= npat; i++) patternrule(patkey[i])

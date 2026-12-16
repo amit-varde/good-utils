@@ -165,6 +165,11 @@ jobs:
       - name: gh_pr_template.sh installs, refuses and re-runs clean
         run: ./tests/test-gh-pr-template.sh
 
+      # gh_ruleset.sh edits the protection of a repo: the JSON it sends, where it
+      # sends it, and the configs it refuses. gh is a fake, so no repo is touched.
+      - name: gh_ruleset.sh payloads, endpoints and refusals
+        run: ./tests/test-gh-ruleset.sh
+
       - name: gu ci --list shows what can be done
         run: ./tests/test-gu-ci-list.sh
 
