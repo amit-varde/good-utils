@@ -148,6 +148,21 @@ release:
   draft: false
   prerelease: false
 
+  # The workflow in .github/workflows/ that runs on a pushed tag and creates the
+  # GitHub release (scripts/publish-release.sh). With it, create_release.sh
+  # stops after the push, so only one of them creates the release. Leave it out
+  # and create_release.sh creates the release itself.
+  publish_workflow: release.yml
+
+  # The Homebrew tap that workflow opens a pull request in, with the TAP_TOKEN
+  # repository secret, and the formula file there. Leave tap out to publish no
+  # formula. tap_commit_name and tap_commit_email sign the commit; leave both
+  # out to have GitHub use the token owner's.
+  tap: amit-varde/homebrew-tap
+  tap_formula: Formula/gu.rb
+  tap_commit_name: "github-actions[bot]"
+  tap_commit_email: "41898282+github-actions[bot]@users.noreply.github.com"
+
   # Where the release notes come from. "pr" lists the pull requests in this
   # release: the ones named with --pr, or those merged after the last pull
   # request titled "Release vX.Y.Z" (since the last tag, when there is no such

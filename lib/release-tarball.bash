@@ -36,7 +36,8 @@
 # STATE:
 #   Lives in the output directory only. It is derived data: delete it and a
 #   re-run rebuilds it from the tag. Nothing is written to the repo, to .git,
-#   or to origin, and the tarball is not attached to the GitHub release.
+#   or to origin. The tarball a release carries is built the same way by
+#   scripts/publish-release.sh, from the same tag.
 #   dist/ is in .gitignore; tests/test-create-release.sh guards that, because
 #   an unignored dist/ would make the clean-tree gate refuse the next release.
 #

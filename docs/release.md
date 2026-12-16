@@ -3,7 +3,9 @@
 [← README](../README.md)
 
 A release of good-utils is **one annotated tag plus one GitHub release**, cut
-by `./create_release.sh` from `main`. Cutting a release also opens one pull
+by `./create_release.sh` from `main`. The script makes and pushes the tag; the
+pushed tag starts [`release.yml`](#publishing-releaseyml), which creates the
+GitHub release and opens the Homebrew tap's pull request. Cutting a release also opens one pull
 request, `Release vX.Y.Z`, whose changes are the new section of
 [`CHANGELOG.md`](../CHANGELOG.md) (the pull requests in this release, each with
 its title, number, link, merge date and the description copied from the pull
@@ -40,6 +42,9 @@ in `release.yaml` of that fork.
 | `release.aside` | untracked local paths moved out of the worktree for the run |
 | `release.guards` | scripts run before the tag as fast checks on the gates (each must exit 0) |
 | `release.repo` | `OWNER/NAME` when `origin` is not a github.com URL |
+| `release.publish_workflow` | the file in `.github/workflows/` that [creates the GitHub release](#publishing-releaseyml). Without the key, `create_release.sh` creates it itself |
+| `release.tap`, `release.tap_formula` | the Homebrew tap that workflow opens a pull request in, and the formula file there. No `tap`, no formula |
+| `release.tap_commit_name`, `release.tap_commit_email` | who signs the formula commit; without both, GitHub uses the token owner |
 
 Every path is relative to the top of the repo, and the reader refuses an
 absolute path, a `..`, and anything inside `.git`, because the release moves
@@ -104,9 +109,11 @@ the notes under `.git` and does not commit, push, or open the pull request
 ./create_release.sh
 ```
 
-It asks before the pull request, before the merge, before the tag, before the
-tag push, and before the GitHub release. Each answer defaults to carrying on
-except the tag push.
+It asks before the pull request, before the merge, before the tag and before the
+tag push. Each answer defaults to carrying on except the tag push. **The tag
+push publishes**: it starts `release.yml`, and the script says where that run is
+and stops. Without `release.publish_workflow` there is one more question, before
+the GitHub release, which the script then creates itself.
 
 The pull requests in this release are the ones named with `--pr 12, 34`
 (spaces and `#` are fine). With no `--pr`, the set is every pull request merged
@@ -179,7 +186,10 @@ From `v0.2.0`:
 Breaking, Fixes and Other) each pull request is one line — title, `#number`,
 link, merge date — and the description under it, copied from the pull
 request's `What this changes`, `Summary`, `The feature` or `The bug` section.
-The tag message and the GitHub release body stay the grouped notes.
+The tag message is the grouped notes. The GitHub release body is the release's
+section of `CHANGELOG.md` when `release.yml` publishes it, and the grouped notes
+when `create_release.sh` does; so `--notes-file` changes only the tag message
+here.
 
 `-y` answers the pull request, the merge, the tag and the GitHub release with
 yes. The tag push still stops unless `--allow-push` is given too. After the
@@ -297,13 +307,14 @@ name when there is no manifest:
   `gzip -n` leaves the file name and the clock out of the gzip header, and
   `git archive` stamps each entry with the tag's commit time, so the same tag
   always gives the same bytes. Rebuilding is safe and changes nothing.
-- **Local only.** It is not attached to the GitHub release; GitHub's own source
-  archives remain the download there. Attaching it would be one more
-  `gh release upload` line.
+- **A local copy.** The tarball users download is built again by `release.yml`,
+  from the same tag and manifest. The one in `dist/` is for you to check.
 - **Requires `shasum -a 256` or `sha256sum`**, whichever exists (macOS ships
   the first, GNU coreutils the second). Preflight refuses to start without one:
   the build runs after the tag is public, which is too late to find out.
-- **`--tag-only` still builds it.** That flag skips only the GitHub release.
+- **`--tag-only` still builds it.** That flag skips only the GitHub release. It
+  is refused with `release.publish_workflow`, because every pushed tag is then
+  released.
 - **`dist/` is derived data.** It is in `.gitignore`, so building into it does
   not dirty the tree that the next release's worktree gate inspects
   (`tests/test-create-release.sh` checks the ignore rule). Delete it any time.
@@ -317,9 +328,9 @@ name when there is no manifest:
   the next build of the same name removes them.
 - **If it fails** (disk full, `dist` is a file, no checksum tool) the tag is
   already pushed and nothing is lost. Re-run `./create_release.sh --version
-  <tag>`: it builds the tarball and then creates the GitHub release. A release
-  that is already finished is not rebuilt; make the pair by hand from the repo
-  root. With a package manifest:
+  <tag>`: it builds the tarball (and, without `release.publish_workflow`, then
+  creates the GitHub release). A release that is already finished is not
+  rebuilt; make the pair by hand from the repo root. With a package manifest:
 
 ```bash
 scripts/build-tarball.sh --ref v0.3.0
@@ -369,8 +380,7 @@ that is not.
 ### What the installer expects of a release
 
 [`install.sh`](../install.sh) ([docs/install.md](install.md)) downloads these four assets, so a GitHub
-release it can install from must have all of them. `create_release.sh` does not attach assets; the
-release workflow that does is not written yet.
+release it can install from must have all of them. `release.yml` attaches them.
 
 | Asset | Content |
 |---|---|
@@ -397,8 +407,8 @@ again; `--help` says what it changes and how it recovers from a killed run. CI's
 
 The published copy is `Formula/gu.rb` in
 [amit-varde/homebrew-tap](https://github.com/amit-varde/homebrew-tap), and no
-copy exists before the first release. Change the template, not that copy. The
-release workflow that will open the tap pull request is not built yet.
+copy exists before the first release. Change the template, not that copy.
+`release.yml` opens the pull request that puts it there.
 
 ### How it is built
 
@@ -408,6 +418,61 @@ backends run `git archive`; the `gh` backend, which has no git, downloads
 `gh api repos/<slug>/tarball/<tag>` (whole repo only) and repacks it under the
 same top folder. Both keep the temporary names, checksum and moves. The function takes a path
 list: the manifest's files, or `.` for the whole tag.
+
+---
+
+## Publishing: release.yml
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on every
+pushed `v*` tag. It is the only thing that creates the GitHub release. Its three
+jobs each run one command of
+[`scripts/publish-release.sh`](../scripts/publish-release.sh):
+
+| Job | What it does | Token and permission |
+|---|---|---|
+| `check` | The tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file` and `release.version_json` hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
+| `release` | Builds the tarball, creates a **draft** release with the changelog section as its notes, attaches the four assets and publishes it. `release.draft` leaves it a draft; `release.prerelease` marks it | the workflow's token, `contents: write` |
+| `formula` | Downloads the published tarball, renders the formula with its checksum and opens the pull request `gu X.Y.Z` in `release.tap`, from the branch `gu-X.Y.Z`. **It never writes to the tap's `main`**: you merge the pull request. A draft or a prerelease gets none | `TAP_TOKEN`, a repository secret, in this step only |
+
+`TAP_TOKEN` needs write access to contents and pull requests in the tap, and
+nothing else. When it expires, the `formula` job fails; the release is already
+published. Set a new one and re-run the job.
+
+`create_release.sh` returns as soon as the tag is pushed. To follow the run:
+
+```bash
+gh run list --workflow release.yml
+```
+
+```bash
+gh run watch RUN_ID
+```
+
+### When it fails
+
+Fix the cause the job names, then use **Re-run failed jobs** (or
+`gh run rerun RUN_ID --failed`). Every job looks at what is there before it
+writes, so it can be re-run after stopping anywhere.
+`tests/test-publish-release.sh` fails each call of `gh` in turn to check that.
+
+| Failure | What is left | What to do |
+|---|---|---|
+| The tag does not match the version files or the changelog, or is not on `main` | nothing published | `git push --delete origin vX.Y.Z` and `git tag -d vX.Y.Z`, fix it through a pull request, release again |
+| CI red or cancelled for the commit | nothing published | `gh run rerun` the CI run the message names, then re-run the failed job. CI for a commit on `main` is cancelled when it is still queued and a newer push queues behind it |
+| CI not finished in time | nothing published | re-run once it is green |
+| The tarball, the release or an upload fails | at most a draft nobody sees | re-run: the draft is completed and published |
+| A published release lacks an asset | the release as it was | re-run: only what is missing is added. **A published asset is never replaced**, because a formula or a user may hold its checksum |
+| `.sha256` does not match the tarball | the release as it was | delete the `.sha256` asset on GitHub, re-run |
+| Two releases for one tag | nothing changed | delete all but one on GitHub, re-run |
+| The formula job fails (token, tap) | a published release, no tap pull request; the run shows red | fix the token, re-run the job |
+| The pull request was closed | a branch in the tap | re-run the job: the branch starts again from `main` |
+
+The workflow that runs is the one in the tagged commit. A fault in the workflow
+or its script cannot be fixed for a tag that exists: finish by hand, or release
+the next patch version with the fix in it.
+
+A release is rolled back by deleting the GitHub release and the tag, and the
+formula by reverting its pull request in the tap.
 
 ---
 
@@ -534,8 +599,9 @@ finish only the rest.
 | **Push** | You declined, or `-y` without `--allow-push` | the local tag. The release pull request is already merged, so the default branch moved | run again and it resumes **at the tag push**. To abandon the tag: `git tag -d <tag>` |
 | Tarball manifest | `release.tarball_manifest` is not a path inside the repo, the file is missing or unreadable at `HEAD`, it lists something that is not a file, or the backend is `gh` | nothing | fix the manifest and commit it, use a git backend, or remove the key |
 | Tarball | `dist/` cannot be written, the archive failed, or no `shasum`/`sha256sum` (checked in preflight, so before anything is created) | the tag is on origin; no partial file under the final name in `dist/` (hidden `.tmp` files only after a kill) | run again and it builds the tarball, then creates the release. Or by hand, the commands in [The release tarball](#the-release-tarball) |
-| Release | `gh release create` failed | the tag is on origin, no release | run again and it creates **only the release**. The exact `gh` command is in the message. If the notes file is gone, say `--version <tag>` |
-| Done | – | tag and release published, `dist/` holds the tarball and checksum, one line in the release log (`.git/gu-release/release.log`, or `$RELEASE_LOG`) | a mistake after this point is fixed with the **next patch release** |
+| Release | `gh release create` failed (no `release.publish_workflow`) | the tag is on origin, no release | run again and it creates **only the release**. The exact `gh` command is in the message. If the notes file is gone, say `--version <tag>` |
+| Publishing | The `release.yml` run for the tag failed | the tag is on origin; see [Publishing](#publishing-releaseyml) | a re-run of `create_release.sh` exits 1 with the run's URL and the `gh run rerun` command |
+| Done | – | the tag is published and `release.yml` publishes the release; `dist/` holds the tarball and checksum, one line in the release log (`.git/gu-release/release.log`, or `$RELEASE_LOG`) | a mistake after this point is fixed with the **next patch release** |
 
 Two things the script will never do, whatever you pass it:
 

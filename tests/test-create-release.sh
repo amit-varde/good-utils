@@ -1060,6 +1060,49 @@ check "release.repo in release.yaml names it" '[ "$rc" -eq 0 ] && contains "$out
 out="$(RELEASE_REPO=env-owner/env-repo rel $FAST -n)"; rc=$?
 check "RELEASE_REPO wins over release.repo" '[ "$rc" -eq 0 ] && contains "$out" "env-owner/env-repo, releasing from main"'
 
+echo "release.publish_workflow: the workflow creates the release, not the script"
+with_workflow() { # WORKFLOW-FILE-NAME
+  printf '  publish_workflow: %s\n' "$1" >> "$WORK/release.yaml"
+  push_here "publish_workflow"; green
+  printf '2|feat: a feature|\n' > "$T/gh/prs"
+}
+fresh || exit 1
+with_workflow release.yml
+out="$(rel $FAST -n)"; rc=$?
+check "a dry run says the push starts it" '[ "$rc" -eq 0 ] && contains "$out" "the pushed tag starts release.yml" && ! contains "$out" "[dry-run] gh release create"'
+out="$(rel $FAST --allow-push)"; rc=$?
+check "the tag is pushed"                '[ "$rc" -eq 0 ] && [ "$(remote_tags)" = "v0.1.0 " ]'
+check "and the script creates no release" '! called "release create"'
+check "it says who publishes, and how to watch" 'contains "$out" "release.yml publishes it" && contains "$out" "gh run list --repo"'
+check "and does not claim it is released" '! contains "$out" "pushed and released"'
+printf 'in_progress\t-\thttps://example.invalid/run/9\t9\n' > "$T/gh/publish-run"
+out="$(rel $FAST)"; rc=$?
+check "a re-run finds the run and leaves it to it" '[ "$rc" -eq 0 ] && contains "$out" "has not published it" && contains "$out" "gh run watch 9" && ! called "release create"'
+printf 'completed\tfailure\thttps://example.invalid/run/9\t9\n' > "$T/gh/publish-run"
+out="$(rel $FAST)"; rc=$?
+check "a failed run fails the script, with the way to re-run it" '[ "$rc" -eq 1 ] && contains "$out" "gh run rerun 9 --failed" && ! called "release create"'
+printf 'v0.1.0\n' > "$T/gh/releases"; printf 'v0.1.0\n' > "$T/gh/drafts"
+out="$(rel $FAST --version v0.1.0)"; rc=$?
+check "a draft the run left behind is not a release" '[ "$rc" -eq 1 ] && ! contains "$out" "already released"'
+rm -f "$T/gh/drafts"
+out="$(rel $FAST --version v0.1.0)"; rc=$?
+check "a published one is"               '[ "$rc" -eq 0 ] && contains "$out" "already released"'
+
+fresh || exit 1
+with_workflow release.yml
+out="$(rel $FAST --tag-only --allow-push)"; rc=$?
+check "--tag-only is refused, because the tag would be released anyway" \
+      '[ "$rc" -eq 2 ] && contains "$out" "--tag-only cannot stop" && [ -z "$(remote_tags)$(local_tags)" ]'
+fresh || exit 1
+with_workflow not-there.yml
+out="$(rel $FAST --allow-push)"; rc=$?
+check "a workflow that is not there is refused before anything" \
+      '[ "$rc" -ne 0 ] && contains "$out" "not-there.yml, which is not in this checkout" && [ -z "$(remote_tags)$(local_tags)" ] && ! called "pr create"'
+fresh || exit 1
+with_workflow ../ci.yml
+out="$(rel $FAST --allow-push)"; rc=$?
+check "and a path is not a workflow name" '[ "$rc" -ne 0 ] && contains "$out" "file name in .github/workflows/" && [ -z "$(remote_tags)$(local_tags)" ]'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

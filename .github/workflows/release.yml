@@ -1,0 +1,72 @@
+name: release
+
+# Publishes the release of a pushed tag. create_release.sh cuts and pushes the
+# tag; this workflow is the only thing that creates the GitHub release for it
+# (release.publish_workflow in release.yaml). Each job runs one command of
+# scripts/publish-release.sh, which says how it fails and how it is re-run.
+# Every job is safe to re-run: "Re-run failed jobs" is the recovery.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One run at a time for a tag. A run that is publishing is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: tag, version and CI
+    runs-on: ubuntu-latest
+    # Longer than release.ci_wait_seconds: the script gives up first and says why.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The full history: the tagged commit must be on the default branch.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: ./scripts/publish-release.sh check "$TAG"
+
+  release:
+    name: GitHub release
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: build the tarball and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: ./scripts/publish-release.sh release "$TAG"
+
+  formula:
+    name: homebrew formula pull request
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: render the formula and open a pull request in the tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: ./scripts/publish-release.sh formula "$TAG"

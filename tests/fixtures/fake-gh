@@ -9,6 +9,9 @@ G="${REAL_GIT:-git}"
 case "${1:-}" in
   auth) exit 0 ;;
   run)
+    # The runs of the publishing workflow, asked for by --workflow: the line(s)
+    # $D/publish-run holds, as the caller's --jq would print them.
+    case " $* " in *" --workflow "*) cat "$D/publish-run" 2>/dev/null; exit 0 ;; esac
     # Filter the way `--jq 'select(.workflowName == .. and .headSha == ..)'` does
     jq_arg=""
     for a in "$@"; do case "$a" in *workflowName*) jq_arg="$a" ;; esac; done
@@ -218,7 +221,10 @@ case "${1:-}" in
   release)
     case "${2:-}" in
       view)   grep -qxF -- "${3:-}" "$D/releases" || exit 1
-              case " $* " in *" --json "*) printf 'https://example.invalid/r/%s\n' "${3:-}" ;; esac ;;
+              case " $* " in
+                *" --json isDraft "*) if grep -qxF -- "${3:-}" "$D/drafts" 2>/dev/null; then echo true; else echo false; fi ;;
+                *" --json "*) printf 'https://example.invalid/r/%s\n' "${3:-}" ;;
+              esac ;;
       create) [ ! -s "$D/fail" ] || { echo "fake gh: release create refused" >&2; exit 1; }
               printf '%s\n' "${3:-}" >> "$D/releases"
               printf 'https://example.invalid/r/%s\n' "${3:-}" ;;
