@@ -275,3 +275,24 @@ jobs:
       # uninstall, and a kill before and after every command it runs.
       - name: install.sh installs, upgrades, uninstalls and survives a kill
         run: ./tests/test-install.sh
+
+  # The Homebrew formula, tested before any release exists: the tarball of this
+  # commit, the formula rendered with a file:// URL, then brew audit --strict,
+  # install, test and uninstall on a machine that is thrown away afterwards.
+  formula:
+    name: homebrew formula (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Ubuntu image ships Homebrew but leaves it off PATH.
+      - name: Put Homebrew on PATH
+        if: runner.os == 'Linux'
+        run: echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"  # env-scan:ignore - Homebrew's own install path, not a user's home
+
+      - name: audit, install, test and uninstall the formula
+        run: ./scripts/test-formula.sh --allow-upgrades

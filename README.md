@@ -85,7 +85,7 @@ The full rules are in CONVENTIONS.md, linked above.
 | `plugins/gu/` | The plugin: skills, the `gu` command and what it runs. See [plugins/gu/README.md](plugins/gu/README.md) |
 | `.claude-plugin/marketplace.json` | The marketplace that lists the plugin |
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
-| `packaging/` | What goes into the command-line tarball |
+| `packaging/` | What goes into the command-line tarball, and the Homebrew formula template |
 | `install.sh` | The installer for that tarball, attached to each release |
 | `tests/`, `scripts/` | Tests and the scripts CI runs |
 | `docs/` | Installing, releasing and provenance notes |
