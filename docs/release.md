@@ -363,6 +363,27 @@ unpacks it on Ubuntu and macOS and runs every tool
 tool, command or template is not listed, or when a listed script needs a file
 that is not.
 
+### The Homebrew formula
+
+[`packaging/homebrew/gu.rb.tmpl`](../packaging/homebrew/gu.rb.tmpl) is the
+formula of `gu`. It installs the whole tarball into the formula's `libexec` and
+links `gu` and every `bin/` tool into Homebrew's `bin`; `tools/` and `gh/` are
+installed and not linked. It depends on `git` and `gh`.
+
+| I want to | Run |
+|---|---|
+| Fill in the URL and checksum | `scripts/render-formula.sh --url URL --sha256 HASH` |
+| Test the formula from a commit, with no release | `scripts/test-formula.sh [--ref REF]` |
+
+`scripts/test-formula.sh` installs into this machine's Homebrew and uninstalls
+again; `--help` says what it changes and how it recovers from a killed run. CI's
+`homebrew formula` job runs it on Ubuntu and macOS.
+
+The published copy is `Formula/gu.rb` in
+[amit-varde/homebrew-tap](https://github.com/amit-varde/homebrew-tap), and no
+copy exists before the first release. Change the template, not that copy. The
+release workflow that will open the tap pull request is not built yet.
+
 ### How it is built
 
 The build is `lib/release-tarball.bash`. The archive command is one function
