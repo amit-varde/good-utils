@@ -36,6 +36,10 @@
 # shellcheck disable=SC2016,SC2034  # check() evals the single-quoted conditions, which read these variables
 set -uo pipefail
 
+# What a release run hands the tests it starts. The harness has to drop it, and
+# exporting a path that does not exist here makes every run of this file prove it.
+export RELEASE_CONF=/nonexistent/release.yaml
+
 # shellcheck source=fixtures/release-harness.bash
 source "$(dirname "${BASH_SOURCE[0]}")/fixtures/release-harness.bash"
 
@@ -728,6 +732,25 @@ check "the error names the failing check, not just that one failed" \
       'contains "$out" "the planted check"'
 check "and it says the gate refused"    'contains "$out" "fix it before tagging"'
 check "and nothing was tagged"          '[ -z "$(local_tags)" ] && [ -z "$(remote_tags)" ]'
+
+# A release exports RELEASE_CONF for its own config reader, and the tests gate
+# must not hand it on: the release tests would then read the config being
+# released, whose absolute gh paths bypass the fake gh. BU is handed on, on
+# purpose: it pins the tests to the checkout under release.
+echo "the tests gate keeps the release's config to itself"
+fresh || exit 1
+cat > "$WORK/tests/guard-env.sh" <<'PROBE'
+#!/usr/bin/env bash
+printf 'RELEASE_CONF=%s\nBU=%s\n' "${RELEASE_CONF-unset}" "${BU-unset}" > "$GH_HOME/guard.env"
+PROBE
+chmod +x "$WORK/tests/guard-env.sh"
+printf '  guards:\n    - tests/guard-env.sh\n' >> "$WORK/release.yaml"
+push_here "a guard that records what it was handed"
+green
+out="$(rel $FAST -n)"; rc=$?
+check "the gate passes"                 '[ "$rc" -eq 0 ]'
+check "a test does not inherit RELEASE_CONF" 'grep -qx "RELEASE_CONF=unset" "$T/gh/guard.env"'
+check "and BU names the checkout under release" 'grep -qx "BU=$WORK" "$T/gh/guard.env"'
 
 echo "the lint gate is real"
 fresh || exit 1; green

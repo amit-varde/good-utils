@@ -22,6 +22,11 @@ TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/create-release-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
+# A release run exports RELEASE_CONF, and --local-tests starts the release tests
+# from one. The fixture reads its own release.yaml, never the one being
+# released. Checks that need another config set it per run (rel_wait, relc).
+unset RELEASE_CONF
+
 export HOME="$T/home"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_TERMINAL_PROMPT=0

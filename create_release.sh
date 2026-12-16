@@ -128,7 +128,8 @@
 #   RELEASE_REPO           OWNER/NAME of the GitHub repo, for a run whose origin
 #                          is not a github.com URL (or release.repo in release.yaml)
 #   RELEASE_BRANCH         The release branch, used only when origin names none
-#   RELEASE_CONF           Path of release.yaml
+#   RELEASE_CONF           Path of release.yaml. The tests gate does not pass it
+#                          on to the tests it runs.
 #   RELEASE_LOG            Where each release is recorded (default
 #                          .git/gu-release/release.log)
 #
@@ -671,7 +672,10 @@ gate_tests() {
     fi
     for t in $list; do
         [ -f "$t" ] || continue
-        if "$t" >"$NOTES_DIR/test.out" 2>&1; then
+        # Without RELEASE_CONF: this run exports it, and a release test that
+        # inherits it reads the config being released, not its own fixture's.
+        # BU stays: it pins the test to this checkout.
+        if env -u RELEASE_CONF "$t" >"$NOTES_DIR/test.out" 2>&1; then
             ok "$(basename "$t")"
         else
             err "$(basename "$t") failed:"
