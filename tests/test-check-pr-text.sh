@@ -48,6 +48,15 @@ printf '%s = "%s"\n' "token" "abcdefghijklmnop1234" > "$T/assign.md"
 out=$(run "$T/assign.md"); rc=$?
 check "a credential assignment fails" "$([ "$rc" = 1 ]; echo $?)"
 
+# One line, far longer than a pipe buffer once split into matches, the real one
+# first. A check that stops reading at it, under pipefail, can report this clean.
+{ printf '/%s/somebody' "Users"
+  i=0; while [ "$i" -lt 4000 ]; do printf ' /%s/username' "Users"; i=$((i + 1)); done
+  printf '\n'
+} > "$T/long.md"
+out=$(run "$T/long.md"); rc=$?
+check "an absolute home path on a very long line still fails" "$([ "$rc" = 1 ]; echo $?)"
+
 printf 'a line the scanner would flag /Users/somebody/x env-scan:ignore\n' > "$T/ignore.md"
 run "$T/ignore.md" >/dev/null; check "a line marked env-scan:ignore is skipped" "$?"
 

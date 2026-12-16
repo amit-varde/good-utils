@@ -159,7 +159,7 @@ printf 'work in progress\n' > "$R/something-else.txt"
 check "exit 0"                            '[ "$rc" -eq 0 ]'
 check "the templates were installed"      '[ -f "$R/$DEFAULT_DEST" ]'
 check "the unrelated file is untouched"   '[ "$(cat "$R/something-else.txt")" = "work in progress" ]'
-check "and was not committed"             '! git -C "$R" show --name-only --format= HEAD | grep -q something-else'
+check "and was not committed"             '! git -C "$R" show --name-only --format= HEAD | grep something-else >/dev/null'
 
 echo "an existing committed template is backed up, not lost"
 R="$(fresh_repo)"
@@ -170,7 +170,7 @@ git -C "$R" commit -q -m "our own template"
 "$SH" --repo "$R" -y --no-push >/dev/null 2>&1
 check "the new template is in place"      'cmp -s "$REPO/gh/pull_request_template.md" "$R/$DEFAULT_DEST"'
 check "the old one survives beside it"    'grep -qx "the previous template" "$R/$DEFAULT_DEST".bak-*'
-check "the backup name carries a timestamp" 'ls "$R/$DEFAULT_DEST".bak-* | grep -qE "\.bak-[0-9]{8}-[0-9]{6}$"'
+check "the backup name carries a timestamp" 'ls "$R/$DEFAULT_DEST".bak-* | grep -E "\.bak-[0-9]{8}-[0-9]{6}$" >/dev/null'
 
 echo "it refuses a repo that is mid-merge"
 R="$(fresh_repo)"

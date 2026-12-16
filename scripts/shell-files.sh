@@ -28,10 +28,18 @@
 #   (no flags)  one "<dialect> <path>" record per line, for reading
 #   -z          the same records NUL-separated, for `read -r -d ''` in CI
 #   --lint      run the lint gate over that list: bash -n, then the
-#               error-severity external-sources check in the file's dialect.
-#               CI and create_release.sh both call this, so those flags live
-#               here and nowhere else. Exit 1 when the checker is missing,
-#               when fewer than 50 files are found, or when a file fails.
+#               error-severity external-sources check in the file's dialect,
+#               then the early-exit pipe check below. CI and create_release.sh
+#               both call this, so those flags live here and nowhere else.
+#               Exit 1 when the checker is missing, when fewer than 50 files
+#               are found, or when a file fails.
+#
+# The early-exit pipe check: under pipefail, "writer | grep -q" (also -l, -m)
+# fails at random. grep leaves at the first match, the writer gets a broken
+# pipe, and the pipeline fails although the match was found. It names each such
+# line of a file that sets pipefail, or is sourced by one (lib/, tests/fixtures/).
+# Write "grep ... >/dev/null", which reads all of its input. A pipe and its grep
+# on two different lines are not seen.
 #
 # A record is the dialect, one space, then the path. Paths come from
 # `git ls-files` and may contain anything at all, spaces and newlines included,
@@ -63,7 +71,7 @@ case "${1:-}" in
     '')        ;;
     -z|--zero) ZERO=1 ;;
     --lint)    LINT=1 ;;
-    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,62p' "$0"; exit 0 ;;
     *)         echo "usage: scripts/shell-files.sh [-z | --lint]" >&2; exit 2 ;;
 esac
 
@@ -138,6 +146,22 @@ dialect_of() { # path -> prints bash|sh|<directive dialect>
     return 1
 }
 
+# A single "|" (not "||"), then grep with -q, -l or -m among its options.
+EARLY_EXIT_PIPE_RE='(^|[^|])\|[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*[ef]?grep([[:space:]]+-[A-Za-z]+)*[[:space:]]+(-[A-Za-z]*[qlm]|--quiet|--silent|--max-count|--files-with)'
+
+# early_exit_pipes PATH -> "PATH:LINE:text" for each pipe into a grep that stops
+# at its first match, in a file that runs under pipefail. Comments are skipped.
+early_exit_pipes() {
+    local f="$1" hit
+    case "$f" in
+        lib/*.bash|tests/fixtures/*) ;;   # sourced or run by a pipefail script
+        *) LC_ALL=C grep -E '^[[:space:]]*set[[:space:]].*pipefail' "$f" >/dev/null || return 0 ;;
+    esac
+    LC_ALL=C grep -nE "$EARLY_EXIT_PIPE_RE" "$f" \
+        | LC_ALL=C grep -vE '^[0-9]+:[[:space:]]*#' \
+        | while IFS= read -r hit; do printf '%s:%s\n' "$f" "$hit"; done
+}
+
 cd "$ROOT" || exit 1
 
 # list_files -> every file of the repo, NUL-separated. The tracked files, from
@@ -170,6 +194,11 @@ while IFS= read -r -d '' f; do
         n=$((n + 1))
         bash -n "$f" || { echo "bash -n failed: $f" >&2; rc=1; }
         shellcheck --severity=error --external-sources --shell="$dialect" "$f" || rc=1
+        pipes="$(early_exit_pipes "$f")"
+        if [ -n "$pipes" ]; then
+            printf 'pipe into an early-exit grep (use "grep ... >/dev/null"):\n%s\n' "$pipes" >&2
+            rc=1
+        fi
     elif [ "$ZERO" -eq 1 ]; then
         printf '%s %s\0' "$dialect" "$f"
     else
@@ -182,6 +211,6 @@ if [ "$LINT" -eq 1 ]; then
         echo "scripts/shell-files.sh found only $n shell file(s); it is broken" >&2
         exit 1
     fi
-    [ "$rc" -eq 0 ] && echo "bash -n and shellcheck clean over $n shell files"
+    [ "$rc" -eq 0 ] && echo "bash -n, shellcheck and the pipe check clean over $n shell files"
     exit "$rc"
 fi
