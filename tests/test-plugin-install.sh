@@ -94,11 +94,13 @@ out=$(gu not-a-command 2>&1); rc=$?
 check "an unknown command is refused, not run" "$([ "$rc" -ne 0 ]; echo $?)" "exit $rc"
 
 echo "every gu command a skill names exists"
-cmds=$(ls "$PLUG/libexec/cmd" | sed 's/\.sh$//')
+# The command file is tested for directly. Piping a list into "grep -q" under
+# pipefail fails at random: grep leaves at the first match and the writer's
+# broken pipe becomes the pipeline's status.
 bad=""
 for w in $(grep -rhoE '`gu [a-z][a-z-]*' "$PLUG/skills" "$PLUG/libexec/CONVENTIONS.md" | sed 's/`gu //' | sort -u); do
   [ "$w" = help ] && continue
-  printf '%s\n' "$cmds" | grep -qx "$w" || bad="$bad $w"
+  [ -f "$PLUG/libexec/cmd/$w.sh" ] || bad="$bad $w"
 done
 check "no skill names a gu command that does not exist" "$([ -z "$bad" ]; echo $?)" "$bad"
 
