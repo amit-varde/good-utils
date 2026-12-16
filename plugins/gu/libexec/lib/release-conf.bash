@@ -264,7 +264,7 @@ release_conf_schema_hint() {
     if [ -z "$(_release_conf_flat_get "$flat" release_dirs)" ]; then
         printf '  release_dirs: "."\n'
     fi
-    if [ -n "$flat" ] && printf '%s\n' "$flat" | grep -q '^release_schema\.'; then
+    if [ -n "$flat" ] && printf '%s\n' "$flat" | grep '^release_schema\.' >/dev/null; then
         need_sec=0
         printf '  (under the existing release_schema:)\n'
     else

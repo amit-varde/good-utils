@@ -30,7 +30,7 @@ check() {
     if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1))
     else echo "  FAIL $1"; [ -n "${3:-}" ] && echo "       $3"; fail=$((fail + 1)); fi
 }
-contains() { printf '%s' "$1" | grep -qF -- "$2"; }
+contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 T="$(mktemp -d "$TMP_BASE/blocklist-worktree-test.XXXXXX")" || exit 1

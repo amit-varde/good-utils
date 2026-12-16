@@ -303,8 +303,8 @@ out="$(relb $FAST --backend gh --allow-push)"; rc=$?
 check "a re-run publishes it: --allow-push"      '[ "$rc" -eq 0 ] && [ "$(remote_tags)" = "v0.1.0 " ] && called "release create v0.1.0"'
 check "the tag on origin is annotated and is the merge commit" \
       '[ "$(origin_tag_type v0.1.0)" = tag ] && [ "$(git --git-dir="$BARE" rev-parse "v0.1.0^{commit}")" = "$(git --git-dir="$BARE" rev-parse main)" ]'
-check "and its message is the release notes"     'git --git-dir="$BARE" cat-file -p refs/tags/v0.1.0 | grep -q "a feature"'
-check "the changelog on main has the section"    'git --git-dir="$BARE" show main:CHANGELOG.md | grep -qx "## v0.1.0"'
+check "and its message is the release notes"     'git --git-dir="$BARE" cat-file -p refs/tags/v0.1.0 | grep "a feature" >/dev/null'
+check "the changelog on main has the section"    'git --git-dir="$BARE" show main:CHANGELOG.md | grep -x "## v0.1.0" >/dev/null'
 out="$(relb $FAST --backend gh --version v0.1.0)"; rc=$?
 check "a second run is a no-op"                  '[ "$rc" -eq 0 ] && contains "$out" "already released"'
 
@@ -387,7 +387,7 @@ done
 check "backend_op is used" '[ -n "$ops" ]'
 check "no operation is missing from either file" '[ -z "$missing" ]' "$missing"
 check "the git backends never call a function the other one has to" \
-      '! grep -v "^[[:space:]]*#" "$REPO/lib/release-git.bash" | grep -q "release_gh_"'
+      '! grep -v "^[[:space:]]*#" "$REPO/lib/release-git.bash" | grep "release_gh_" >/dev/null'
 
 echo
 echo "$pass passed, $fail failed"

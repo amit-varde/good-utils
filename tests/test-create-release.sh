@@ -755,7 +755,7 @@ check "and copies the Summary"         'contains "$out" "Add the installer."'
 check "under Features"                  'contains "$out" "### Features"'
 check "dry-run does not open a pull request" '! called "pr create"'
 check "and does not push a release branch" \
-      '! git ls-remote --heads "$BARE" | grep -q "refs/heads/release/"'
+      '! git ls-remote --heads "$BARE" | grep "refs/heads/release/" >/dev/null'
 
 fresh || exit 1; green
 git -C "$WORK" tag -a v1.2.3 -m v1.2.3 && git -C "$WORK" push -q origin v1.2.3
@@ -947,11 +947,11 @@ check "and writes nothing"              '[ "$(cat "$WORK/plugins/gu/VERSION")" =
 out="$(rel $FAST --allow-push)"; rc=$?
 check "the release succeeds"            '[ "$rc" -eq 0 ] && [ "$(remote_tags)" = "v0.1.0 " ]'
 check "the release branch commit holds the new VERSION" '[ "$(origin_file release/v0.1.0 plugins/gu/VERSION)" = 0.1.0 ]'
-check "and the new plugin.json version" 'origin_file release/v0.1.0 plugins/gu/.claude-plugin/plugin.json | grep -q "\"version\": \"0.1.0\""'
+check "and the new plugin.json version" 'origin_file release/v0.1.0 plugins/gu/.claude-plugin/plugin.json | grep "\"version\": \"0.1.0\"" >/dev/null'
 check "and only the version line of plugin.json changed" \
       '[ "$(git --git-dir="$BARE" diff --numstat release/v0.1.0^ release/v0.1.0 -- plugins/gu/.claude-plugin/plugin.json | cut -f1,2)" = "$(printf "1\t1")" ]'
 check "and the changelog, in the same commit" \
-      '[ "$(git --git-dir="$BARE" rev-list --count release/v0.1.0^..release/v0.1.0)" = 1 ] && origin_file release/v0.1.0 CHANGELOG.md | grep -q "^## v0.1.0$"'
+      '[ "$(git --git-dir="$BARE" rev-list --count release/v0.1.0^..release/v0.1.0)" = 1 ] && origin_file release/v0.1.0 CHANGELOG.md | grep "^## v0.1.0$" >/dev/null'
 
 echo "a version file already at the new version is left alone"
 fresh || exit 1

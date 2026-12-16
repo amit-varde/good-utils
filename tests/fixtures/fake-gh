@@ -79,7 +79,7 @@ case "${1:-}" in
              else echo diverged; fi ;;
         esac ;;
       "GET repos/"*/commits\?sha=*)
-        og log --format=%s --no-merges "${ep##*sha=}" 2>/dev/null | head -100 ;;
+        og log -n 100 --format=%s --no-merges "${ep##*sha=}" 2>/dev/null ;;
       "GET repos/"*/commits/*)
         r="${ep##*/commits/}"
         c="$(og rev-parse "$r^{commit}" 2>/dev/null)" || notfound

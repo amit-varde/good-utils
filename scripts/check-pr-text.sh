@@ -43,7 +43,7 @@ scan_re() {
         n="${line%%:*}"; text="${line#*:}"
         case "$text" in *env-scan:ignore*) continue ;; esac
         if [ -n "$ok" ]; then
-            printf '%s\n' "$text" | grep -oE ${ci:+-i} -e "$re" | grep -qvE -e "$ok" || continue
+            printf '%s\n' "$text" | grep -oE ${ci:+-i} -e "$re" | grep -vE -e "$ok" >/dev/null || continue
         fi
         hit "$cat" "$label" "$n"
     done < <(grep -nE ${ci:+-i} -e "$re" -- "$file" 2>/dev/null)
