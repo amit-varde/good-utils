@@ -36,7 +36,8 @@
 # WHAT IT CHANGES, AND PUTS BACK:
 #   * a tap gu-local/formula-test, removed afterwards
 #   * the formula gu from that tap, uninstalled afterwards
-#   * dependencies that were not installed before, uninstalled afterwards
+#   * dependencies that were not installed before, uninstalled afterwards.
+#     Homebrew's autoremove is off, so nothing that was there before goes
 #   * trust for that one formula, where Homebrew has `brew trust`, withdrawn
 #     afterwards
 #   It never touches a formula named gu that it did not install: with one
@@ -86,6 +87,9 @@ command -v brew >/dev/null 2>&1 || die "Homebrew (brew) is not on PATH"
 export HOMEBREW_NO_ANALYTICS=1
 export HOMEBREW_NO_AUTO_UPDATE=1
 export HOMEBREW_NO_INSTALL_CLEANUP=1
+# Without this, `brew uninstall` also removes every other unused dependency on
+# the machine, including ones that were there long before this test.
+export HOMEBREW_NO_AUTOREMOVE=1
 export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
 export HOMEBREW_NO_ENV_HINTS=1
 # tap-new, style, audit and test are developer commands. The first one run
@@ -147,6 +151,10 @@ cleanup() {
             # shellcheck disable=SC2086  # formula names, one word each
             brew uninstall --formula $added || warn "left some of them installed (see above)"
         fi
+        # Anything else that appeared may be yours (another terminal), so it is
+        # named and left.
+        added="$(installed_formulae | LC_ALL=C comm -13 "$STATE" - | tr '\n' ' ')"
+        [ -z "$added" ] || warn "installed during this run and left in place: $added"
     fi
     if [ "$rc" -ne 0 ]; then
         err "the tap $TAP is kept so that the next run can finish the cleanup"
