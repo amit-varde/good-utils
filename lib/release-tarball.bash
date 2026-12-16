@@ -18,14 +18,20 @@
 #   clock out of the gzip header. A re-run therefore overwrites the pair with
 #   identical files, which is what makes the step idempotent.
 #
+#   What goes in is the whole tag, or the file list of a package manifest
+#   (packaging/manifest-cli.yaml, release.tarball_manifest in release.yaml).
+#   create_release.sh and scripts/build-tarball.sh read a manifest with the
+#   same function, from the commit being packaged, so both ship the same files.
+#
 #   The build command is one function, release_tarball_archive, which asks the
 #   chosen backend (backend_op tarball_archive): the git backends run
 #   `git archive`; the gh backend downloads gh api repos/<slug>/tarball/<tag>
 #   (whole repo only) and repacks it under the same top folder. The
 #   temporary-name, checksum and move logic below is shared.
 #
-#   Sourced after lib/common.bash (info, ok, die) by create_release.sh. It
-#   reads DRY (1 = print the commands, run nothing; unset counts as 0).
+#   Sourced after lib/common.bash (info, ok, err, die) by create_release.sh and
+#   scripts/build-tarball.sh. It reads DRY (1 = print the commands, run nothing;
+#   unset counts as 0). The manifest is read with lib/yaml-subset.bash.
 #
 # STATE:
 #   Lives in the output directory only. It is derived data: delete it and a
@@ -53,6 +59,13 @@
 #   release_tarball_build TAG NAME OUT_DIR [PATH...]
 #                                             build OUT_DIR/NAME.tar.gz and its
 #                                             .sha256; return 1 after saying why
+#   release_tarball_path_ok PATH              return 0 when PATH is a plain
+#                                             repo-relative file name
+#   release_tarball_manifest_load REF FILE    read the manifest FILE as committed
+#                                             at REF into TARBALL_MANIFEST_NAME
+#                                             and the TARBALL_MANIFEST_FILES
+#                                             array; return 1 after saying why.
+#                                             Run it at the top of the repo
 #
 # =============================================================================
 
@@ -66,6 +79,78 @@ release_tarball_sha_cmd() {
     else
         return 1
     fi
+}
+
+if ! declare -F yaml_subset_parse >/dev/null 2>&1; then
+    # shellcheck source=yaml-subset.bash
+    source "$(dirname "${BASH_SOURCE[0]}")/yaml-subset.bash"
+fi
+
+# release_tarball_path_ok PATH -> 0 when PATH names one file inside the repo.
+# git reads a pathspec, not a name: a leading ":" is magic and * ? [ are
+# patterns, either of which would ship files nobody listed.
+release_tarball_path_ok() {
+    case "${1:-}" in
+        ""|/*|*/|-*|:*) return 1 ;;
+        *'*'*|*'?'*|*'['*|*\\*) return 1 ;;
+    esac
+    case "/$1/" in
+        */../*|*/./*|*//*) return 1 ;;
+    esac
+    return 0
+}
+
+# release_tarball_manifest_load REF FILE
+# Every listed path must be a file at REF: git archive would fail on a missing
+# one, and would take everything under a directory. Sets nothing on failure.
+TARBALL_MANIFEST_NAME=""
+TARBALL_MANIFEST_FILES=()
+release_tarball_manifest_load() {
+    local ref="$1" file="$2"
+    local d flat key val name="" seen="" n=0
+    local -a files
+    TARBALL_MANIFEST_NAME=""
+    TARBALL_MANIFEST_FILES=()
+    d="$(mktemp -d "${TMPDIR:-/tmp}/gu-manifest.XXXXXX")" || { err "cannot create a scratch directory"; return 1; }
+    if ! git show "$ref:$file" > "$d/manifest.yaml" 2>/dev/null; then
+        rm -rf "$d"
+        err "no $file in $ref"
+        return 1
+    fi
+    if ! flat="$(yaml_subset_parse "$d/manifest.yaml" 1)"; then
+        rm -rf "$d"
+        err "$file in $ref is not a readable manifest (the line is named above)"
+        return 1
+    fi
+    rm -rf "$d"
+    while IFS=$'\t' read -r key val; do
+        case "$key" in
+            name) name="$val" ;;
+            'files[]')
+                release_tarball_path_ok "$val" \
+                    || { err "$file: \"$val\" is not a file path inside the repo"; return 1; }
+                case "$seen" in
+                    *$'\n'"$val"$'\n'*) err "$file: \"$val\" is listed twice"; return 1 ;;
+                esac
+                seen="$seen"$'\n'"$val"$'\n'
+                [ "$(git cat-file -t "$ref:$val" 2>/dev/null)" = blob ] \
+                    || { err "$file: \"$val\" is not a file in $ref"; return 1; }
+                files[n]="$val"
+                n=$((n + 1))
+                ;;
+            "") ;;
+            *) err "$file: \"$key\" is not a known key; the keys are name and files"; return 1 ;;
+        esac
+    done <<EOF_FLAT
+$flat
+EOF_FLAT
+    case "$name" in
+        ""|[.-]*|*[!A-Za-z0-9._-]*) err "$file needs a name: letters, digits, dot, dash or underscore"; return 1 ;;
+    esac
+    [ "$n" -gt 0 ] || { err "$file lists no files"; return 1; }
+    TARBALL_MANIFEST_NAME="$name"
+    TARBALL_MANIFEST_FILES=("${files[@]}")
+    return 0
 }
 
 # release_tarball_archive TAG PREFIX [PATH...]

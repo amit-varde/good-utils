@@ -40,8 +40,9 @@
 #   and also if the run stops earlier. Every other change still has to be
 #   committed or set aside by you. The script does not stash.
 #
-#   After the push it builds dist/<repo>-<version>.tar.gz and its .sha256 from
-#   the tag (lib/release-tarball.bash). They are local only: the GitHub release
+#   After the push it builds dist/<name>-<version>.tar.gz and its .sha256 from
+#   the tag (lib/release-tarball.bash): the files of release.tarball_manifest
+#   under that manifest's name, or the whole tag under the repo's name. They are local only: the GitHub release
 #   does not carry them. Needs shasum or sha256sum.
 #
 #   Pushing a tag is hard to undo, so the push is the point of no return and
@@ -116,7 +117,9 @@
 #   that hold the version (a plain file, and a JSON file with a top-level
 #   "version"); the release pull request rewrites them to the new version in
 #   the same commit as the changelog, so the tag, the files and the changelog
-#   agree. release.aside lists untracked local paths to move out of the way.
+#   agree. release.tarball_manifest, when set, names the file list and the
+#   package name of the tarball; the gh backend refuses to run while it is set.
+#   release.aside lists untracked local paths to move out of the way.
 #   The repo slug comes from origin (github.com URL), and the release branch
 #   is origin's default branch: neither is written in release.yaml.
 #
@@ -360,6 +363,9 @@ RELEASE_PRERELEASE=0; release_conf_bool release.prerelease && RELEASE_PRERELEASE
 # before any gate.
 release_conf_aside >/dev/null || exit 1
 release_conf_version_files >/dev/null || exit 1
+TARBALL_MANIFEST="$(release_conf_get release.tarball_manifest)" || exit 1
+[ -z "$TARBALL_MANIFEST" ] || release_tarball_path_ok "$TARBALL_MANIFEST" \
+    || die "release.tarball_manifest: \"$TARBALL_MANIFEST\" is not allowed. Use a file path inside the repo, relative to its top."
 GUARDS="$(release_conf_guards)" || exit 1
 
 # The repo to release: RELEASE_REPO, else release.repo in release.yaml, else
@@ -464,6 +470,15 @@ backend_op open
 if [ "$BACKEND_KIND" = gh ] && [ -n "$(release_pr_version_paths)" ]; then
     die "release.yaml names version files, and the gh backend cannot write them (it commits CHANGELOG.md only).
        Use a git backend, or remove release.version_file and release.version_json. Nothing was created."
+fi
+# The tarball is built after the tag is public, so a manifest it cannot use is
+# refused here. GitHub's tarball endpoint has no path filter.
+if [ -n "$TARBALL_MANIFEST" ]; then
+    [ "$BACKEND_KIND" != gh ] \
+        || die "release.yaml sets release.tarball_manifest, and the gh backend can only archive the whole tag.
+       Use a git backend, or remove release.tarball_manifest. Nothing was created."
+    release_tarball_manifest_load HEAD "$TARBALL_MANIFEST" \
+        || die "fix the tarball manifest, commit it, and re-run. Nothing was created."
 fi
 
 # The default branch, from origin: what the repo is cloned from. RELEASE_BRANCH
@@ -1131,20 +1146,33 @@ else
 fi
 
 # ---- step 12b: the tarball --------------------------------------------------
-# dist/<repo>-<version>.tar.gz and its .sha256, built from the tag so it is
+# dist/<name>-<version>.tar.gz and its .sha256, built from the tag so it is
 # exactly what was pushed. Local only: it is not attached to the GitHub
 # release. It runs after the push, so the tag is already public if it fails,
 # and it also runs under --tag-only, which only skips the GitHub release.
-# The paths are the whole tree today (release_dirs is "."); a manifest can
-# hand this a file list later. See lib/release-tarball.bash.
+# With release.tarball_manifest it holds that file list, under the manifest's
+# name; without it, the whole tag under the repo's name. The manifest is read
+# from the tag. --dry-run has no tag yet, so it reads HEAD.
 step "Tarball"
 TARBALL_NAME="${SLUG##*/}-$VERSION"
-release_tarball_build "$TAG" "$TARBALL_NAME" "$_REL_DIR/dist" . \
+TARBALL_PATHS=(.)
+TARBALL_BY_HAND="git archive --format=tar --prefix=$TARBALL_NAME/ $TAG | gzip -n > dist/$TARBALL_NAME.tar.gz"
+if [ -n "$TARBALL_MANIFEST" ]; then
+    MANIFEST_REF="$TAG"; [ "$DRY" -eq 0 ] || MANIFEST_REF=HEAD
+    release_tarball_manifest_load "$MANIFEST_REF" "$TARBALL_MANIFEST" \
+        || die "the tarball was not built: $TARBALL_MANIFEST at $MANIFEST_REF cannot be used.
+       The tag is what was released, so a fix goes into the next version.
+       Re-run with release.tarball_manifest removed to finish this one."
+    TARBALL_NAME="$TARBALL_MANIFEST_NAME-$VERSION"
+    TARBALL_PATHS=("${TARBALL_MANIFEST_FILES[@]}")
+    TARBALL_BY_HAND="scripts/build-tarball.sh --ref $TAG"
+fi
+release_tarball_build "$TAG" "$TARBALL_NAME" "$_REL_DIR/dist" "${TARBALL_PATHS[@]}" \
     || die "the tag $TAG is pushed, but the tarball was not built.
        Nothing is lost: re-run ./create_release.sh --version $TAG and it will
        build only what is left (this tarball, then the GitHub release), or
        do it by hand from the repo root:
-         git archive --format=tar --prefix=$TARBALL_NAME/ $TAG | gzip -n > dist/$TARBALL_NAME.tar.gz"
+         $TARBALL_BY_HAND"
 
 # ---- step 13: the GitHub release -------------------------------------------
 if [ "$TAG_ONLY" -eq 1 ]; then
