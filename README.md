@@ -87,6 +87,7 @@ The full rules are in CONVENTIONS.md, linked above.
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
 | `packaging/` | What goes into the command-line tarball, and the Homebrew formula template |
 | `install.sh` | The installer for that tarball, attached to each release |
+| `.github/workflows/release.yml` | Publishes a pushed `v*` tag: the GitHub release and the Homebrew tap's pull request |
 | `tests/`, `scripts/` | Tests and the scripts CI runs |
 | `docs/` | Installing, releasing and provenance notes |
 

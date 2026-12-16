@@ -67,6 +67,9 @@ contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 #                   and green the next time you look" and watch the gate wait
 #   $T/gh/prs       number|title|labels    (what `gh pr list --jq` prints)
 #   $T/gh/releases  one tag per line
+#   $T/gh/drafts    the tags of those that are drafts
+#   $T/gh/publish-run  what `gh run list --workflow` prints:
+#                   status<TAB>conclusion<TAB>url<TAB>id
 #   $T/gh/fail      non-empty: `release create` fails
 mkdir -p "$T/bin" "$T/gh"
 : > "$T/gh/runs"; : > "$T/gh/prs"; : > "$T/gh/releases"; : > "$T/gh/fail"; : > "$T/gh/suites"; : > "$T/gh.calls"
@@ -91,11 +94,12 @@ SEED="$T/seed"
 mkdir -p "$SEED"
 ( cd "$REPO" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - ) \
     | tar -xf - -C "$SEED" || { echo "could not copy the checkout into the fixture" >&2; exit 1; }
-# Without the release_backend block (see the header) and without the version
-# file and tarball manifest keys (a check that wants them adds them), and with the
-# aside list the aside checks use. The release: section is the last in the file.
+# Without the release_backend block (see the header), without the version file
+# and tarball manifest keys (a check that wants them adds them) and without
+# publish_workflow (so the script creates the release unless a check says a
+# workflow does), and with the aside list the aside checks use. The release: section is the last in the file.
 awk '/^release_backend:/ { skip = 1; next } skip && /^release:/ { skip = 0 } !skip' "$SEED/release.yaml" \
-    | grep -v -E '^  (version_file|version_json|tarball_manifest):' > "$SEED/release.yaml.tmp" \
+    | grep -v -E '^  (version_file|version_json|tarball_manifest|publish_workflow):' > "$SEED/release.yaml.tmp" \
     && printf '  aside:\n    - .local-tool\n    - local-tool.lock\n' >> "$SEED/release.yaml.tmp" \
     && mv "$SEED/release.yaml.tmp" "$SEED/release.yaml" || { echo "could not prepare release.yaml for the fixture" >&2; exit 1; }
 (
@@ -120,6 +124,7 @@ fresh() {
   git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
   : > "$T/gh.calls"; : > "$T/gh/runs"; : > "$T/gh/releases"; : > "$T/gh/fail"; : > "$T/gh/suites"
   rm -f "$T/gh/runs.next"      # no scripted transition unless a check queues one
+  rm -f "$T/gh/publish-run" "$T/gh/drafts"
   : > "$T/gh/prs"      # reset like the rest: a section must say what merged
   : > "$T/gh/open"; : > "$T/gh/created"
   rm -rf "$T/gh/body"; mkdir -p "$T/gh/body"

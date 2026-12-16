@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# -----------------------------------------------------------------------------
+# File:        tests/fixtures/fake-gh-publish
+# Description: the gh of tests/test-publish-release.sh
+# -----------------------------------------------------------------------------
+# It holds two repositories in the folder $FAKE_GH:
+#   releases/<id>/meta.json   {id, tag_name, draft, prerelease, notes}
+#   releases/<id>/assets/     one file per asset
+#   releases/<id>/starter     names of assets whose upload never finished
+#   runs.json, runs.next.json the runs of CI; the second replaces the first
+#                             after one look
+#   tap/<branch>/head         the commit of a branch of the tap (main is its
+#   tap/<branch>/gu.rb        default branch); gu.rb is the formula on it
+#   prs.json                  the pull requests of the tap
+#   calls                     one "token<TAB>arguments" line per call
+# A --jq program is run with the real jq over the JSON GitHub would answer with,
+# so a mistake in one fails here.
+#
+# FAKE_FAIL_AT=N fails the Nth call, FAKE_FAIL_MODE=before (nothing happens) or
+# after (the call takes effect, then fails, as a cut connection does).
+# -----------------------------------------------------------------------------
+set -uo pipefail
+F="${FAKE_GH:?}"
+printf '%s\t%s\n' "${GH_TOKEN:-}" "$(printf '%s ' "$@" | tr '\n' ' ')" >> "$F/calls"
+[ -z "${TAP_TOKEN:-}" ] || printf 'TAP_TOKEN reached gh\n' >> "$F/leaks"
+
+n=$(( $(cat "$F/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$F/n"
+failing=0
+[ "${FAKE_FAIL_AT:-0}" != "$n" ] || failing=1
+if [ "$failing" = 1 ] && [ "${FAKE_FAIL_MODE:-before}" = before ]; then
+    echo "gh: Server Error (HTTP 500)" >&2; exit 1
+fi
+trap '[ "$failing" = 0 ] || { echo "gh: connection reset" >&2; exit 1; }' EXIT
+
+notfound() { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+
+jqp=""; method=GET; tag=""; repo=""; pattern=""; dir=""; head=""; base=""
+draft=""; pre=false; notes=""; files=(); words=()
+rm -rf "$F/f"; mkdir -p "$F/f"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --jq) jqp="$2"; shift ;;
+        -X) method="$2"; shift ;;
+        -f|-F) printf '%s' "${2#*=}" > "$F/f/${2%%=*}"; shift ;;
+        --repo) repo="$2"; shift ;;
+        --pattern) pattern="$2"; shift ;;
+        --dir) dir="$2"; shift ;;
+        --head) head="$2"; shift ;;
+        --base) base="$2"; shift ;;
+        --draft) draft=true ;;
+        --draft=false) draft=false ;;
+        --prerelease) pre=true ;;
+        --notes-file) notes="$2"; shift ;;
+        --title|--commit|--limit|--json|--state|--body) shift ;;
+        --paginate|--clobber|--verify-tag) ;;
+        *) words+=("$1") ;;
+    esac
+    shift
+done
+answer() { # JSON
+    if [ -n "$jqp" ]; then printf '%s' "$1" | jq -r "$jqp"; else printf '%s\n' "$1"; fi
+}
+release_dir() { # TAG
+    local d
+    for d in "$F/releases/"*; do
+        [ -f "$d/meta.json" ] || continue
+        [ "$(jq -r .tag_name "$d/meta.json")" = "$1" ] && { printf '%s' "$d"; return 0; }
+    done
+    return 1
+}
+set_meta() { # DIR JQ
+    jq "$2" "$1/meta.json" > "$1/meta.new" && mv "$1/meta.new" "$1/meta.json"
+}
+blob() { git hash-object "$1"; }
+
+set -- "${words[@]}"
+case "$1 ${2:-}" in
+    "run list")
+        answer "$(cat "$F/runs.json")"
+        [ ! -f "$F/runs.next.json" ] || mv "$F/runs.next.json" "$F/runs.json" ;;
+    "release create")
+        tag="$3"
+        id=$(( $(cat "$F/last-id" 2>/dev/null || echo 0) + 1 )); echo "$id" > "$F/last-id"
+        d="$F/releases/$id"; mkdir -p "$d/assets"
+        jq -n --argjson id "$id" --arg tag "$tag" --argjson draft "${draft:-false}" --argjson pre "$pre" \
+            --rawfile notes "$notes" '{id:$id, tag_name:$tag, draft:$draft, prerelease:$pre, notes:$notes}' > "$d/meta.json" ;;
+    "release upload")
+        d="$(release_dir "$3")" || notfound
+        cp "$4" "$d/assets/${4##*/}"
+        if [ -f "$d/starter" ]; then grep -vxF -- "${4##*/}" "$d/starter" > "$d/starter.new"; mv "$d/starter.new" "$d/starter"; fi ;;
+    "release edit")
+        d="$(release_dir "$3")" || notfound
+        [ -z "$draft" ] || set_meta "$d" ".draft = $draft"
+        if [ -n "$notes" ]; then
+            jq --rawfile notes "$notes" '.notes = $notes' "$d/meta.json" > "$d/meta.new" && mv "$d/meta.new" "$d/meta.json"
+        fi ;;
+    "release download")
+        d="$(release_dir "$3")" || notfound
+        [ -f "$d/assets/$pattern" ] || { echo "no assets match the file pattern" >&2; exit 1; }
+        cp "$d/assets/$pattern" "$dir/$pattern" ;;
+    "pr list")
+        answer "$(jq -c --arg h "$head" --arg b "$base" '[.[] | select(.head == $h and .base == $b and .state == "open")]' "$F/prs.json")" ;;
+    "pr create")
+        [ -d "$F/tap/$head" ] || notfound
+        jq -e --arg h "$head" 'any(.[]; .head == $h and .state == "open" and (.isCrossRepository | not))' "$F/prs.json" >/dev/null \
+            && { echo "a pull request for branch already exists" >&2; exit 1; }
+        url="https://example.invalid/pull/$(( $(jq length "$F/prs.json") + 1 ))"
+        jq --arg u "$url" --arg h "$head" --arg b "$base" \
+            '. + [{url:$u, head:$h, base:$b, state:"open", isCrossRepository:false}]' "$F/prs.json" > "$F/prs.new" && mv "$F/prs.new" "$F/prs.json"
+        printf '%s\n' "$url" ;;
+    "api "*)
+        ep="$2"
+        case "$method $ep" in
+            "GET repos/"*/releases\?*)
+                out="[]"
+                for d in "$F/releases/"*; do
+                    [ -f "$d/meta.json" ] || continue
+                    out="$(printf '%s' "$out" | jq -c --slurpfile m "$d/meta.json" '. + $m')"
+                done
+                answer "$out" ;;
+            "GET repos/"*/releases/*/assets*)
+                id="${ep%/assets*}"; d="$F/releases/${id##*/}"
+                [ -d "$d" ] || notfound
+                out="[]"
+                for a in "$d/assets/"*; do
+                    [ -f "$a" ] || continue
+                    state=uploaded
+                    if [ -f "$d/starter" ] && grep -qxF -- "${a##*/}" "$d/starter"; then state=starter; fi
+                    out="$(printf '%s' "$out" | jq -c --arg n "${a##*/}" --arg s "$state" '. + [{name:$n, state:$s}]')"
+                done
+                answer "$out" ;;
+            "GET repos/"*/git/ref/heads/*)
+                b="${ep##*/heads/}"
+                [ -f "$F/tap/$b/head" ] || notfound
+                answer "$(jq -n --arg s "$(cat "$F/tap/$b/head")" '{object:{sha:$s}}')" ;;
+            "POST repos/"*/git/refs|"PATCH repos/"*/git/refs/heads/*)
+                if [ "$method" = POST ]; then
+                    b="$(cat "$F/f/ref")"; b="${b#refs/heads/}"
+                    [ ! -d "$F/tap/$b" ] || { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
+                else
+                    b="${ep##*/heads/}"
+                    [ -d "$F/tap/$b" ] || notfound
+                fi
+                # A branch made or reset at a commit of main has main's files.
+                rm -rf "$F/tap/$b"; cp -R "$F/tap/main" "$F/tap/$b"
+                cp "$F/f/sha" "$F/tap/$b/head" ;;
+            "GET repos/"*/contents/*)
+                ref="${ep##*ref=}"
+                file="$F/tap/$ref/gu.rb"
+                [ -f "$file" ] || notfound
+                answer "$(jq -n --arg s "$(blob "$file")" --arg c "$(base64 < "$file" | fold -w 60)" '{sha:$s, content:$c}')" ;;
+            "PUT repos/"*/contents/*)
+                b="$(cat "$F/f/branch")"
+                [ -d "$F/tap/$b" ] || notfound
+                if [ -f "$F/tap/$b/gu.rb" ]; then
+                    [ "$(cat "$F/f/sha" 2>/dev/null)" = "$(blob "$F/tap/$b/gu.rb")" ] \
+                        || { echo "gh: sha does not match (HTTP 409)" >&2; exit 1; }
+                fi
+                base64 --decode < "$F/f/content" > "$F/tap/$b/gu.rb"
+                echo "put-$n" > "$F/tap/$b/head"
+                cat "$F/f/author[name]" > "$F/last-author" 2>/dev/null || true ;;
+            "GET repos/"*/*/*) echo "fake gh: no such endpoint: $ep" >&2; exit 1 ;;
+            "GET repos/"*/*)
+                [ ! -f "$F/tap-hidden" ] || notfound
+                answer '{"default_branch":"main"}' ;;
+            *) echo "fake gh: no such endpoint: $method $ep" >&2; exit 1 ;;
+        esac ;;
+    *) echo "fake gh: not faked: $*" >&2; exit 1 ;;
+esac

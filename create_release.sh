@@ -11,6 +11,11 @@
 #   finished, merges that pull request, and only then tags the merge commit.
 #   A re-run finishes the same pull request instead of opening another.
 #
+#   WHO CREATES THE GITHUB RELEASE. With release.publish_workflow set, pushing
+#   the tag starts that workflow and it creates the release; this script stops
+#   after the push and says where the run is. Without the key, this script
+#   creates the release itself.
+#
 #   See docs/release.md.
 #
 #   Nothing happens until the repo is releasable: on the default branch, clean,
@@ -43,7 +48,8 @@
 #   After the push it builds dist/<name>-<version>.tar.gz and its .sha256 from
 #   the tag (lib/release-tarball.bash): the files of release.tarball_manifest
 #   under that manifest's name, or the whole tag under the repo's name. They are
-#   local only: the GitHub release does not carry them. Needs shasum or
+#   local only: this script attaches nothing to the GitHub release (the
+#   publishing workflow builds its own from the same tag). Needs shasum or
 #   sha256sum.
 #
 #   Pushing a tag is hard to undo, so the push is the point of no return and
@@ -91,7 +97,8 @@
 #                       machine without it
 #       --skip-readme   Do not run `gu readme` over the release range
 #       --tag-only      Create and push the tag; no GitHub release. The
-#                       tarball is still built
+#                       tarball is still built. Refused with
+#                       release.publish_workflow, which releases every tag
 #       --list-gates    Print the gate names and whether each will run
 #       --list-config   Print release.yaml as it was parsed, and exit
 #       --backend NAME  Use only this backend: git_homebrew, gh or git_local.
@@ -120,6 +127,8 @@
 #   the same commit as the changelog, so the tag, the files and the changelog
 #   agree. release.tarball_manifest, when set, names the file list and the
 #   package name of the tarball; the gh backend refuses to run while it is set.
+#   release.publish_workflow, when set, is the file in .github/workflows/ that
+#   creates the GitHub release for a pushed tag, so this script does not.
 #   release.aside lists untracked local paths to move out of the way.
 #   The repo slug comes from origin (github.com URL), and the release branch
 #   is origin's default branch: neither is written in release.yaml.
@@ -369,6 +378,20 @@ TARBALL_MANIFEST="$(release_conf_get release.tarball_manifest)" || exit 1
 [ -z "$TARBALL_MANIFEST" ] || release_tarball_path_ok "$TARBALL_MANIFEST" \
     || die "release.tarball_manifest: \"$TARBALL_MANIFEST\" is not allowed. Use a file path inside the repo, relative to its top."
 GUARDS="$(release_conf_guards)" || exit 1
+# One thing creates the GitHub release: the workflow named here, or this script.
+# A name with no file behind it would mean nothing does.
+PUBLISH_WORKFLOW="$(release_conf_get release.publish_workflow)" || exit 1
+if [ -n "$PUBLISH_WORKFLOW" ]; then
+    case "$PUBLISH_WORKFLOW" in
+        *[!A-Za-z0-9._-]*) die "release.publish_workflow is a file name in .github/workflows/, not \"$PUBLISH_WORKFLOW\"" ;;
+        *.yml|*.yaml) ;;
+        *) die "release.publish_workflow is a .yml file in .github/workflows/, not \"$PUBLISH_WORKFLOW\"" ;;
+    esac
+    [ -f "$_REL_DIR/.github/workflows/$PUBLISH_WORKFLOW" ] \
+        || die "release.publish_workflow names .github/workflows/$PUBLISH_WORKFLOW, which is not in this checkout. Nothing was created."
+    [ "$TAG_ONLY" -eq 0 ] \
+        || usage_err "--tag-only cannot stop the GitHub release here: a pushed tag starts $PUBLISH_WORKFLOW, which creates it (release.publish_workflow)"
+fi
 
 # The repo to release: RELEASE_REPO, else release.repo in release.yaml, else
 # origin's URL. Never a copy kept elsewhere, so a fork releases to itself.
@@ -513,7 +536,19 @@ local_tag_type() { backend_op local_tag_type "$1"; }
 remote_tag_sha() { backend_op remote_tag_sha "$1"; }
 release_exists() {
     [ "$GH_NEEDED" -eq 1 ] || return 1
-    gh release view "$1" --repo "$SLUG" >/dev/null 2>&1
+    gh release view "$1" --repo "$SLUG" >/dev/null 2>&1 || return 1
+    # A workflow that stopped part way leaves a draft, which is not a release
+    # yet. With release.draft the draft is what was asked for.
+    [ -z "$PUBLISH_WORKFLOW" ] || [ "$RELEASE_DRAFT" -eq 1 ] \
+        || [ "$(gh release view "$1" --repo "$SLUG" --json isDraft --jq .isDraft 2>/dev/null)" != true ]
+}
+# publish_run TAG -> "status<TAB>conclusion<TAB>url<TAB>id" of the newest run of
+# the publishing workflow for TAG, or nothing when GitHub lists none yet. The
+# tag is matched in jq, not with a filter of gh's: GitHub's index for that lags.
+publish_run() {
+    gh run list --repo "$SLUG" --workflow "$PUBLISH_WORKFLOW" --limit 30 \
+        --json headBranch,status,conclusion,url,databaseId \
+        --jq "[.[] | select(.headBranch == \"$1\")][0] // empty | [.status, (if ((.conclusion // \"\") == \"\") then \"-\" else .conclusion end), .url, (.databaseId | tostring)] | @tsv" 2>/dev/null
 }
 
 # ---- step 2: resume check ---------------------------------------------------
@@ -611,8 +646,13 @@ case "$RESUME" in
         ;;
     release)
         VERSION="$(normalize_version "$TAG")"
-        warn "$TAG is on origin but has no GitHub release: a previous run stopped before publishing."
-        info "Only the release step runs; the tag is left exactly as it is."
+        if [ -n "$PUBLISH_WORKFLOW" ]; then
+            warn "$TAG is on origin but has no GitHub release: $PUBLISH_WORKFLOW has not published it."
+            info "This run only looks at that workflow run; the tag is left exactly as it is."
+        else
+            warn "$TAG is on origin but has no GitHub release: a previous run stopped before publishing."
+            info "Only the release step runs; the tag is left exactly as it is."
+        fi
         ;;
     *) ok "no unfinished release" ;;
 esac
@@ -1136,7 +1176,8 @@ if [ -z "$(remote_tag_sha "$TAG")" ]; then
     elif confirm_danger \
             "  About to push $TAG to $SLUG. This is the point of no return:" \
             "  a pushed tag is public, so it is never moved or" \
-            "  deleted afterwards - a mistake is fixed with the next release."; then
+            "  deleted afterwards - a mistake is fixed with the next release." \
+            ${PUBLISH_WORKFLOW:+"  The push starts $PUBLISH_WORKFLOW, which publishes the release."}; then
         release_backend_recheck "The tag $TAG is made but not pushed."
         backend_op tag_publish
     else
@@ -1152,8 +1193,8 @@ fi
 
 # ---- step 12b: the tarball --------------------------------------------------
 # dist/<name>-<version>.tar.gz and its .sha256, built from the tag so it is
-# exactly what was pushed. Local only: it is not attached to the GitHub
-# release. It runs after the push, so the tag is already public if it fails,
+# exactly what was pushed. Local only: this script does not attach it to a
+# GitHub release. It runs after the push, so the tag is already public if it fails,
 # and it also runs under --tag-only, which only skips the GitHub release.
 # With release.tarball_manifest it holds that file list, under the manifest's
 # name; without it, the whole tag under the repo's name. The manifest is read
@@ -1168,7 +1209,8 @@ if [ -n "$TARBALL_MANIFEST" ]; then
         || die "the tag $TAG is pushed, but $TARBALL_MANIFEST at $MANIFEST_REF cannot be used, so
        there is no tarball and no GitHub release yet. The tag does not change, so
        a fixed manifest goes into the next version. To publish this one:
-         gh release create $TAG --repo $SLUG --verify-tag --title $TAG --notes-file $NOTES"
+         gh release create $TAG --repo $SLUG --verify-tag --title $TAG --notes-file $NOTES${PUBLISH_WORKFLOW:+
+       ($PUBLISH_WORKFLOW reads the same manifest, so its run fails too.)}"
     TARBALL_NAME="$TARBALL_MANIFEST_NAME-$VERSION"
     TARBALL_PATHS=("${TARBALL_MANIFEST_FILES[@]}")
     TARBALL_BY_HAND="scripts/build-tarball.sh --ref $TAG"
@@ -1189,6 +1231,32 @@ if [ "$TAG_ONLY" -eq 1 ]; then
 fi
 
 step "GitHub release"
+if [ -n "$PUBLISH_WORKFLOW" ] && ! release_exists "$TAG"; then
+    if [ "$DRY" -eq 1 ]; then
+        printf '  [dry-run] the pushed tag starts %s, which creates the release\n' "$PUBLISH_WORKFLOW"
+    else
+        RUN="$(publish_run "$TAG")"
+        IFS=$'\t' read -r run_status run_conclusion run_url run_id <<<"$RUN"
+        if [ -z "$RUN" ]; then
+            info "$PUBLISH_WORKFLOW creates the release once CI is green for this commit."
+            info "Watch it: gh run list --repo $SLUG --workflow $PUBLISH_WORKFLOW"
+        elif [ "$run_status" = completed ] && [ "$run_conclusion" != success ]; then
+            die "$TAG is pushed, but its $PUBLISH_WORKFLOW run concluded $run_conclusion: $run_url
+       Fix the cause it names, then: gh run rerun $run_id --failed --repo $SLUG"
+        else
+            info "$PUBLISH_WORKFLOW is $run_status: $run_url"
+            info "Watch it: gh run watch $run_id --repo $SLUG"
+        fi
+        release_log "RELEASE $SLUG $TAG $(printf '%.7s' "$SHA") publishing by $PUBLISH_WORKFLOW"
+    fi
+    step "Done"
+    if [ "$DRY" -eq 1 ]; then
+        ok "dry run finished. Nothing was tagged, pushed or published."
+    else
+        ok "$SLUG $TAG is tagged and pushed; $PUBLISH_WORKFLOW publishes it"
+    fi
+    exit 0
+fi
 if release_exists "$TAG"; then
     ok "the release for $TAG already exists: $(gh release view "$TAG" --repo "$SLUG" --json url --jq .url 2>/dev/null)"
 else
