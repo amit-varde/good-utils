@@ -95,11 +95,12 @@ mkdir -p "$SEED"
 ( cd "$REPO" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - ) \
     | tar -xf - -C "$SEED" || { echo "could not copy the checkout into the fixture" >&2; exit 1; }
 # Without the release_backend block (see the header), without the version file
-# and tarball manifest keys (a check that wants them adds them) and without
+# and tarball manifest keys (a check that wants them adds them), without
 # publish_workflow (so the script creates the release unless a check says a
-# workflow does), and with the aside list the aside checks use. The release: section is the last in the file.
+# workflow does), without changelog_descriptions (so the changelog has the
+# default form), and with the aside list the aside checks use. The release: section is the last in the file.
 awk '/^release_backend:/ { skip = 1; next } skip && /^release:/ { skip = 0 } !skip' "$SEED/release.yaml" \
-    | grep -v -E '^  (version_file|version_json|tarball_manifest|publish_workflow):' > "$SEED/release.yaml.tmp" \
+    | grep -v -E '^  (version_file|version_json|tarball_manifest|publish_workflow|changelog_descriptions):' > "$SEED/release.yaml.tmp" \
     && printf '  aside:\n    - .local-tool\n    - local-tool.lock\n' >> "$SEED/release.yaml.tmp" \
     && mv "$SEED/release.yaml.tmp" "$SEED/release.yaml" || { echo "could not prepare release.yaml for the fixture" >&2; exit 1; }
 (

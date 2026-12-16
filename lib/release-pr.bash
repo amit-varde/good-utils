@@ -229,7 +229,8 @@ release_pr_entry() {
     [ -n "$url" ] || url="-"
     {
         printf -- '- %s #%s %s %s\n' "$title" "$n" "$url" "$date"
-        desc="$(release_pr_description "$PR_F_BODY")"
+        desc=""
+        [ "${CHANGELOG_DESCRIPTIONS:-1}" -eq 0 ] || desc="$(release_pr_description "$PR_F_BODY")"
         if [ -n "$desc" ]; then
             printf '%s\n' "$desc" | sed '/^[[:space:]]*$/d; s/^/    /'
         fi
