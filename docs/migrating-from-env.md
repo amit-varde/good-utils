@@ -36,8 +36,9 @@ act once. Nothing here affects a first-time user.
 
 ## Known gaps
 
-- Twelve of env's tests were not imported because they depended on env-only files. They return rewritten
-  against `gu <command>`.
+- Some of env's tests were not imported because they depended on env-only files. Those of `gu br`,
+  `gu push`, `gu update --to`, `gu worktree` and the update plan are back, rewritten against
+  `gu <command>`; [imported-from-env.md](imported-from-env.md) lists what is still missing.
 - No Homebrew formula and no release tarball yet.
 
 The release history, one section per release, is [CHANGELOG.md](../CHANGELOG.md). It is written by

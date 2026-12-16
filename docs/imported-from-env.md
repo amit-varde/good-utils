@@ -32,7 +32,8 @@ The `gu-push` and `gu-update` wrappers were dropped: `gu push` and `gu update` d
 
 | Item | Why it is not here |
 |---|---|
-| Tests for `gu br`, `gu push`, `gu update --to`, `gu worktree`, update plan, main checkout | They call the dropped wrappers or env's `alias` file, `env-doctor` or `ci.yml`. Each needs rewriting against `gu <verb>` |
+| Tests for `gu br`, `gu push`, `gu update --to`, `gu worktree`, update plan | **Imported** from env commit `3e255e2`, rewritten against `gu <verb>`. Dropped: the checks of the `gu-push` wrapper (`-h`, `-y`, `-f` without asking), of the `gu-update` wrapper (the `--all` sweep and its prompt), of env's `alias` file, and of the depth `gu-update` passed on. `gu push -n` and `--message-file`, and `gu update --to <branch> -f` falling back to a `master` default, are checked on `gu` itself |
+| Test for the main checkout | It calls env's `env-doctor` and `ci.yml`. It needs rewriting |
 | Tests for release config, release notes, release tags and the yaml subset | **Imported** (release plan step 2.0.1), against this repo's own `release.yaml`. The checks that the git backend and `create_release.sh` use the tag and notes modules arrived with the script (step 2.0.3) |
 | Test for the shell-file list | Still env's. It reads env's file layout |
 | `lib/release-{backend,git,gh,pr}.bash` | **Imported** (step 2.0.2). Two changes from env: the untracked paths set aside before the worktree gate come from an optional `release.aside` list in `release.yaml` (env hard-coded its own local tool install), and the state directory is `.git/gu-release` (was `.git/env-release`) |
