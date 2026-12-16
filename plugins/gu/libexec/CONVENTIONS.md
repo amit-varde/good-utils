@@ -17,8 +17,8 @@ something `gu` doesn't cover.
 Not in a git repo and no repo named: ask which, or offer `--all-repos`; never guess, and never
 fall back to a repo the user didn't name. `-all` exists for `status`, `update`, `lock`, `unlock`,
 `br`, `worktree`, `push`, `pr-status` and `fork-sync`. It does not exist for `merge`,
-`pr-create`, `pr-feedback`, `pr-review`, `actions`, `release`, `issues`, `repo` or `auth`: those
-act on one PR, run, release or checkout, so a tree-wide sweep has nothing to mean. If the user
+`pr-create`, `pr-feedback`, `pr-review`, `actions`, `release`, `issues`, `repo`, `auth`, `dev` or
+`pins`: those act on one PR, run, release, checkout or workspace, so a tree-wide sweep has nothing to mean. If the user
 asks for one of those across repos, say so and offer to loop it per repo instead.
 
 **Options.** Every option is a `--long-flag`, and so is every verb: `gu br --switch main`,
@@ -79,7 +79,8 @@ submodules as their own repos: push them first, then bump the parent. A repo tha
 
 **Handoffs.** auth problem -> /gu:auth · commit and push -> /gu:push (`gu push`) · open a PR -> /gu:pr-create ·
 CI or PR state -> /gu:pr-status · review comments -> /gu:pr-feedback · merge -> /gu:merge ·
-workflow runs -> /gu:actions · branches -> /gu:br · clone, fork, submodules -> /gu:repo · sync a fork with its
+workflow runs -> /gu:actions · branches -> /gu:br · clone, fork, submodules -> /gu:repo · product release
+across submodules (`workspace.yaml`) -> /gu:dev · submodule pins -> /gu:pins · sync a fork with its
 original -> /gu:fork-sync · worktrees -> /gu:worktree · freeze -> /gu:lock, /gu:unlock.
 Across every repo under `$WORK`, the `-all` twin of the same skill: /gu:status-all,
 /gu:update-all, /gu:lock-all, /gu:unlock-all, /gu:br-all, /gu:worktree-all, /gu:push-all,
