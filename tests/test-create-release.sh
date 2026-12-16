@@ -895,6 +895,72 @@ out="$(rel $FAST)"; rc=$?
 check "a re-run merges the open pull request instead of opening another" \
       '[ "$rc" -eq 0 ] && ! called "pr create" && called "pr merge"'
 
+echo "the checks the merge waits for are the ones the default branch requires"
+# checks_file FILE ROW...: "name<TAB>status<TAB>conclusion" rows from triples.
+checks_file() { local f="$1"; shift; printf '%s\t%s\t%s\n' "$@" > "$f"; }
+four_green=(
+  "secret and PII scan" "COMPLETED" "SUCCESS"
+  "shell syntax and shellcheck" "COMPLETED" "SUCCESS"
+  "tests (ubuntu-latest)" "COMPLETED" "SUCCESS"
+  "tests (macos-latest)" "COMPLETED" "SUCCESS" )
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+printf 'plugin install (macos-latest)\n' >> "$T/gh/required"
+checks_file "$T/gh/checks" "${four_green[@]}"
+checks_file "$T/gh/checks.next" "${four_green[@]}" "plugin install (macos-latest)" "COMPLETED" "SUCCESS"
+out="$(rel_wait 60 1 -y --skip-lint --skip-readme)"; rc=$?
+check "a required check that is not reported yet is waited for" \
+      '[ "$rc" -eq 0 ] && contains "$out" "waiting for checks" && called "pr merge"'
+check "the required list is asked of GitHub for the default branch" \
+      'called "rules/branches/main"'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+printf 'plugin install (macos-latest)\n' >> "$T/gh/required"
+checks_file "$T/gh/checks" "${four_green[@]}" "plugin install (macos-latest)" "COMPLETED" "FAILURE"
+out="$(rel $FAST)"; rc=$?
+check "a failed required check beyond the first four stops the release" \
+      '[ "$rc" -ne 0 ] && contains "$out" "plugin install (macos-latest) concluded FAILURE" && ! called "pr merge"'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+: > "$T/gh/required"
+checks_file "$T/gh/checks" "build" "IN_PROGRESS" "-" "docs" "COMPLETED" "SKIPPED"
+checks_file "$T/gh/checks.next" "build" "COMPLETED" "SUCCESS" "docs" "COMPLETED" "SKIPPED"
+out="$(rel_wait 60 1 -y --skip-lint --skip-readme)"; rc=$?
+check "with no required check, every reported check is waited for" \
+      '[ "$rc" -eq 0 ] && contains "$out" "no ruleset on main requires a check" && contains "$out" "waiting for checks" && called "pr merge"'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+: > "$T/gh/required"
+checks_file "$T/gh/checks" "build" "COMPLETED" "FAILURE"
+out="$(rel $FAST)"; rc=$?
+check "and a failed one stops the release" \
+      '[ "$rc" -ne 0 ] && contains "$out" "build concluded FAILURE" && ! called "pr merge"'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+printf 'rules/branches' > "$T/gh/api-fail"
+out="$(rel $FAST)"; rc=$?
+check "when GitHub cannot say what is required, nothing is merged or tagged" \
+      '[ "$rc" -ne 0 ] && contains "$out" "cannot read which checks" && ! called "pr merge" && [ -z "$(local_tags)" ]'
+rm -f "$T/gh/api-fail"
+out="$(rel $FAST)"; rc=$?
+check "and a re-run finishes the same pull request" \
+      '[ "$rc" -eq 0 ] && called "pr merge"'
+
+if command -v jq >/dev/null 2>&1; then
+  # shellcheck source=../lib/release-pr.bash
+  out="$(. "$REPO/lib/release-pr.bash" && printf '%s' '{"statusCheckRollup":[
+      {"name":"build","status":"IN_PROGRESS","conclusion":""},
+      {"context":"ci/external","state":"SUCCESS"},
+      {"context":"ci/slow","state":"PENDING"}]}' | jq -r "$(release_pr_rollup_jq)")"
+  check "a commit status is read by its context and state" \
+        '[ "$out" = "$(printf "build\tIN_PROGRESS\t\nci/external\tCOMPLETED\tSUCCESS\nci/slow\tIN_PROGRESS\tPENDING")" ]'
+fi
+
 echo "a git that will not run stops the release early, and a merged release resumes"
 # On macOS /usr/bin/git is a stub, and after an Xcode update it exits 69 until
 # the license is accepted. `have git` still finds it, so the script used to get

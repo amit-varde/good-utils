@@ -201,6 +201,14 @@ A check that is still running does not hit a timeout. A failed check leaves
 the pull request open; a re-run waits on that same pull request instead of
 opening another.
 
+The required checks are the ones the repository's rulesets require on the
+default branch, read from GitHub each time the script starts to wait
+(`gh api repos/<slug>/rules/branches/<default>`). If GitHub cannot be asked,
+the script stops and leaves the pull request open. If no ruleset requires a
+check, it waits for every check the pull request reports, and at least one;
+`SKIPPED` and `NEUTRAL` pass. Classic branch protection is not read, so a
+repository that uses only that gets the same wait for every reported check.
+
 ### The gates, and why each is there
 
 They all run before anything is created. The worktree gate goes first and stops

@@ -95,6 +95,10 @@ case "${1:-}" in
             printf '%s\037%s\037%s\037%s\n' "$c" "$ident" "$ident" "$(og log -1 --format=%B "$c")" ;;
           *) printf '%s\n' "$c" ;;
         esac ;;
+      "GET repos/"*/rules/branches/*)
+        # The required check names, one per line, as the caller's --jq would
+        # print them. An empty file is a repo whose rulesets require none.
+        cat "$D/required" 2>/dev/null ;;
       "GET repos/"*/branches/*)
         og rev-parse --verify -q "refs/heads/${ep##*/branches/}" || notfound ;;
       "GET repos/"*/contents/*)
