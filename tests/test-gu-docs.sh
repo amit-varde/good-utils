@@ -37,8 +37,28 @@ done
 check "every /gu:<name> in the docs is a skill" "$([ -z "$bad" ]; echo $?)" "$bad"
 
 # A slash after >, ) or } is inside a path such as <gitdir>/gu-lock, not a command.
-hits=$(for f in $docs; do grep -HnE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
+# /gu-wtf:<skill> is the gu-wtf plugin's own command, not the old spelling, so it is
+# removed from a line before the line is judged.
+old_spelling_hits() { # FILE... -> file:line:text for each line that uses /gu-<name>
+  local f
+  for f in "$@"; do
+    sed -E 's#/gu-wtf:[a-z][a-z-]*##g' "$f" | grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' | sed "s#^#$f:#"
+  done
+}
+# shellcheck disable=SC2086  # $docs is a list of file names, split on purpose
+hits=$(old_spelling_hits $docs | head -3 | tr '\n' ' ')
 check "no doc uses the old /gu-<name> spelling" "$([ -z "$hits" ]; echo $?)" "$hits"
+
+# The guard must still catch the old spelling, and must let /gu-wtf: through.
+guard_tmp=$(mktemp "${TMPDIR:-/tmp}/gu-docs-guard.XXXXXX") || exit 1
+trap 'rm -f "$guard_tmp"' EXIT
+printf 'Run /gu-wtf:start now.\nUse /gu-wtf:ask or /gu-status here.\n' > "$guard_tmp"
+got=$(old_spelling_hits "$guard_tmp")
+# No case inside $( ): bash 3.2 cannot parse it.
+rc=0; [ "${got#*"start now"}" = "$got" ] || rc=1
+check "the guard passes /gu-wtf:start" "$rc" "$got"
+rc=1; [ "${got#*"gu-status here"}" = "$got" ] || rc=0
+check "the guard still rejects /gu-status, even beside /gu-wtf:ask" "$rc" "$got"
 
 bad=""
 for s in $skills; do

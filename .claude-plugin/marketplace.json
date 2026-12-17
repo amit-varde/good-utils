@@ -5,13 +5,18 @@
     "url": "https://github.com/amit-varde"
   },
   "metadata": {
-    "description": "good-utils: git and GitHub workflow skills for Claude Code."
+    "description": "good-utils: git and GitHub workflow skills for Claude Code, and gu-wtf, one name for a session, its worktree and its branch."
   },
   "plugins": [
     {
       "name": "gu",
       "source": "./plugins/gu",
       "description": "Git and GitHub workflow skills for Claude Code, backed by a gu command."
+    },
+    {
+      "name": "gu-wtf",
+      "source": "./plugins/gu-wtf",
+      "description": "WorkTree with Forks: one name for a session, its worktree and its branch, a plan-then-build start, child sessions for independent steps, and a close."
     }
   ]
 }

@@ -120,6 +120,29 @@ ck "sourcing defines wtf_check_name" "$out" has "$out" "valid"
 out=$(bash -c 'set -euo pipefail; before=$-; . "$1"; [ "$before" = "$-" ] && echo same' _ "$NAMING" 2>&1)
 ck "sourcing changes no shell option" "$out" eq "$out" "same"
 
+echo "manifests"
+PJ="$PLUGIN/.claude-plugin/plugin.json"
+MJ="$REPO/.claude-plugin/marketplace.json"
+json_value() { sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" | head -1; }
+ck "plugin.json is named gu-wtf" "$(json_value "$PJ" name)" eq "$(json_value "$PJ" name)" "gu-wtf"
+for field in version description license; do
+  ck "plugin.json has a $field" "" test -n "$(json_value "$PJ" "$field")"
+done
+ck "the marketplace lists gu-wtf from ./plugins/gu-wtf" "" has "$(tr -d '\n ' < "$MJ")" '"name":"gu-wtf","source":"./plugins/gu-wtf"'
+ck "the marketplace still lists gu" "" has "$(tr -d '\n ' < "$MJ")" '"name":"gu","source":"./plugins/gu"'
+gu_version=$(tr -d '[:space:]' < "$REPO/plugins/gu/VERSION")
+ck "gu-wtf is in lock-step with gu (plugin.json version equals plugins/gu/VERSION)" "gu-wtf $(json_value "$PJ" version), gu $gu_version" eq "$(json_value "$PJ" version)" "$gu_version"
+if command -v claude >/dev/null 2>&1; then
+  out=$(cd "$REPO" && claude plugin validate --strict plugins/gu-wtf 2>&1); rc=$?
+  ck "claude plugin validate --strict passes for plugins/gu-wtf" "$(printf '%s' "$out" | tail -3)" eq "$rc" 0
+  out=$(cd "$REPO" && claude plugin validate --strict . 2>&1); rc=$?
+  ck "claude plugin validate --strict passes for the marketplace" "$(printf '%s' "$out" | tail -3)" eq "$rc" 0
+elif [ -n "${CI:-}" ]; then
+  ck "the claude CLI is installed (CI is set)" "claude is not on PATH" false
+else
+  echo "  skip claude plugin validate: the claude CLI is not on PATH"
+fi
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
