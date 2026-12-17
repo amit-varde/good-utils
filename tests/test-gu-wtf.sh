@@ -1238,7 +1238,7 @@ ck "refs, config, HEAD and the index are unchanged" "" eq "$before_sum" "$(sum_o
 
 echo "skills"
 SK="$PLUGIN/skills"
-SKILLS="start plan ask spawn close"
+SKILLS="start plan ask spawn close statusline"
 GUARD_FILE="$PLUGIN/config/mode-guard.txt"
 GUARD_TEXT='MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app'"'"'s approval card is a second gate, not a replacement for that question.'
 
@@ -1297,7 +1297,7 @@ for s in $SKILLS; do
   ck "$s: argument-hint is safely quoted" "$hint" yaml_scalar_ok "$hint"
   dmi=$(fm_get "$f" disable-model-invocation)
   case "$s" in
-    ask) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
+    ask|statusline) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
     *)   ck "$s: model-invocable (no disable-model-invocation)" "'$dmi'" eq "$dmi" "" ;;
   esac
   # no field outside the documented set slipped in
@@ -1698,7 +1698,7 @@ skills=$(doc_names "$PLUGIN/skills")
 miss=""
 for s in $skills; do grep -qF "/gu-wtf:$s" "$PREADME" || miss="$miss $s"; done
 ck "the plugin README names every skill (/gu-wtf:<skill>)" "missing:$miss" test -z "$miss"
-ck "the plugin README lists five skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 5
+ck "the plugin README lists six skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 6
 
 # Every script, by basename.
 scripts=$(doc_names "$PLUGIN/scripts")
@@ -3120,6 +3120,50 @@ ck "a missing source statusline.sh exits 1 and writes nothing" "rc=$SL_RC $SL_ER
 mv "$SL/moved" "$SL_PLUG/scripts/statusline.sh"
 ck "the locked user folder was never written" "" eq "$(chmod 700 "$SL_LOCKED"; ls -A "$SL_LOCKED"; chmod 000 "$SL_LOCKED")" ""
 chmod 700 "$SL_LOCKED"
+
+echo "statusline skill"
+SLK="$PLUGIN/skills/statusline"
+SLF="$SLK/SKILL.md"
+SLI="$PLUGIN/scripts/statusline-install.sh"
+ck "statusline: SKILL.md exists" "$SLF" test -f "$SLF"
+sl_get() { awk -v k="$1" 'NR==1{next} $0=="---"{exit} index($0,k": ")==1{print substr($0,length(k)+3);exit}' "$SLF"; }
+ck "statusline: frontmatter name equals the directory" "'$(sl_get name)'" eq "$(sl_get name)" "statusline"
+sl_desc=$(sl_get description)
+ck "statusline: description is not empty" "" test -n "$sl_desc"
+sl_wtu=$(sl_get when_to_use)
+sl_total=$(( ${#sl_desc} + ${#sl_wtu} ))
+ck "statusline: description under 1536 characters" "$sl_total" test "$sl_total" -lt 1536
+ck "statusline: description names /gu-wtf:statusline" "" has "$sl_desc" "/gu-wtf:statusline"
+ck "statusline: user-driven (disable-model-invocation: true)" "" eq "$(sl_get disable-model-invocation)" "true"
+ck "statusline: has an argument-hint" "" test -n "$(sl_get argument-hint)"
+for w in Compose Replace Keep "state none" "state ours" "state other"; do
+  ck "statusline: names '$w'" "" grep -qiF "$w" "$SLF"
+done
+sl_scripts=$(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9._-]+' "$SLF" | sed 's#.*/scripts/##' | sort -u)
+ck "statusline: names at least one script" "" test -n "$sl_scripts"
+for n in $sl_scripts; do
+  ck "statusline: scripts/$n exists" "" test -f "$PLUGIN/scripts/$n"
+done
+ck "statusline: calls only statusline-install.sh" "$sl_scripts" eq "$sl_scripts" "statusline-install.sh"
+sl_all=$(grep -c '\${CLAUDE_PLUGIN_ROOT}/scripts/' "$SLF")
+sl_q=$(grep -oE '"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9._-]+"' "$SLF" | wc -l | tr -d ' ')
+ck "statusline: script paths double-quoted" "$sl_q of $sl_all lines" test "$sl_q" -ge "$sl_all"
+sl_usage=$(bash "$SLI" --help 2>&1)
+for fl in --status --preview --compose --replace --uninstall; do
+  ck "statusline: names $fl" "" grep -qF -- "$fl" "$SLF"
+  ck "statusline: installer usage text has $fl" "" has "$sl_usage" "$fl"
+done
+sl_flags=$(grep -oE '(^|[^A-Za-z-])--[a-z][a-z-]+' "$SLF" | sed 's/^[^-]*//' | sort -u | grep -vxE -- '--(status|preview|compose|replace|uninstall)' || true)
+ck "statusline: names no installer flag outside the five" "$sl_flags" test -z "$sl_flags"
+ck "statusline: no sed or hand edit of settings.json" "" grep -qF 'Never edit `settings.json` by hand or with `sed`' "$SLF"
+ck "statusline: no legacy start phrase" "" test -z "$(grep -il 'move out' "$SLF" || true)"
+ck "statusline: no elevated permission mode" "" test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$SLF" || true)"
+ck "statusline: no mode guard paragraph (starts no session)" "" test -z "$(grep -n 'MODE GUARD' "$SLF" || true)"
+ck "statusline: no personal path or email" "" test -z "$(grep -nE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' "$SLF" || true)"
+for w in "next status line update" "trusted" disableAllHooks allowManagedHooksOnly "settings.json.bak"; do
+  ck "statusline: tells the user about '$w'" "" grep -qiF "$w" "$SLF"
+done
+ck "statusline: tells the user how to undo" "" grep -qF -- '--uninstall' "$SLF"
 
 echo
 echo "passed: $pass   failed: $fail"
