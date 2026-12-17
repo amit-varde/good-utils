@@ -139,6 +139,7 @@ Settings live in [config/wtf.yaml](config/wtf.yaml), a strict YAML subset: `key:
 | `fetch_timeout_seconds` | `10` | How long the hook's fetch may take before it is dropped. |
 | `app_branch_suffix_regex` | `'[0-9a-f]{6}'` | The suffix the desktop app adds to a branch, as in `<prefix>/<name>-ab12cd`. |
 | `max_fan_out` | `4` | The most child sessions one fan-out starts. |
+| `statusline_bar_width` | `10` | The width, in blocks, of the context bar in the status line (1 to 40). |
 
 The lookup chain, per key, first file that defines the key wins:
 

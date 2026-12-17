@@ -605,7 +605,7 @@ conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
 # Shipped defaults, under each shell.
 for sh in $BASHES; do
   for kv in work_root=$cf/hm/work worktrees_dir=.claude/worktrees default_remote=origin \
-            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4; do
+            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 statusline_bar_width=10; do
     k=${kv%%=*}; want=${kv#*=}
     out=$(cenv HOME="$cf/hm" "$sh" "$CONF" get "$k" 2>&1); rc=$?
     ck "shipped default $k is $want ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$want"
@@ -618,7 +618,7 @@ conf_out -- files
 ck "files with nothing set lists only the shipped config" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$(cd -P "$PLUGIN/scripts/../config" && pwd)/wtf.yaml" "0:$conf_o"
 conf_out -- check
 ck "check passes on the shipped config" "rc=$conf_rc $conf_e" eq "$conf_rc" 0
-ck "the shipped config has exactly the seven keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 7
+ck "the shipped config has exactly the eight keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 8
 
 # GU_WTF_CONFIG overrides one key and leaves the rest.
 printf 'max_fan_out: 2\n' > "$cf/over.yaml"
@@ -1711,7 +1711,7 @@ keys=$(sed -n 's/^\([a-z_][a-z_0-9]*\):.*/\1/p' "$PLUGIN/config/wtf.yaml")
 miss=""
 for k in $keys; do grep -qF "\`$k\`" "$PREADME" || miss="$miss $k"; done
 ck "the plugin README names every key of config/wtf.yaml" "missing:$miss" test -z "$miss"
-ck "wtf.yaml has seven keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 7
+ck "wtf.yaml has eight keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 8
 
 # Lookup chain.
 miss=""
@@ -2295,6 +2295,372 @@ hk_remove "$hk_p" /bin/bash
 ck "round trip: removed, and the branch still holds its commit" "rc=$hrc se=$hse" eq "$hrc:$(git -C "$hk/rt" rev-parse round-trip)" "0:$hk_tip"
 hk_create round-trip "$hk/rt" /bin/bash
 ck "round trip: creating the name again attaches the kept branch at its tip" "rc=$hrc se=$hse" eq "$hrc:$(git -C "$hso" rev-parse HEAD)" "0:$hk_tip"
+
+echo "hook-json: fields"
+HJ="$PLUGIN/scripts/hook-json.sh"
+CONF="$PLUGIN/scripts/wtf-conf.sh"
+SL="$PLUGIN/scripts/statusline.sh"
+flt="$T/fields"; mkdir -p "$flt/cwd" "$flt/bad" "$flt/noexec" "$flt/cnt"
+fl_py=$(bash "$HJ" python 2>/dev/null)
+printf '#!/bin/sh\nexit 1\n' > "$flt/bad/python3"; chmod +x "$flt/bad/python3"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$fl_py" > "$flt/noexec/python3"; chmod -x "$flt/noexec/python3"
+# A counter appends one line per python3 start, then runs the real one.
+printf '#!/bin/sh\necho x >> "%s/count"\nexec "%s" "$@"\n' "$flt/cnt" "$fl_py" > "$flt/cnt/python3"; chmod +x "$flt/cnt/python3"
+fl_count() { wc -l < "$flt/cnt/count" | tr -d ' '; }
+
+# fields_case LABEL JSON EXPECTED_STDOUT EXPECTED_RC PATH...: the CLI, under each bash.
+fields_case() {
+  local label=$1 json=$2 want=$3 wrc=$4 sh out; shift 4
+  for sh in $BASHES; do
+    out=$(cd "$flt/cwd" && printf '%s' "$json" | "$sh" "$HJ" fields "$@" 2>/dev/null; printf 'rc=%s' "$?")
+    ck "fields $label ($sh)" "got '$out'" eq "$out" "${want}rc=$wrc"
+  done
+}
+fields_case "nested paths, one line each" \
+  '{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":18.5}}}' \
+  $'Opus\n18.5\n' 0 model.display_name rate_limits.five_hour.used_percentage
+fields_case "a top-level key" '{"a":"x"}' $'x\n' 0 a
+fields_case "numbers and booleans are JSON text" \
+  '{"i":42,"f":1.5,"e":1.5e-05,"t":true,"z":false,"n":-3,"zero":0}' \
+  $'42\n1.5\n1.5e-05\ntrue\nfalse\n-3\n0\n' 0 i f e t z n zero
+fields_case "an empty string is an empty line" '{"s":""}' $'\n' 0 s
+fields_case "a UTF-8 string passes through" '{"s":"café é"}' $'café é\n' 0 s
+fields_case "a missing path is an empty line, order is kept" '{"a":"x","c":"z"}' $'x\n\nz\n' 0 a b c
+fields_case "a missing nested path" '{"a":{"b":1}}' $'\n\n' 0 a.c x.y
+fields_case "null is an empty line" '{"a":null,"b":{"c":null}}' $'\n\n' 0 a b.c
+fields_case "an array value is an empty line" '{"l":[1,2],"e":[]}' $'\n\n' 0 l e
+fields_case "an object value is an empty line" '{"o":{"k":"v"},"e":{}}' $'\n\n' 0 o e
+fields_case "an intermediate that is a string, a number or an array" \
+  '{"s":"x","n":1,"l":[{"k":1}]}' $'\n\n\n\n' 0 s.k n.k l.0 l.k
+fields_case "a key that holds a dot cannot be named" '{"a.b":1,"a":{"b":2}}' $'2\n' 0 a.b
+fields_case "the same path twice" '{"a":1}' $'1\n1\n' 0 a a
+fields_case "an empty path is an empty line" '{"a":1,"":2}' $'2\n' 0 ""
+fields_case "a value with a newline is flattened to one space" '{"a":"l1\nl2"}' $'l1 l2\n' 0 a
+fields_case "a value with CRLF and CR is flattened" '{"a":"x\r\ny\rz"}' $'x y z\n' 0 a
+fields_case "a value with several newlines" '{"a":"\n\nq\n","b":"after"}' $'  q \nafter\n' 0 a b
+fields_case "a value that looks like a command substitution" '{"a":"$(touch pwned)"}' $'$(touch pwned)\n' 0 a
+fields_case "a value with quotes and backticks" '{"a":"it'"'"'s `x` \"q\""}' $'it\'s `x` "q"\n' 0 a
+for fl_in in "" "   " "x" "[1]" '"s"' "42" "null" '{"a"' '{"a":NaN}' '{"a":1,}'; do
+  fields_case "non-object input $(printf '%q' "$fl_in") prints one empty line per path, exit 1" "$fl_in" $'\n\n' 1 a b
+done
+ck "no file was created by shell-looking values" "$(ls "$flt/cwd")" eq "$(ls "$flt/cwd")x" "x"
+
+# Paths reach python through argv, never through its source.
+fields_case "a shell-looking path is only a key" '{"a":1}' $'\n' 0 '$(touch pwned).x'
+fields_case "a python-looking path is only a key" '{"a":1}' $'\n' 0 "'); import os; os.system('touch pwned')#"
+fields_case "a path of dashes and spaces is only a key" '{"-x":5,"a b":6}' $'5\n6\n' 0 -x "a b"
+ck "no file was created by shell-looking or python-looking paths" "$(ls "$flt/cwd")" eq "$(ls "$flt/cwd")x" "x"
+
+# Usage, exit codes, python3.
+for sh in $BASHES; do
+  out=$(printf '{}' | "$sh" "$HJ" fields 2>&1 >/dev/null); rc=$?
+  ck "fields without a path: exit 2, usage on stderr ($sh)" "rc=$rc" eq "$rc:${out%%$'\n'*}" "2:usage: hook-json.sh python"
+  out=$("$sh" "$HJ" --help)
+  ck "usage lists fields ($sh)" "$out" has "$out" "fields PATH..."
+  out=$(printf '{"a":"x"}' | GU_WTF_PYTHON_CANDIDATES="" "$sh" "$HJ" fields a 2>"$flt/err"); rc=$?
+  ck "fields with no usable python3: exit 3, stdout empty ($sh)" "rc=$rc out='$out'" eq "$rc:$out" "3:"
+  fl_err=$(cat "$flt/err")
+  ck "  stderr says wtf: no usable python3 ($sh)" "$fl_err" has "$fl_err" "wtf: no usable python3 (looked at: nothing)"
+  out=$(printf '{"a":"x"}' | GU_WTF_PYTHON_CANDIDATES="$flt/bad/python3:$flt/noexec/python3:$flt/missing/python3" "$sh" "$HJ" fields a 2>"$flt/err"); rc=$?
+  fl_err=$(cat "$flt/err")
+  ck "fields with only unusable candidates: exit 3, each candidate named once ($sh)" "rc=$rc err='$fl_err'" eq "$rc:$out:$fl_err" "3::wtf: no usable python3 (looked at: $flt/bad/python3, $flt/noexec/python3, $flt/missing/python3)"
+  out=$(printf '{"a":"x"}' | GU_WTF_PYTHON_CANDIDATES="$flt/bad/python3:$flt/noexec/python3::$flt/cnt/python3" "$sh" "$HJ" fields a 2>/dev/null); rc=$?
+  ck "fields skips a failing, a non-executable and an empty candidate ($sh)" "rc=$rc out='$out'" eq "$rc:$out" "0:x"
+done
+
+# One python3 start per call, with no separate probe.
+: > "$flt/cnt/count"
+printf '{"a":{"b":1}}' | GU_WTF_PYTHON_CANDIDATES="$flt/cnt/python3" bash "$HJ" fields a.b a.c x y z >/dev/null
+ck "fields starts python3 once for five paths" "starts=$(fl_count)" eq "$(fl_count)" 1
+: > "$flt/cnt/count"
+printf 'not json' | GU_WTF_PYTHON_CANDIDATES="$flt/cnt/python3" bash "$HJ" fields a b >/dev/null
+ck "fields starts python3 once on input that is not an object" "starts=$(fl_count)" eq "$(fl_count)" 1
+: > "$flt/cnt/count"
+printf '{"a":1}' | GU_WTF_PYTHON_CANDIDATES="$flt/bad/python3:$flt/cnt/python3" bash "$HJ" fields a >/dev/null
+ck "a failing candidate before it does not touch the counted python3" "starts=$(fl_count)" eq "$(fl_count)" 1
+
+# Sourced: hj_fields works, caches the python3 it used, and probes nothing.
+for sh in $BASHES; do
+  out=$(printf '{"k":"v","n":3}' | "$sh" -c '. "$1"; hj_read; hj_fields k n nope; echo "rc=$?"' _ "$HJ" 2>&1)
+  ck "hj_fields works when sourced ($sh)" "$out" eq "$out" $'v\n3\n\nrc=0'
+  out=$("$sh" -c '. "$1"; HJ_INPUT=garbage; hj_fields a b; echo "rc=$?"; hj_fields; echo "rc=$?"' _ "$HJ" 2>&1)
+  ck "hj_fields on garbage prints one empty line per path and returns 1; no path returns 2 ($sh)" "$out" eq "$out" $'\n\nrc=1\nrc=2'
+  out=$(GU_WTF_PYTHON_CANDIDATES="$flt/bad/python3" "$sh" -c '. "$1"; HJ_INPUT="{}"; hj_fields a; echo "rc=$?"' _ "$HJ" 2>/dev/null)
+  ck "hj_fields without python3 returns 3 ($sh)" "$out" eq "$out" "rc=3"
+done
+: > "$flt/cnt/count"
+GU_WTF_PYTHON_CANDIDATES="$flt/cnt/python3" bash -c '. "$1"; HJ_INPUT="{\"a\":1}"; hj_fields a >/dev/null; hj_fields a >/dev/null; hj_get a >/dev/null' _ "$HJ"
+ck "sourced: two hj_fields calls and one hj_get start python3 three times (the probe is skipped)" "starts=$(fl_count)" eq "$(fl_count)" 3
+
+echo "wtf-conf: statusline_bar_width"
+slc="$T/slconf"; mkdir -p "$slc"
+sl_env() { env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u GU_WTF_PYTHON_CANDIDATES "$@"; }
+sl_cfg() { # VALUE EXPECTED_RC EXPECTED_STDOUT: `wtf-conf.sh get statusline_bar_width` on a one-key file
+  local sh out
+  printf 'statusline_bar_width: %s\n' "$1" > "$slc/w.yaml"
+  for sh in $BASHES; do
+    out=$(sl_env GU_WTF_CONFIG="$slc/w.yaml" "$sh" "$CONF" get statusline_bar_width 2>"$slc/err"; printf 'rc=%s' "$?")
+    ck "statusline_bar_width $1 -> rc $2 ($sh)" "got '$out'" eq "$out" "$3rc=$2"
+  done
+}
+sl_cfg 1 0 $'1\n'
+sl_cfg 20 0 $'20\n'
+sl_cfg 40 0 $'40\n'
+sl_cfg 7 0 $'7\n'
+sl_cfg_bad() { # VALUE: rc 1, nothing on stdout, "file:line: ... positive integer" on stderr
+  local out
+  printf 'statusline_bar_width: %s\n' "$1" > "$slc/w.yaml"
+  out=$(sl_env GU_WTF_CONFIG="$slc/w.yaml" bash "$CONF" get statusline_bar_width 2>&1 >/dev/null); rc=$?
+  ck "statusline_bar_width $1 is refused with file:line (rc=$rc)" "$out" eq "$rc:${out%%positive integer*}" "1:wtf: $slc/w.yaml:1: statusline_bar_width must be a "
+  ck "  and says positive integer of at most 40" "$out" has "$out" "positive integer of at most 40"
+}
+sl_cfg_bad 0
+sl_cfg_bad 41
+sl_cfg_bad 100
+sl_cfg_bad -3
+sl_cfg_bad abc
+sl_cfg_bad "'2x'"
+sl_cfg_bad 12345678901
+sl_cfg_bad 3.5
+out=$(sl_env bash "$CONF" get statusline_bar_width)
+ck "the shipped statusline_bar_width is 10" "$out" eq "$out" 10
+out=$(bash "$CONF" --help)
+ck "wtf-conf usage lists statusline_bar_width" "$out" has "$out" "statusline_bar_width"
+ck "the shipped wtf.yaml documents statusline_bar_width" "" grep -q '^statusline_bar_width: 10$' "$PLUGIN/config/wtf.yaml"
+
+echo "statusline.sh"
+slt="$T/sl"; mkdir -p "$slt/cnt" "$slt/bad"
+sl_py=$fl_py
+printf '#!/bin/sh\nexit 1\n' > "$slt/bad/python3"; chmod +x "$slt/bad/python3"
+printf '#!/bin/sh\necho x >> "%s/cnt/count"\nexec "%s" "$@"\n' "$slt" "$sl_py" > "$slt/cnt/python3"; chmod +x "$slt/cnt/python3"
+sl_count() { wc -l < "$slt/cnt/count" | tr -d ' '; }
+sl_bar() { # FILLED WIDTH: the bar the contract describes
+  local i=1 s=""
+  while [ "$i" -le "$2" ]; do
+    if [ "$i" -le "$1" ]; then s="$s▓"; else s="$s░"; fi
+    i=$((i + 1))
+  done
+  printf '%s' "$s"
+}
+# sl_case LABEL JSON EXPECTED_LINE [ENV=VALUE...]: one line, exit 0, nothing on stderr, under each bash.
+sl_case() {
+  local label=$1 json=$2 want=$3 sh out; shift 3
+  for sh in $BASHES; do
+    out=$(printf '%s' "$json" | sl_env ${@+"$@"} "$sh" "$SL" 2>"$slt/err"; printf 'rc=%s' "$?")
+    ck "$label ($sh)" "got '$out'" eq "$out" "$want"$'\nrc=0'
+  done
+  ck "  and nothing on stderr" "$(cat "$slt/err")" eq "$(cat "$slt/err")" ""
+}
+SL_SAMPLE='{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":1.23,"total_duration_ms":385000},"context_window":{"used_percentage":42}}'
+sl_case "the paste's sample" "$SL_SAMPLE" '[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s'
+sl_case "with the 5-hour limit" \
+  '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":1.23,"total_duration_ms":385000},"context_window":{"used_percentage":42},"rate_limits":{"five_hour":{"used_percentage":18,"resets_at":1738425600}}}' \
+  '[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s | 5h limit 18%'
+sl_case "the limit is truncated, not rounded" \
+  '{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":23.9}}}' \
+  '[Opus] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s | 5h limit 23%'
+sl_case "a limit of 0 is shown" '{"model":{"display_name":"S"},"rate_limits":{"five_hour":{"used_percentage":0}}}' \
+  '[S] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s | 5h limit 0%'
+sl_case "a limit above 100 is clamped" '{"model":{"display_name":"S"},"rate_limits":{"five_hour":{"used_percentage":250}}}' \
+  '[S] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s | 5h limit 100%'
+sl_case "a null limit is left out" '{"model":{"display_name":"S"},"rate_limits":{"five_hour":{"used_percentage":null}}}' \
+  '[S] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "a rate_limits object without five_hour is left out" '{"model":{"display_name":"S"},"rate_limits":{"seven_day":{"used_percentage":41.2}}}' \
+  '[S] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "a non-numeric limit is left out" '{"model":{"display_name":"S"},"rate_limits":{"five_hour":{"used_percentage":true}}}' \
+  '[S] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+
+# The bar: width from the config, clamping, flooring.
+printf 'statusline_bar_width: 20\n' > "$slt/w20.yaml"
+printf 'statusline_bar_width: 40\n' > "$slt/w40.yaml"
+printf 'statusline_bar_width: 1\n' > "$slt/w1.yaml"
+printf 'statusline_bar_width: 41\n' > "$slt/w41.yaml"
+printf 'statusline_bar_width: 0\n' > "$slt/w0.yaml"
+printf 'statusline_bar_width: ten\n' > "$slt/wbad.yaml"
+printf 'max_fan_out: 3\nstatusline_bar_width: 5\n' > "$slt/w5.yaml"
+printf 'this is: not: valid: yaml\n\tx\n' > "$slt/junk.yaml"
+sl_case "a bar width of 20 from GU_WTF_CONFIG" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 8 20) 42% | 6m 25s" GU_WTF_CONFIG="$slt/w20.yaml"
+sl_case "a bar width of 40, 42% fills 16" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 16 40) 42% | 6m 25s" GU_WTF_CONFIG="$slt/w40.yaml"
+sl_case "a bar width of 1, 42% fills none" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 0 1) 42% | 6m 25s" GU_WTF_CONFIG="$slt/w1.yaml"
+sl_case "a bar width of 5 among other keys" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 2 5) 42% | 6m 25s" GU_WTF_CONFIG="$slt/w5.yaml"
+sl_case "a bar width above 40 falls back to 10" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 4 10) 42% | 6m 25s" GU_WTF_CONFIG="$slt/w41.yaml"
+sl_case "a bar width of 0 falls back to 10" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 4 10) 42% | 6m 25s" GU_WTF_CONFIG="$slt/w0.yaml"
+sl_case "a bar width that is not a number falls back to 10" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 4 10) 42% | 6m 25s" GU_WTF_CONFIG="$slt/wbad.yaml"
+sl_case "a config that does not parse falls back to 10" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 4 10) 42% | 6m 25s" GU_WTF_CONFIG="$slt/junk.yaml"
+sl_case "a GU_WTF_CONFIG that does not exist falls back to 10" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 4 10) 42% | 6m 25s" GU_WTF_CONFIG="$slt/missing.yaml"
+mkdir -p "$slt/pdata"
+printf 'statusline_bar_width: 15\n' > "$slt/pdata/wtf.yaml"
+sl_case "a bar width from CLAUDE_PLUGIN_DATA" "$SL_SAMPLE" "[Opus] \$1.23 | ctx $(sl_bar 6 15) 42% | 6m 25s" CLAUDE_PLUGIN_DATA="$slt/pdata"
+
+sl_pct() { # LABEL PERCENT_JSON EXPECTED_PERCENT_TEXT EXPECTED_FILLED
+  sl_case "context $1" "{\"model\":{\"display_name\":\"M\"},\"context_window\":{\"used_percentage\":$2}}" \
+    "[M] \$0.00 | ctx $(sl_bar "$4" 10) $3% | 0m 0s"
+}
+sl_pct "0%" 0 0 0
+sl_pct "9% fills none (floor)" 9 9 0
+sl_pct "10% fills one" 10 10 1
+sl_pct "99% fills nine" 99 99 9
+sl_pct "100%" 100 100 10
+sl_pct "150% is clamped to 100" 150 100 10
+sl_pct "-5% is clamped to 0" -5 0 0
+sl_pct "42.9% is truncated to 42" 42.9 42 4
+sl_pct "-0.5% is 0" -0.5 0 0
+sl_pct "null is 0" null 0 0
+sl_pct "a string is 0" '"high"' 0 0
+sl_pct "a boolean is 0" true 0 0
+sl_pct "a JSON exponent form is read by value (4.2e1)" 4.2e1 42 4
+sl_pct "a tiny exponent form is 0 (1e-7)" 1e-7 0 0
+sl_pct "an absurdly long number is clamped to 100" 99999999999999999999999 100 10
+
+# Missing pieces.
+sl_case "no model shows ?" '{"cost":{"total_cost_usd":1.23,"total_duration_ms":385000},"context_window":{"used_percentage":42}}' \
+  '[?] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s'
+sl_case "a null model shows ?" '{"model":{"display_name":null}}' '[?] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "an empty model shows ?" '{"model":{"display_name":""}}' '[?] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "control characters are removed from the model" '{"model":{"display_name":"Op\u001b[31mus\u0007"}}' '[Op[31mus] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "a model with a newline stays on one line" '{"model":{"display_name":"A\nB"}}' '[A B] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "a UTF-8 model name" '{"model":{"display_name":"Sonnet é"}}' '[Sonnet é] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "no cost shows 0.00" '{"model":{"display_name":"M"},"cost":{"total_duration_ms":385000}}' '[M] $0.00 | ctx ░░░░░░░░░░ 0% | 6m 25s'
+sl_case "no duration shows 0m 0s" '{"model":{"display_name":"M"},"cost":{"total_cost_usd":2}}' '[M] $2.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+sl_case "no context_window shows 0%" '{"model":{"display_name":"M"},"cost":{"total_cost_usd":2,"total_duration_ms":1000}}' '[M] $2.00 | ctx ░░░░░░░░░░ 0% | 0m 1s'
+sl_case "an empty object shows every default" '{}' '[?] $0.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+
+# Cost: two decimals, half up, from the text.
+sl_cost() { # COST_JSON EXPECTED
+  sl_case "cost $1 prints \$$2" "{\"model\":{\"display_name\":\"M\"},\"cost\":{\"total_cost_usd\":$1}}" "[M] \$$2 | ctx ░░░░░░░░░░ 0% | 0m 0s"
+}
+sl_cost 0 0.00
+sl_cost 7 7.00
+sl_cost 1.2 1.20
+sl_cost 1.23 1.23
+sl_cost 0.01234 0.01
+sl_cost 0.125 0.13
+sl_cost 0.005 0.01
+sl_cost 0.004 0.00
+sl_cost 1.005 1.01
+sl_cost 1.994 1.99
+sl_cost 1.995 2.00
+sl_cost 99.999 100.00
+sl_cost 1234.5 1234.50
+sl_cost 1.5e-05 0.00
+sl_cost 1.5e2 150.00
+sl_cost 1.5e16 15000000000000000.00
+sl_cost -2.5 0.00
+sl_cost null 0.00
+sl_cost '"abc"' 0.00
+sl_cost true 0.00
+sl_cost 123456789012345678 999999999999.99
+
+# Time: whole minutes and seconds.
+sl_ms() { # MS_JSON EXPECTED_TEXT
+  sl_case "duration $1 ms is $2" "{\"model\":{\"display_name\":\"M\"},\"cost\":{\"total_duration_ms\":$1}}" "[M] \$0.00 | ctx ░░░░░░░░░░ 0% | $2"
+}
+sl_ms 0 "0m 0s"
+sl_ms 999 "0m 0s"
+sl_ms 1000 "0m 1s"
+sl_ms 59999 "0m 59s"
+sl_ms 60000 "1m 0s"
+sl_ms 385000 "6m 25s"
+sl_ms 385000.9 "6m 25s"
+sl_ms 3600000 "60m 0s"
+sl_ms 90061000 "1501m 1s"
+sl_ms -5000 "0m 0s"
+sl_ms null "0m 0s"
+sl_ms '"x"' "0m 0s"
+
+# Garbage in, "[?]" out, exit 0.
+for sl_in in "" "   " "garbage" "[1]" '"s"' "42" "null" '{"model":' '{"a":NaN}' '{{{'; do
+  sl_case "input $(printf '%q' "$sl_in") prints [?]" "$sl_in" '[?]'
+done
+for sh in $BASHES; do
+  out=$(sl_env "$sh" "$SL" </dev/null 2>/dev/null; printf 'rc=%s' "$?")
+  ck "stdin from /dev/null prints [?], exit 0 ($sh)" "got '$out'" eq "$out" $'[?]\nrc=0'
+  out=$(printf '%s' "$SL_SAMPLE" | sl_env GU_WTF_PYTHON_CANDIDATES="$slt/bad/python3" "$sh" "$SL" 2>"$slt/err"; printf 'rc=%s' "$?")
+  ck "no usable python3 prints [?], exit 0 ($sh)" "got '$out'" eq "$out" $'[?]\nrc=0'
+  ck "  and nothing on stderr ($sh)" "$(cat "$slt/err")" eq "$(cat "$slt/err")" ""
+  out=$(printf '%s' "$SL_SAMPLE" | sl_env GU_WTF_PYTHON_CANDIDATES="" "$sh" "$SL" 2>/dev/null; printf 'rc=%s' "$?")
+  ck "an empty python3 candidate list prints [?], exit 0 ($sh)" "got '$out'" eq "$out" $'[?]\nrc=0'
+done
+
+# It finds hook-json.sh (and wtf-conf.sh) next to itself, through symlinks, and nowhere else.
+sld="$T/sl-install"; mkdir -p "$sld/one" "$sld/links/deep"
+cp "$PLUGIN/scripts/statusline.sh" "$PLUGIN/scripts/hook-json.sh" "$sld/one/"
+chmod +x "$sld/one/statusline.sh"
+for sh in $BASHES; do
+  out=$(printf '%s' "$SL_SAMPLE" | sl_env "$sh" "$sld/one/statusline.sh" 2>/dev/null; printf 'rc=%s' "$?")
+  ck "a copy with only hook-json.sh next to it works ($sh)" "got '$out'" eq "$out" $'[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s\nrc=0'
+  out=$(printf '%s' "$SL_SAMPLE" | sl_env GU_WTF_CONFIG="$slt/w20.yaml" "$sh" "$sld/one/statusline.sh" 2>/dev/null; printf 'rc=%s' "$?")
+  ck "  without wtf-conf.sh the width is 10 whatever the config says ($sh)" "got '$out'" eq "$out" $'[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s\nrc=0'
+done
+ln -sf "$sld/one/statusline.sh" "$sld/links/statusline.sh"
+ln -sf "../statusline.sh" "$sld/links/deep/statusline.sh"
+ln -sf "$sld/links/deep/statusline.sh" "$sld/links/chain"
+for sh in $BASHES; do
+  for fl_link in "$sld/links/statusline.sh" "$sld/links/deep/statusline.sh" "$sld/links/chain"; do
+    out=$(printf '%s' "$SL_SAMPLE" | sl_env "$sh" "$fl_link" 2>/dev/null; printf 'rc=%s' "$?")
+    ck "symlink ${fl_link#"$sld"/} finds hook-json.sh next to the real file ($sh)" "got '$out'" eq "$out" $'[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s\nrc=0'
+  done
+done
+ln -sf "$PLUGIN/scripts/statusline.sh" "$sld/links/to-plugin"
+out=$(printf '%s' "$SL_SAMPLE" | sl_env GU_WTF_CONFIG="$slt/w20.yaml" bash "$sld/links/to-plugin" 2>/dev/null)
+ck "a symlink to the plugin copy finds wtf-conf.sh there too" "$out" eq "$out" "[Opus] \$1.23 | ctx $(sl_bar 8 20) 42% | 6m 25s"
+mkdir -p "$sld/alone"
+cp "$PLUGIN/scripts/statusline.sh" "$sld/alone/"
+chmod +x "$sld/alone/statusline.sh"
+for sh in $BASHES; do
+  out=$(printf '%s' "$SL_SAMPLE" | sl_env "$sh" "$sld/alone/statusline.sh" 2>"$slt/err"; printf 'rc=%s' "$?")
+  ck "without hook-json.sh next to it: [?], exit 0, nothing on stderr ($sh)" "got '$out' err='$(cat "$slt/err")'" eq "$out$(cat "$slt/err")" $'[?]\nrc=0'
+done
+out=$(cd "$sld/one" && printf '%s' "$SL_SAMPLE" | sl_env ./statusline.sh 2>/dev/null)
+ck "run as ./statusline.sh from its own folder (executable bit, shebang)" "$out" eq "$out" '[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s'
+out=$(cd "$sld/one/.." && printf '%s' "$SL_SAMPLE" | sl_env one/statusline.sh 2>/dev/null)
+ck "run through a relative path from another folder" "$out" eq "$out" '[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s'
+ck "statusline.sh is executable" "" test -x "$SL"
+
+# Exactly one python3 start per run.
+for sh in $BASHES; do
+  : > "$slt/cnt/count"
+  printf '%s' "$SL_SAMPLE" | sl_env GU_WTF_PYTHON_CANDIDATES="$slt/cnt/python3" "$sh" "$SL" >/dev/null 2>&1
+  ck "one python3 start for the sample ($sh)" "starts=$(sl_count)" eq "$(sl_count)" 1
+  : > "$slt/cnt/count"
+  printf '%s' '{"model":{"display_name":"M"},"rate_limits":{"five_hour":{"used_percentage":3}}}' \
+    | sl_env GU_WTF_PYTHON_CANDIDATES="$slt/cnt/python3" GU_WTF_CONFIG="$slt/w20.yaml" "$sh" "$SL" >/dev/null 2>&1
+  ck "one python3 start with a limit and a config file ($sh)" "starts=$(sl_count)" eq "$(sl_count)" 1
+  : > "$slt/cnt/count"
+  printf '%s' 'garbage' | sl_env GU_WTF_PYTHON_CANDIDATES="$slt/cnt/python3" "$sh" "$SL" >/dev/null 2>&1
+  ck "one python3 start on garbage ($sh)" "starts=$(sl_count)" eq "$(sl_count)" 1
+  : > "$slt/cnt/count"
+  printf '%s' "$SL_SAMPLE" | sl_env GU_WTF_PYTHON_CANDIDATES="$slt/bad/python3:$slt/cnt/python3" "$sh" "$SL" >/dev/null 2>&1
+  ck "a failing candidate first adds no start of the counted python3 ($sh)" "starts=$(sl_count)" eq "$(sl_count)" 1
+done
+
+# It sources nothing; sourced, it defines functions only and runs nothing.
+ck "statusline.sh has no source or dot command" "" eq "$(grep -cE '^[[:space:]]*(\.|source)[[:space:]]' "$SL")" 0
+ck "statusline.sh has no jq" "" eq "$(grep -v '^[[:space:]]*#' "$SL" | grep -c 'jq')" 0
+for sh in $BASHES; do
+  out=$("$sh" -c '. "$1"; echo done' _ "$SL" </dev/null 2>&1)
+  ck "sourcing prints nothing and reads no stdin ($sh)" "$out" eq "$out" "done"
+  out=$("$sh" -c 'a=$( { set +o; shopt -p; } 2>&1 ); . "$1"; b=$( { set +o; shopt -p; } 2>&1 ); [ "$a" = "$b" ] && echo same' _ "$SL" </dev/null)
+  ck "sourcing changes no shell option ($sh)" "$out" eq "$out" "same"
+  out=$("$sh" -c '. "$1"; declare -F | grep -c -v "^declare -f _sl_"' _ "$SL" </dev/null)
+  ck "sourcing defines no function outside the _sl_ prefix ($sh)" "$out" eq "$out" 0
+  out=$("$sh" -c '. "$1"; declare -F | grep -c "^declare -f _sl_"' _ "$SL" </dev/null)
+  ck "sourcing does define the _sl_ functions ($sh)" "$out" test "${out:-0}" -gt 0
+done
+
+# Locale: the cost never depends on the decimal separator.
+if [ "$(locale -a 2>/dev/null | grep -c '^de_DE')" -gt 0 ]; then
+  fl_loc=$(locale -a | grep '^de_DE' | head -1)
+  for sh in $BASHES; do
+    out=$(printf '%s' '{"model":{"display_name":"M"},"cost":{"total_cost_usd":1234.567,"total_duration_ms":61000},"context_window":{"used_percentage":55.5},"rate_limits":{"five_hour":{"used_percentage":7.7}}}' \
+      | LC_ALL="$fl_loc" LC_NUMERIC="$fl_loc" LANG="$fl_loc" env -u GU_WTF_CONFIG "$sh" "$SL" 2>/dev/null)
+    ck "under a comma-decimal locale ($fl_loc) the line is unchanged ($sh)" "$out" eq "$out" '[M] $1234.57 | ctx ▓▓▓▓▓░░░░░ 55% | 1m 1s | 5h limit 7%'
+    out=$(printf '%s' '{"cost":{"total_cost_usd":1.5e16}}' | LC_ALL="$fl_loc" LC_NUMERIC="$fl_loc" env -u GU_WTF_CONFIG "$sh" "$SL" 2>/dev/null)
+    ck "under a comma-decimal locale an exponent cost is still formatted ($sh)" "$out" eq "$out" '[?] $15000000000000000.00 | ctx ░░░░░░░░░░ 0% | 0m 0s'
+  done
+else
+  ck "no comma-decimal locale is installed: the locale check is skipped" "" true
+fi
 
 echo
 echo "passed: $pass   failed: $fail"

@@ -40,3 +40,7 @@ app_branch_suffix_regex: '[0-9a-f]{6}'
 
 # Most child sessions one fan-out may start. A positive integer.
 max_fan_out: 4
+
+# Width, in blocks, of the context bar that scripts/statusline.sh prints. A
+# positive integer, at most 40.
+statusline_bar_width: 10
