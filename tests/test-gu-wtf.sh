@@ -1396,6 +1396,289 @@ ck "close takes branch and path from get_session" "" grep -q 'get_session' "$SK/
 pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' "$PLUGIN/skills" "$PLUGIN/CONVENTIONS.md" "$PLUGIN/config/mode-guard.txt" || true)
 ck "no personal path or email in the skills, CONVENTIONS.md or mode-guard.txt" "$pers" test -z "$pers"
 
+echo "setup.sh"
+
+# --- fixtures: a fake `claude` on PATH, and a fixture checkout --------------
+# The fake keeps its state in $FAKE (marketplace record, installed plugins) and
+# logs every call's argv. `plugin list --available` gives gu a version and gu-wtf
+# none, as the real CLI does for relative-path sources, so setup.sh must read
+# the other one from the plugin.json under the marketplace.
+SU="$T/setup"
+SU_BIN="$SU/bin"; SU_HOME="$SU/home"; FAKE="$SU/fake"; CK="$SU/checkout"
+LOG="$FAKE/log"
+mkdir -p "$SU_BIN" "$SU_HOME"
+cat > "$SU_BIN/claude" <<'FAKEEOF'
+#!/usr/bin/env bash
+# Fake claude for setup.sh tests. FAKE_DIR holds state; FAKE_FAIL lists calls to fail.
+F="$FAKE_DIR"; printf '%s\n' "$*" >> "$F/log"
+failing() { case " ${FAKE_FAIL:-} " in *" $1 "*) echo "fake: $1 failed on purpose" >&2; exit 1 ;; esac; }
+ckver() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$F/checkout/plugins/$1/.claude-plugin/plugin.json"; }
+[ "$1" = plugin ] || exit 64
+shift
+case "$1 ${2:-}" in
+  "marketplace list")
+    if [ -f "$F/mp" ]; then
+      IFS='|' read -r kind detail < "$F/mp"
+      case "$kind" in
+        directory) printf '[{"name":"gu","source":"directory","path":"%s","installLocation":"%s"}]\n' "$detail" "$detail" ;;
+        git)       printf '[{"name":"gu","source":"git","url":"%s","installLocation":"%s"}]\n' "$detail" "$F/checkout" ;;
+        *)         printf '[{"name":"gu","source":"github","repo":"%s","installLocation":"%s"}]\n' "$detail" "$F/checkout" ;;
+      esac
+    else echo '[{"name":"other","source":"github","repo":"x/y","installLocation":"/x"}]'; fi
+    exit 0 ;;
+  "marketplace add")
+    failing marketplace-add
+    case "$3" in /*) echo "directory|$3" > "$F/mp" ;; *) echo "github|$3" > "$F/mp" ;; esac
+    echo "added"; exit 0 ;;
+  "marketplace update") failing marketplace-update; echo "updated"; exit 0 ;;
+  "marketplace remove") failing marketplace-remove; rm -f "$F/mp"; echo "removed"; exit 0 ;;
+esac
+case "$1" in
+  list)
+    if [ "${2:-}" = "--available" ]; then
+      printf '{"installed":[],"available":[{"pluginId":"gu@gu","name":"gu","marketplaceName":"gu","version":"%s","source":"./plugins/gu"},{"pluginId":"gu-wtf@gu","name":"gu-wtf","marketplaceName":"gu","source":"./plugins/gu-wtf"},{"pluginId":"gu@elsewhere","name":"gu","version":"9.9.9"}]}\n' "$(ckver gu)"
+      exit 0
+    fi
+    printf '[{"id":"cc-plugin-x@builtin","version":"unknown","scope":"user"}'
+    printf ',{"id":"gu@elsewhere","version":"5.0.0","scope":"user"}'
+    printf ',{"id":"gu-wtf@gu","version":"7.7.7","scope":"project"}'
+    if [ -f "$F/plugins" ]; then
+      while read -r id ver; do [ -n "$id" ] && printf ',{"id":"%s","version":"%s","scope":"user","enabled":true}' "$id" "$ver"; done < "$F/plugins"
+    fi
+    echo ']'; exit 0 ;;
+  install)
+    failing "install:$2"
+    echo "$2 $(ckver "${2%@*}")" >> "$F/plugins"; echo "installed $2"; exit 0 ;;
+  update)
+    failing "update:$2"
+    grep -q "^$2 " "$F/plugins" 2>/dev/null || { echo "not installed" >&2; exit 1; }
+    sed "s|^$2 .*|$2 $(ckver "${2%@*}")|" "$F/plugins" > "$F/plugins.new" && mv "$F/plugins.new" "$F/plugins"
+    echo "updated $2"; exit 0 ;;
+  uninstall)
+    failing "uninstall:$2"
+    grep -v "^$2 " "$F/plugins" > "$F/plugins.new"; mv "$F/plugins.new" "$F/plugins"; echo "gone $2"; exit 0 ;;
+esac
+exit 64
+FAKEEOF
+chmod +x "$SU_BIN/claude"
+
+# su_reset CAT_GU CAT_WTF: a fresh fixture checkout and empty fake state. The
+# checkout holds a copy of setup.sh, a marketplace.json and the two plugin.json.
+su_reset() {
+  rm -rf "$FAKE" "$CK"; mkdir -p "$FAKE" "$CK/.claude-plugin" "$CK/plugins/gu/.claude-plugin" "$CK/plugins/gu-wtf/.claude-plugin"
+  cp "$REPO/setup.sh" "$CK/setup.sh"; chmod +x "$CK/setup.sh"
+  cat > "$CK/.claude-plugin/marketplace.json" <<'MPEOF'
+{"name":"gu","owner":{"name":"Test Owner"},"plugins":[
+ {"name":"gu","source":"./plugins/gu","description":"first"},
+ {"name":"gu-wtf","source":"./plugins/gu-wtf","description":"second"}]}
+MPEOF
+  su_cat "$1" "$2"
+  ln -s "$CK" "$FAKE/checkout"
+  : > "$LOG"
+}
+# su_cat GU WTF: set the versions the catalog (the plugin.json files) holds.
+su_cat() {
+  printf '{"name":"gu","version":"%s"}\n' "$1"     > "$CK/plugins/gu/.claude-plugin/plugin.json"
+  printf '{"name":"gu-wtf","version":"%s"}\n' "$2" > "$CK/plugins/gu-wtf/.claude-plugin/plugin.json"
+}
+# su_have SOURCE: the marketplace is already added: checkout, github, or a path/slug as "kind|detail".
+su_have() {
+  case "$1" in
+    checkout) echo "directory|$(cd "$CK" && pwd -P)" > "$FAKE/mp" ;;
+    github)   echo "github|amit-varde/good-utils" > "$FAKE/mp" ;;
+    *)        echo "$1" > "$FAKE/mp" ;;
+  esac
+}
+# su_inst GU WTF: both plugins are installed at these versions (empty = absent).
+su_inst() {
+  : > "$FAKE/plugins"
+  [ -z "$1" ] || echo "gu@gu $1" >> "$FAKE/plugins"
+  [ -z "$2" ] || echo "gu-wtf@gu $2" >> "$FAKE/plugins"
+}
+# su_run [ANSWER] -- ARGS: run the fixture's setup.sh under $SH; set OUT (stdout and stderr) and RC.
+su_run() {
+  local answer=""
+  if [ "$1" != "--" ]; then answer="$1"; shift; fi
+  shift
+  : > "$LOG"
+  OUT=$(env HOME="$SU_HOME" PATH="$SU_BIN:$PATH" FAKE_DIR="$FAKE" FAKE_FAIL="${FAIL:-}" \
+        ${answer:+GU_SETUP_ANSWER="$answer"} GU_SETUP_UID="${UID_FAKE:-}" \
+        "$SH" "$CK/setup.sh" "$@" 2>&1 </dev/null); RC=$?
+}
+# Calls that change something, from the log.
+su_muts() { grep -E '^plugin (marketplace (add|update|remove)|install|update|uninstall)' "$LOG"; }
+su_nomut() { ! su_muts >/dev/null; }
+su_called() { grep -qxF "$1" "$LOG"; }
+su_count() { grep -cE "$1" "$LOG"; }
+su_version() { awk -v k="$1" '$1 == k { print $2 }' "$FAKE/plugins"; }
+
+for SH in $BASHES; do
+  P="$SH"
+  echo "  [$SH]"
+
+  # fresh machine: marketplace added from the checkout, every listed plugin installed
+  su_reset 0.1.0 0.1.0; FAIL=""; UID_FAKE=""
+  su_run -- ; ck "$P fresh: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P fresh: marketplace added from the checkout, user scope" "$(cat "$LOG")" su_called "plugin marketplace add $(cd "$CK" && pwd -P) --scope user"
+  ck "$P fresh: gu installed at user scope" "$(cat "$LOG")" su_called "plugin install gu@gu --scope user"
+  ck "$P fresh: gu-wtf installed at user scope" "$(cat "$LOG")" su_called "plugin install gu-wtf@gu --scope user"
+  ck "$P fresh: tells the user to restart" "$OUT" has "$OUT" "Restart your Claude Code sessions"
+  ck "$P fresh: both plugins are in the fake state" "$(cat "$FAKE/plugins")" eq "$(su_version gu@gu)-$(su_version gu-wtf@gu)" "0.1.0-0.1.0"
+
+  # rerun with equal versions: up to date, no mutating call
+  su_run -- ; ck "$P rerun: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P rerun: says up to date for both" "$OUT" has "$OUT" "gu@gu: installed 0.1.0, up to date"
+  ck "$P rerun: gu-wtf (version only in plugin.json) is up to date too" "$OUT" has "$OUT" "gu-wtf@gu: installed 0.1.0, up to date"
+  ck "$P rerun: no mutating call" "$(su_muts)" su_nomut
+  ck "$P rerun: says git pull for a checkout source" "$OUT" has "$OUT" "run git pull in "
+  ck "$P rerun: does not run marketplace update for a checkout" "$(su_muts)" eq "$(su_count 'marketplace update')" 0
+  ck "$P rerun: no restart message when nothing changed" "$OUT" eq "${OUT#*Restart your Claude Code sessions}" "$OUT"
+  ck "$P rerun: a project-scope gu-wtf entry is not read as installed" "$OUT" has "$OUT" "gu-wtf@gu: installed 0.1.0"
+
+  # an older installed version: offered; yes upgrades, no leaves, no terminal reports only
+  su_cat 0.2.0 0.1.0
+  su_run no --; ck "$P older, answer no: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P older, answer no: names the pending command" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
+  ck "$P older, answer no: nothing changed" "$(su_muts)" su_nomut
+  ck "$P older, answer no: installed version still 0.1.0" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 0.1.0
+  su_run -- ; ck "$P older, no terminal and no flag: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P older, no terminal and no flag: only prints the command" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
+  ck "$P older, no terminal and no flag: runs nothing" "$(su_muts)" su_nomut
+  ck "$P older, no terminal and no flag: says why" "$OUT" has "$OUT" "no terminal"
+  su_run yes --; ck "$P older, answer yes: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P older, answer yes: upgrades gu only" "$(su_muts)" eq "$(su_muts)" "plugin update gu@gu --scope user"
+  ck "$P older, answer yes: installed is now 0.2.0" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 0.2.0
+  ck "$P older, answer yes: restart message" "$OUT" has "$OUT" "Restart your Claude Code sessions"
+
+  # --upgrade asks nothing; --no-upgrade stays silent
+  su_cat 0.3.0 0.3.0
+  su_run no -- --upgrade; ck "$P --upgrade: upgrades both without asking (even with answer no)" "$(su_muts)" eq "$(su_muts | sort | tr '\n' ' ')" "plugin update gu-wtf@gu --scope user plugin update gu@gu --scope user "
+  su_cat 0.4.0 0.4.0
+  su_run yes -- --no-upgrade; ck "$P --no-upgrade: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P --no-upgrade: runs nothing" "$(su_muts)" su_nomut
+  ck "$P --no-upgrade: never mentions an upgrade" "$OUT" eq "${OUT#*pgrade}" "$OUT"
+  ck "$P --no-upgrade: says no git pull hint either" "$OUT" eq "${OUT#*git pull}" "$OUT"
+  su_cat 0.5.0 0.5.0
+  su_run -- -f; ck "$P -f upgrades like --upgrade" "$(su_muts)" eq "$(su_count 'plugin update')" 2
+  ck "$P --upgrade and --no-upgrade together: exit 2" "" eq "$(su_run -- --upgrade --no-upgrade; echo $RC)" 2
+
+  # installed NEWER than the catalog: reported as differs, never upgraded
+  su_inst 9.0.0 0.5.0; su_cat 0.5.0 0.5.0
+  su_run -- --upgrade; ck "$P newer installed: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P newer installed: reported as differs" "$OUT" has "$OUT" "gu@gu: installed 9.0.0, catalog 0.5.0: differs"
+  ck "$P newer installed: not updated, even with --upgrade" "$(su_muts)" su_nomut
+  ck "$P newer installed: version untouched" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 9.0.0
+
+  # a version that cannot be ordered (not plain dotted integers) is offered
+  su_inst 0.5.0-rc1 0.5.0
+  su_run -- ; ck "$P unorderable version: offered" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
+
+  # a marketplace from a different source: report both, change nothing, exit 1
+  su_reset 0.1.0 0.1.0; su_have "github|someone/else"; su_inst 0.1.0 0.1.0
+  su_run -- --upgrade; ck "$P other source: exit 1" "rc=$RC" eq "$RC" 1
+  ck "$P other source: names both sources" "$OUT" has "$OUT" "someone/else"
+  ck "$P other source: names this checkout" "$OUT" has "$OUT" "this checkout"
+  ck "$P other source: changed nothing" "$(su_muts)" su_nomut
+  su_reset 0.1.0 0.1.0; su_have "directory|/nowhere/else"; su_run -- ; ck "$P other checkout: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  su_run -- --uninstall; ck "$P other source with --uninstall: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+
+  # a GitHub source: matches --from github (also as an https git URL); offers marketplace update
+  su_reset 0.1.0 0.1.0; su_have github; su_inst 0.1.0 0.1.0
+  su_run no -- --from github; ck "$P github: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P github: offers marketplace update" "$OUT" has "$OUT" "claude plugin marketplace update gu"
+  ck "$P github: answer no runs nothing" "$(su_muts)" su_nomut
+  su_run yes -- --from github; ck "$P github, yes: runs marketplace update" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update gu"
+  su_have "git|https://github.com/amit-varde/good-utils.git"
+  su_run no -- --from github; ck "$P github as a https git URL: accepted as the same source" "rc=$RC $OUT" eq "$RC" 0
+  su_run -- ; ck "$P github source, checkout run: exit 1 (different source)" "rc=$RC" eq "$RC" 1
+  su_reset 0.1.0 0.1.0
+  su_run -- --from github; ck "$P --from github fresh: adds amit-varde/good-utils" "$(cat "$LOG")" su_called "plugin marketplace add amit-varde/good-utils --scope user"
+  # github: a refresh changes the catalog, then only the plugins that still differ are updated
+  su_reset 0.1.0 0.1.0; su_have github; su_inst 0.1.0 0.1.0
+  su_run -- --from github --upgrade; ck "$P github --upgrade: refreshes, then finds both current" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update gu"
+  ck "$P github --upgrade: says every plugin matches" "$OUT" has "$OUT" "every plugin matches the catalog"
+
+  # --only
+  su_reset 0.1.0 0.1.0
+  su_run -- --only gu-wtf; ck "$P --only: installs just that plugin" "$(su_muts)" eq "$(su_muts | grep -c 'plugin install')" 1
+  ck "$P --only: it is gu-wtf" "$(cat "$LOG")" su_called "plugin install gu-wtf@gu --scope user"
+  ck "$P --only: gu was not installed" "$(cat "$LOG")" eq "$(su_count 'install gu@gu')" 0
+  su_run -- --only nope; ck "$P --only unknown plugin: exit 2" "rc=$RC $OUT" eq "$RC" 2
+  su_run -- --only; ck "$P --only without a value: exit 2" "rc=$RC" eq "$RC" 2
+  su_run -- --only=gu --only gu-wtf; ck "$P --only twice and --only=NAME: exit 0" "rc=$RC $OUT" eq "$RC" 0
+
+  # --uninstall
+  su_reset 0.1.0 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0
+  su_run -- --uninstall; ck "$P --uninstall: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P --uninstall: uninstalls both, then removes the marketplace" "$(su_muts)" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@gu --scope user|plugin uninstall gu-wtf@gu --scope user|plugin marketplace remove gu|"
+  su_run -- --uninstall; ck "$P --uninstall again: exit 0, nothing left to do" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
+  su_have checkout; su_inst 0.1.0 0.1.0
+  su_run -- --uninstall --only gu; ck "$P --uninstall --only: removes that plugin, keeps the marketplace" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu@gu --scope user"
+  su_run -- --uninstall --upgrade; ck "$P --uninstall --upgrade: exit 2" "rc=$RC" eq "$RC" 2
+  su_have checkout; su_inst 0.1.0 0.1.0; FAIL="uninstall:gu@gu"
+  su_run -- --uninstall; ck "$P --uninstall with a failure: exit 1, marketplace kept" "rc=$RC $(su_muts)" eq "$RC $(su_count 'marketplace remove')" "1 0"
+  FAIL=""
+
+  # --dry-run: every command printed, none that changes anything run
+  su_reset 0.1.0 0.1.0
+  su_run -- -n; ck "$P dry run, fresh: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P dry run, fresh: prints marketplace add" "$OUT" has "$OUT" "claude plugin marketplace add "
+  ck "$P dry run, fresh: prints both installs" "$OUT" has "$OUT" "[dry-run] claude plugin install gu-wtf@gu --scope user"
+  ck "$P dry run, fresh: runs no mutating call" "$(su_muts)" su_nomut
+  ck "$P dry run, fresh: no restart message" "$OUT" eq "${OUT#*Restart your Claude}" "$OUT"
+  su_cat 0.2.0 0.2.0; su_have checkout; su_inst 0.1.0 0.1.0
+  su_run -- --dry-run --upgrade; ck "$P dry run, upgrade: prints both updates" "$OUT" has "$OUT" "[dry-run] claude plugin update gu@gu --scope user"
+  ck "$P dry run, upgrade: runs none" "$(su_muts)" su_nomut
+  su_run -- --dry-run; ck "$P dry run, no flag: lists the upgrades and runs none" "$(su_muts)" su_nomut
+  su_run -- --dry-run --uninstall; ck "$P dry run, uninstall: runs none and prints them" "$OUT" has "$OUT" "[dry-run] claude plugin marketplace remove gu"
+  ck "$P dry run, uninstall: runs none" "$(su_muts)" su_nomut
+
+  # one failing plugin does not stop the rest; exit 1
+  su_reset 0.1.0 0.1.0; FAIL="install:gu@gu"
+  su_run -- ; ck "$P a failed install: exit 1" "rc=$RC" eq "$RC" 1
+  ck "$P a failed install: the next plugin was still installed" "$(cat "$LOG")" su_called "plugin install gu-wtf@gu --scope user"
+  ck "$P a failed install: prints the command and the output" "$OUT" has "$OUT" "fake: install:gu@gu failed on purpose"
+  FAIL="marketplace-add"; su_reset 0.1.0 0.1.0
+  su_run -- ; ck "$P a failed marketplace add: exit 1" "rc=$RC" eq "$RC" 1
+  ck "$P a failed marketplace add: no plugin call" "$(cat "$LOG")" eq "$(su_count 'plugin install')" 0
+  FAIL="update:gu@gu"; su_reset 0.1.0 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0; su_cat 0.2.0 0.2.0
+  su_run -- --upgrade; ck "$P a failed update: exit 1, the other plugin still updated" "rc=$RC" eq "$RC$(su_version gu-wtf@gu)" 10.2.0
+  FAIL=""
+
+  # usage errors, help, root
+  su_reset 0.1.0 0.1.0
+  su_run -- --bogus;      ck "$P unknown option: exit 2" "rc=$RC" eq "$RC" 2
+  su_run -- stray;        ck "$P a positional argument: exit 2" "rc=$RC" eq "$RC" 2
+  su_run -- --from;       ck "$P --from without a value: exit 2" "rc=$RC" eq "$RC" 2
+  su_run -- --from npm;   ck "$P --from with a bad value: exit 2" "rc=$RC" eq "$RC" 2
+  su_run -- -x;           ck "$P an unknown short flag: exit 2" "rc=$RC" eq "$RC" 2
+  ck "$P usage errors change nothing" "$(su_muts)" su_nomut
+  su_run -- --help;       ck "$P --help: exit 0 with the usage" "rc=$RC" eq "$RC$([ "${OUT#*usage: setup.sh}" != "$OUT" ] && echo y)" 0y
+  UID_FAKE=0; su_run -- ; ck "$P root: refused, exit 1" "rc=$RC" eq "$RC" 1
+  ck "$P root: says so and runs nothing" "$OUT" has "$OUT" "refusing to run as root"
+  ck "$P root: no claude call at all" "$(cat "$LOG")" eq "$(wc -l < "$LOG" | tr -d ' ')" 0
+  UID_FAKE=""
+
+  # no claude on PATH
+  OUT=$(env HOME="$SU_HOME" PATH="/usr/bin:/bin" "$SH" "$CK/setup.sh" 2>&1 </dev/null); RC=$?
+  if [ -z "$(PATH=/usr/bin:/bin command -v claude)" ]; then
+    ck "$P no claude: exit 1 with the pointer" "rc=$RC $OUT" eq "$RC$([ "${OUT#*claude CLI is not on PATH}" != "$OUT" ] && echo y)" 1y
+  fi
+
+  # the checkout path is resolved physically, so a symlinked checkout still matches
+  su_reset 0.1.0 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0
+  ln -s "$CK" "$SU/checkout-link"
+  OUT=$(env HOME="$SU_HOME" PATH="$SU_BIN:$PATH" FAKE_DIR="$FAKE" FAKE_FAIL="" "$SH" "$SU/checkout-link/setup.sh" 2>&1 </dev/null); RC=$?
+  ck "$P run through a symlinked folder: same source, exit 0" "rc=$RC $OUT" eq "$RC" 0
+  rm -f "$SU/checkout-link"
+done
+
+# the settings the test knows about stay in step with the files they mirror
+ck "setup.sh: GITHUB_SLUG equals install.sh REPO_SLUG" "" eq "$(sed -n 's/^GITHUB_SLUG="\([^"]*\)".*/\1/p' "$REPO/setup.sh")" "$(sed -n 's/^REPO_SLUG="\([^"]*\)".*/\1/p' "$REPO/install.sh")"
+ck "setup.sh: is executable" "" test -x "$REPO/setup.sh"
+ck "setup.sh: the header names USAGE, EXIT, STATE and FAILURE MODES" "" eq "$(head -90 "$REPO/setup.sh" | grep -cE '^# (USAGE|EXIT|STATE|FAILURE MODES):')" 4
+ck "setup.sh: no short flag but -f, -n and -h" "" eq "$(grep -oE "^      -[A-Za-z]\\|" "$REPO/setup.sh" | sort -u | tr -d ' \n')" "-f|-h|-n|"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]

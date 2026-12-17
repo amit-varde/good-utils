@@ -1,0 +1,600 @@
+#!/usr/bin/env bash
+# -----------------------------------------------------------------------------
+# File:        setup.sh
+# DESCRIPTION: Install the `gu` Claude Code marketplace and every plugin listed
+#   in .claude-plugin/marketplace.json at user scope, and offer to upgrade
+#   whatever is already installed. It is the plugin-side twin of install.sh
+#   (which installs the gu command line): it calls only the `claude plugin`
+#   commands, one call per action, and never edits ~/.claude itself.
+#
+#   What it does, per situation:
+#     marketplace not added             claude plugin marketplace add <source> --scope user
+#                                       (source: this checkout, or with --from
+#                                       github, the GitHub repository)
+#     added, same source, GitHub        offers: claude plugin marketplace update gu
+#     added, same source, checkout      says "run git pull in <path>"; runs nothing,
+#                                       because a checkout is read in place
+#     added from a DIFFERENT source     reports both sources, changes nothing, exits 1
+#     plugin not installed              claude plugin install <plugin>@gu --scope user
+#     plugin installed, equals catalog  "up to date", no action
+#     plugin installed, differs         offers: claude plugin update <plugin>@gu --scope user
+#                                       (the CLI says a restart is required to apply)
+#
+#   Versions come from `claude plugin list --json` (installed) and
+#   `claude plugin list --available --json` (the catalog). A catalog entry whose
+#   source is a relative path carries no version there, so the version in that
+#   plugin's .claude-plugin/plugin.json under the marketplace is used.
+#   "Up to date" is an equality test and nothing else. A numeric comparison of
+#   plain dotted versions is used for one purpose only: an installed version
+#   that is NEWER than the catalog's is reported as "differs" and is never
+#   offered for update, so a run cannot downgrade a plugin.
+#
+#   The question: with a terminal on stdin and stdout, one question lists every
+#   pending upgrade and asks once (default yes). With no terminal and no flag,
+#   the upgrades are only reported with the exact command; nothing is run.
+#
+# USAGE:       setup.sh [--from checkout|github] [--only <plugin>]... [options]
+#              setup.sh --uninstall [--from checkout|github] [--only <plugin>]...
+#              setup.sh -h | --help
+#
+# OPTIONS:     --upgrade            take every offered upgrade without asking
+#              --no-upgrade         never offer one (the run stays silent about them)
+#              -f, --force-defaults the recommended answers: install what is
+#                                   missing and upgrade (GU_FORCE=1 is the same).
+#                                   --no-upgrade still wins over it.
+#              -n, --dry-run        print every claude command, run none of the
+#                                   ones that change something (the read-only
+#                                   `claude plugin ... list` calls still run)
+#              --uninstall          uninstall the plugins, then remove the
+#                                   marketplace (the marketplace stays with --only)
+#              --only <plugin>      limit the plugins; repeatable; a name from the
+#                                   marketplace's plugin list
+#              --from checkout      marketplace source is this checkout (default)
+#              --from github        marketplace source is the GitHub repository
+#              -h, --help           this text
+#
+# ENVIRONMENT: GU_SETUP_ANSWER      yes or no: answers the one question without
+#                                   a terminal (used by the tests)
+#              GU_SETUP_UID         pretend to be this user id for the root check
+#                                   (used by the tests; it can only make the
+#                                   script refuse, never allow)
+#              GU_FORCE=1           same as -f
+#
+# NEEDS:       bash 3.2 or newer, the claude CLI on PATH, python3 (JSON parsing;
+#              /usr/bin/python3 is tried first, then each python3 on PATH, and
+#              one counts only if `python3 -I -c "import json"` works).
+#
+# EXIT:        0 every action succeeded or there was nothing to do
+#              1 not done: a claude call failed (the rest still ran), the
+#                marketplace is added from a different source, claude, python3
+#                or marketplace.json is missing or unreadable, or root
+#              2 usage error
+#
+# STATE:       Changed only through `claude plugin ...`, in the invoking user's
+#              ~/.claude (user scope): the `gu` marketplace entry and the
+#              installed plugins. This script keeps no state, no lock and no
+#              temp file. --uninstall is the way back.
+#
+# FAILURE MODES: Each action is its own `claude` call, so a stop between two
+#   leaves a valid partial install and running the script again resumes where it
+#   stopped: everything it does is idempotent. A failing call prints the command
+#   and the CLI's output, the run continues with the next plugin, and the exit
+#   status is 1, so one bad plugin does not hide the rest. A failed marketplace
+#   add skips the plugin calls (they cannot work). Nothing is rolled back on
+#   failure: whatever succeeded stays installed. Refuses to run as root, because
+#   user scope belongs to the invoking user. Restart Claude Code sessions after
+#   a change: running sessions do not pick up installs or updates.
+# -----------------------------------------------------------------------------
+set -uo pipefail
+
+# --- settings (not data a user changes; tests/test-gu-wtf.sh checks them) ----
+GITHUB_SLUG="amit-varde/good-utils"   # same repository as install.sh
+MARKETPLACE_FILE=".claude-plugin/marketplace.json"
+SCOPE="user"
+CLAUDE_DOCS_URL="https://code.claude.com/docs"
+
+# --- state of this run -------------------------------------------------------
+ROOT=""             # physical path of the folder holding setup.sh
+CLAUDE=""           # path of the claude CLI
+PYTHON=""           # a python3 that can import json
+MP_NAME=""          # marketplace name, from marketplace.json
+PNAMES=()           # plugin names, from marketplace.json
+PSRCS=()            # their "source" strings, "-" when not a string
+FROM="checkout"
+UPGRADE=0
+NO_UPGRADE=0
+FORCE=0
+DRY=0
+UNINSTALL=0
+ONLY=" "            # space-delimited --only names
+FAILS=0
+CHANGED=0           # an install, update or removal succeeded
+MP_SRC=""           # the added marketplace: source kind, detail, location
+MP_DETAIL=""
+MP_LOC=""
+INST_TSV=""         # "<plugin>@<marketplace><TAB><version>", scope user only
+CAT_TSV=""          # "<plugin>@<marketplace><TAB><catalog version>"
+TO_INSTALL=()       # plugin names missing at user scope
+PL_NAME=()          # pending plugin updates: name, note
+PL_NOTE=()
+MP_PENDING=0        # a marketplace update is on offer
+
+say()       { printf '%s\n' "$*"; }
+note()      { [ "$NO_UPGRADE" -eq 1 ] || printf '%s\n' "$*"; }
+die()       { printf 'setup.sh: %s\n' "$*" >&2; exit 1; }
+usage_err() { printf 'setup.sh: %s\nTry: setup.sh --help\n' "$*" >&2; exit 2; }
+
+usage() {
+  cat <<'EOF'
+Install the gu Claude Code marketplace and its plugins at user scope, and offer
+to upgrade what is already installed.
+
+usage: setup.sh [--from checkout|github] [--only PLUGIN]... [options]
+       setup.sh --uninstall [--from checkout|github] [--only PLUGIN]...
+
+  --upgrade             take every offered upgrade without asking
+  --no-upgrade          never offer an upgrade
+  -f, --force-defaults  the recommended answers: install what is missing, upgrade
+  -n, --dry-run         print every claude command that changes something, run none
+  --uninstall           uninstall the plugins and remove the marketplace
+  --only PLUGIN         limit to this plugin; repeatable
+  --from checkout       the marketplace source is this checkout (default)
+  --from github         the marketplace source is the GitHub repository
+  -h, --help            this text
+
+With a terminal, one question lists every pending upgrade. With none, upgrades
+are only reported with the command to run (or pass --upgrade).
+Exit: 0 done, 1 something failed or was left alone, 2 usage error.
+EOF
+}
+
+# --- the JSON reader: python3 only, tolerant of fields it does not know ------
+# python3 -I -c "$PY" <command> <args>; JSON comes on stdin or from a file.
+#   catalog FILE                 marketplace name, then "<plugin><TAB><source>"
+#   marketplace NAME             "<kind><TAB><detail><TAB><location>" or nothing
+#   installed ID...              "<id><TAB><version>" for each user-scope match
+#   versions LOC ID=SOURCE...    "<id><TAB><catalog version>" where one is known
+# Empty fields are written as "-". Exit 3 on JSON that does not parse.
+PY=""
+read -r -d '' PY <<'PYEOF' || true
+import json, os, re, sys
+
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+def clean(v):
+    v = "" if v is None else str(v)
+    v = re.sub(r"[\t\r\n]", " ", v).strip()
+    return v if v else "-"
+
+def load(fh, tolerant=False):
+    try:
+        return json.load(fh)
+    except Exception as exc:
+        if tolerant:
+            return None
+        sys.stderr.write("invalid JSON: %s\n" % exc)
+        sys.exit(3)
+
+def items(data, key):
+    if isinstance(data, dict):
+        data = data.get(key, [])
+    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+
+cmd = sys.argv[1]
+if cmd == "catalog":
+    with open(sys.argv[2]) as fh:
+        data = load(fh)
+    if not isinstance(data, dict) or not NAME.match(str(data.get("name", ""))):
+        sys.stderr.write("marketplace.json has no usable name\n")
+        sys.exit(3)
+    print(data["name"])
+    for e in items(data, "plugins"):
+        if NAME.match(str(e.get("name", ""))):
+            src = e.get("source")
+            print("%s\t%s" % (e["name"], clean(src if isinstance(src, str) else "")))
+elif cmd == "marketplace":
+    data = load(sys.stdin)
+    for e in items(data, "marketplaces"):
+        if e.get("name") == sys.argv[2]:
+            kind = e.get("source")
+            kind = kind if isinstance(kind, str) else (kind or {}).get("source", "")
+            detail = e.get("path") or e.get("repo") or e.get("url") or ""
+            print("%s\t%s\t%s" % (clean(kind), clean(detail), clean(e.get("installLocation"))))
+            break
+elif cmd == "installed":
+    data = load(sys.stdin)
+    want = set(sys.argv[2:])
+    for e in items(data, "installed"):
+        if e.get("id") in want and e.get("scope", "user") == "user":
+            print("%s\t%s" % (e["id"], clean(e.get("version"))))
+elif cmd == "versions":
+    data = load(sys.stdin, tolerant=True)
+    loc = sys.argv[2]
+    found = {}
+    for e in items(data, "available"):
+        v = e.get("version")
+        if isinstance(v, str) and v and e.get("pluginId"):
+            found[e["pluginId"]] = v
+    for pair in sys.argv[3:]:
+        pid, _, src = pair.partition("=")
+        ver = found.get(pid)
+        if not ver and loc != "-" and src.startswith("./"):
+            base = os.path.realpath(loc)
+            path = os.path.realpath(os.path.join(base, src, ".claude-plugin", "plugin.json"))
+            if path.startswith(base + os.sep):
+                try:
+                    with open(path) as fh:
+                        v = json.load(fh).get("version")
+                    ver = v if isinstance(v, str) and v else None
+                except Exception:
+                    ver = None
+        if ver:
+            print("%s\t%s" % (pid, clean(ver)))
+PYEOF
+
+py() { "$PYTHON" -I -c "$PY" "$@"; }
+
+find_python() {
+  local c list
+  list=$(type -ap python3 2>/dev/null)
+  while IFS= read -r c; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    if "$c" -I -c 'import json' >/dev/null 2>&1; then PYTHON="$c"; return 0; fi
+  done <<EOF
+/usr/bin/python3
+$list
+EOF
+  return 1
+}
+
+# lookup TSV KEY: print the second column of the line whose first column is KEY.
+lookup() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" '$1 == k { print $2; exit }'; }
+
+# ver_newer A B: succeed when A is strictly newer than B; both must be plain
+# dotted integers, otherwise they cannot be ordered and it fails.
+ver_newer() {
+  local a=() b=() i x y n
+  [[ $1 =~ ^[0-9]+(\.[0-9]+)*$ ]] && [[ $2 =~ ^[0-9]+(\.[0-9]+)*$ ]] || return 1
+  IFS=. read -r -a a <<< "$1"
+  IFS=. read -r -a b <<< "$2"
+  n=${#a[@]}; [ "${#b[@]}" -gt "$n" ] && n=${#b[@]}
+  for ((i = 0; i < n; i++)); do
+    x=$((10#${a[i]:-0})); y=$((10#${b[i]:-0}))
+    [ "$x" -gt "$y" ] && return 0
+    [ "$x" -lt "$y" ] && return 1
+  done
+  return 1
+}
+
+# run_claude ARGS...: one `claude` call. Dry run prints it and runs nothing.
+# A failure prints the command and the CLI's output, counts, and returns 1.
+run_claude() {
+  local out rc
+  if [ "$DRY" -eq 1 ]; then printf '  [dry-run] claude %s\n' "$*"; return 0; fi
+  printf '  claude %s\n' "$*"
+  out=$("$CLAUDE" "$@" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then
+    FAILS=$((FAILS + 1))
+    printf '  FAILED (exit %s): claude %s\n' "$rc" "$*" >&2
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+    return 1
+  fi
+  [ -z "$out" ] || printf '%s\n' "$out" | tail -n 3 | sed 's/^/    /'
+  return 0
+}
+
+parse_args() {
+  local v opt
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --upgrade)        UPGRADE=1 ;;
+      --no-upgrade)     NO_UPGRADE=1 ;;
+      -f|--force-defaults) FORCE=1 ;;
+      -n|--dry-run)     DRY=1 ;;
+      --uninstall)      UNINSTALL=1 ;;
+      --only|--only=*|--from|--from=*)
+        opt="${1%%=*}"
+        case "$1" in
+          *=*) v="${1#*=}" ;;
+          *)   [ $# -gt 1 ] || usage_err "$1 needs a value"; v="$2"; shift ;;
+        esac
+        case "$opt" in
+          --only)
+            [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || usage_err "--only needs a plugin name, not: $v"
+            ONLY="$ONLY$v " ;;
+          *)
+            case "$v" in
+              checkout|github) FROM="$v" ;;
+              *) usage_err "--from takes checkout or github, not: $v" ;;
+            esac ;;
+        esac ;;
+      -h|--help)        usage; exit 0 ;;
+      *)                usage_err "unknown argument: $1" ;;
+    esac
+    shift
+  done
+  [ "${GU_FORCE:-}" = 1 ] && FORCE=1
+  [ "$UPGRADE" -eq 0 ] || [ "$NO_UPGRADE" -eq 0 ] || usage_err "--upgrade and --no-upgrade contradict each other"
+  if [ "$UNINSTALL" -eq 1 ] && { [ "$UPGRADE" -eq 1 ] || [ "$NO_UPGRADE" -eq 1 ]; }; then
+    usage_err "--uninstall takes no --upgrade or --no-upgrade"
+  fi
+  case "${GU_SETUP_ANSWER:-yes}" in
+    yes|no) ;;
+    *) usage_err "GU_SETUP_ANSWER must be yes or no, not: $GU_SETUP_ANSWER" ;;
+  esac
+}
+
+# wanted NAME: succeed when NAME is in scope (no --only, or named by one).
+wanted() { [ "$ONLY" = " " ] || [ "${ONLY#* "$1" }" != "$ONLY" ]; }
+
+load_catalog() {
+  local out line i=0 n s
+  [ -f "$ROOT/$MARKETPLACE_FILE" ] \
+    || die "no $MARKETPLACE_FILE next to setup.sh; run it from a good-utils checkout"
+  out=$(py catalog "$ROOT/$MARKETPLACE_FILE") || die "cannot read $ROOT/$MARKETPLACE_FILE"
+  MP_NAME=$(printf '%s\n' "$out" | sed -n 1p)
+  while IFS=$'\t' read -r n s; do
+    [ -n "$n" ] || continue
+    PNAMES[i]="$n"; PSRCS[i]="$s"; i=$((i + 1))
+  done <<EOF
+$(printf '%s\n' "$out" | sed 1d)
+EOF
+  [ "${#PNAMES[@]}" -gt 0 ] || die "$MARKETPLACE_FILE lists no plugins"
+  # Every --only must name a listed plugin.
+  for n in $ONLY; do
+    line=0
+    for s in "${PNAMES[@]}"; do [ "$s" = "$n" ] && line=1; done
+    [ "$line" -eq 1 ] || usage_err "--only $n: not a plugin of the $MP_NAME marketplace (it lists: ${PNAMES[*]})"
+  done
+}
+
+# read_marketplace: set MP_SRC, MP_DETAIL, MP_LOC for the marketplace (empty when
+# it is not added). Returns 1 when the CLI's answer cannot be read.
+read_marketplace() {
+  local json line
+  MP_SRC=""; MP_DETAIL=""; MP_LOC=""
+  json=$("$CLAUDE" plugin marketplace list --json 2>/dev/null) || return 1
+  line=$(printf '%s' "$json" | py marketplace "$MP_NAME") || return 1
+  [ -n "$line" ] || return 0
+  IFS=$'\t' read -r MP_SRC MP_DETAIL MP_LOC <<< "$line"
+  [ "$MP_DETAIL" = "-" ] && MP_DETAIL=""
+  [ "$MP_LOC" = "-" ] && MP_LOC=""
+  [ "$MP_SRC" = "-" ] && MP_SRC="unknown"
+  return 0
+}
+
+# github_slug KIND DETAIL: print owner/repo (lower case) for a GitHub source.
+github_slug() {
+  local d="$2"
+  case "$1" in
+    github) ;;
+    git)
+      d="${d#https://github.com/}"; d="${d#http://github.com/}"
+      d="${d#ssh://git@github.com/}"; d="${d#git@github.com:}"
+      d="${d#git://github.com/}" ;;
+    *) return 1 ;;
+  esac
+  d="${d%/}"; d="${d%.git}"
+  case "$d" in */*/*|*:*|"") return 1 ;; esac
+  printf '%s\n' "$d" | tr '[:upper:]' '[:lower:]'
+}
+
+# mp_matches: succeed when the added marketplace comes from the source --from names.
+mp_matches() {
+  local want got
+  if [ "$FROM" = checkout ]; then
+    [ "$MP_SRC" = directory ] && [ -d "$MP_DETAIL" ] && [ "$(cd "$MP_DETAIL" && pwd -P)" = "$ROOT" ]
+  else
+    want=$(printf '%s' "$GITHUB_SLUG" | tr '[:upper:]' '[:lower:]')
+    got=$(github_slug "$MP_SRC" "$MP_DETAIL") && [ "$got" = "$want" ]
+  fi
+}
+
+describe_added() {
+  case "$MP_SRC" in
+    directory) printf 'a checkout, %s' "$MP_DETAIL" ;;
+    github)    printf 'GitHub, %s' "$MP_DETAIL" ;;
+    git)       printf 'git, %s' "$MP_DETAIL" ;;
+    *)         printf '%s, %s' "$MP_SRC" "${MP_DETAIL:-unknown}" ;;
+  esac
+}
+
+describe_wanted() {
+  if [ "$FROM" = checkout ]; then printf 'this checkout, %s' "$ROOT"
+  else printf 'GitHub, %s' "$GITHUB_SLUG"; fi
+}
+
+# check_source: stop with exit 1, changing nothing, when the marketplace is
+# already added from a source other than the one this run is for.
+check_source() {
+  mp_matches && return 0
+  say "setup.sh: the $MP_NAME marketplace is already added from a different source; nothing changed."
+  say "  added from:    $(describe_added)"
+  say "  this run uses: $(describe_wanted)"
+  say "  To use this run's source, remove the marketplace first (claude plugin marketplace remove $MP_NAME)"
+  say "  and run setup.sh again; or run setup.sh --from $([ "$FROM" = checkout ] && echo github || echo checkout) to work with what is added."
+  exit 1
+}
+
+# load_state: read installed and catalog versions into INST_TSV and CAT_TSV.
+load_state() {
+  local json pairs=() ids=() i
+  for ((i = 0; i < ${#PNAMES[@]}; i++)); do
+    wanted "${PNAMES[i]}" || continue
+    ids[${#ids[@]}]="${PNAMES[i]}@$MP_NAME"
+    pairs[${#pairs[@]}]="${PNAMES[i]}@$MP_NAME=${PSRCS[i]}"
+  done
+  json=$("$CLAUDE" plugin list --json 2>/dev/null) || die "cannot read the installed plugins (claude plugin list --json failed)"
+  INST_TSV=$(printf '%s' "$json" | py installed "${ids[@]}") || die "cannot parse the output of claude plugin list --json"
+  CAT_TSV=$("$CLAUDE" plugin list --available --json 2>/dev/null | py versions "${MP_LOC:--}" "${pairs[@]}") || CAT_TSV=""
+}
+
+# classify VERBOSE: fill TO_INSTALL and the pending plugin updates from the
+# state read; with VERBOSE=1 also print one status line per plugin.
+classify() {
+  local i n id inst cat
+  TO_INSTALL=(); PL_NAME=(); PL_NOTE=()
+  for ((i = 0; i < ${#PNAMES[@]}; i++)); do
+    n="${PNAMES[i]}"
+    wanted "$n" || continue
+    id="$n@$MP_NAME"
+    inst=$(lookup "$INST_TSV" "$id")
+    cat=$(lookup "$CAT_TSV" "$id")
+    if [ -z "$inst" ]; then
+      TO_INSTALL[${#TO_INSTALL[@]}]="$n"
+      [ "$1" -eq 0 ] || say "  $id: not installed"
+    elif [ -z "$cat" ]; then
+      [ "$1" -eq 0 ] || say "  $id: installed $inst; the catalog version is unknown, so nothing to compare"
+    elif [ "$inst" = "$cat" ]; then
+      [ "$1" -eq 0 ] || say "  $id: installed $inst, up to date"
+    elif ver_newer "$inst" "$cat"; then
+      [ "$1" -eq 0 ] || say "  $id: installed $inst, catalog $cat: differs (installed is newer; left alone)"
+    else
+      [ "$1" -eq 0 ] || say "  $id: installed $inst, catalog $cat: differs"
+      [ "$NO_UPGRADE" -eq 1 ] || { PL_NAME[${#PL_NAME[@]}]="$n"; PL_NOTE[${#PL_NOTE[@]}]="$inst -> $cat"; }
+    fi
+  done
+}
+
+# decide: set ANSWER to yes, no or report for the pending upgrades.
+#   --upgrade, -f: yes. GU_SETUP_ANSWER: its value. A terminal on stdin and
+#   stdout: ask once, default yes. Otherwise report. It sets a global and is not
+#   called in $( ), because stdout must stay the terminal for the test.
+ANSWER=""
+decide() {
+  local ans
+  if [ "$UPGRADE" -eq 1 ] || [ "$FORCE" -eq 1 ]; then ANSWER=yes; return; fi
+  if [ -n "${GU_SETUP_ANSWER:-}" ]; then ANSWER="$GU_SETUP_ANSWER"; return; fi
+  if [ -t 0 ] && [ -t 1 ]; then
+    printf 'Run these now? [Y/n] '
+    IFS= read -r ans || ans="n"
+    ans=$(printf '%s' "$ans" | tr '[:upper:]' '[:lower:]')
+    if [ -z "$ans" ] || [ "$ans" = y ] || [ "$ans" = yes ]; then ANSWER=yes; else ANSWER=no; fi
+    return
+  fi
+  ANSWER=report
+}
+
+show_pending() {
+  local i
+  say "Upgrades available:"
+  [ "$MP_PENDING" -eq 0 ] || say "  claude plugin marketplace update $MP_NAME    (refresh the catalog, then check versions again)"
+  for ((i = 0; i < ${#PL_NAME[@]}; i++)); do
+    say "  claude plugin update ${PL_NAME[i]}@$MP_NAME --scope $SCOPE    (${PL_NOTE[i]})"
+  done
+}
+
+# offer_upgrades: the one question, then the upgrades.
+offer_upgrades() {
+  local answer i
+  [ "$NO_UPGRADE" -eq 0 ] || return 0
+  [ "$MP_PENDING" -eq 1 ] || [ "${#PL_NAME[@]}" -gt 0 ] || return 0
+  show_pending
+  if [ "$DRY" -eq 1 ]; then
+    if [ "$UPGRADE" -eq 1 ] || [ "$FORCE" -eq 1 ]; then answer=yes; else answer=ask; fi
+    if [ "$answer" = ask ]; then
+      say "  [dry-run] these would be offered in one question; nothing is asked or run."
+      return 0
+    fi
+  else
+    decide
+    answer="$ANSWER"
+  fi
+  case "$answer" in
+    no) say "Upgrades left as they are."; return 0 ;;
+    report)
+      say "Not run: there is no terminal to ask on. Run the commands above, or run setup.sh --upgrade."
+      return 0 ;;
+  esac
+  if [ "$MP_PENDING" -eq 1 ]; then
+    if run_claude plugin marketplace update "$MP_NAME" && [ "$DRY" -eq 0 ]; then
+      CHANGED=1
+      load_state
+      classify 0
+      [ "${#PL_NAME[@]}" -gt 0 ] || say "  after the refresh every plugin matches the catalog"
+    fi
+  fi
+  for ((i = 0; i < ${#PL_NAME[@]}; i++)); do
+    run_claude plugin update "${PL_NAME[i]}@$MP_NAME" --scope "$SCOPE" && CHANGED=1
+  done
+}
+
+main_install() {
+  local i
+  say "gu setup: marketplace $MP_NAME, user scope"
+  if [ -z "$MP_SRC" ]; then
+    say "marketplace $MP_NAME: not added; adding from $(describe_wanted)"
+    local src="$ROOT"; [ "$FROM" = github ] && src="$GITHUB_SLUG"
+    if ! run_claude plugin marketplace add "$src" --scope "$SCOPE"; then
+      say "The marketplace was not added, so no plugin was touched."
+      return
+    fi
+    CHANGED=1
+    if [ "$DRY" -eq 0 ]; then
+      read_marketplace || die "cannot read the marketplaces after adding $MP_NAME"
+    fi
+  else
+    check_source
+    say "marketplace $MP_NAME: already added from $(describe_added)"
+    if [ "$FROM" = checkout ]; then
+      note "  the catalog is read in place from the checkout: run git pull in $ROOT to refresh it"
+    else
+      [ "$NO_UPGRADE" -eq 1 ] || MP_PENDING=1
+    fi
+  fi
+  load_state
+  say "plugins:"
+  classify 1
+  for ((i = 0; i < ${#TO_INSTALL[@]}; i++)); do
+    run_claude plugin install "${TO_INSTALL[i]}@$MP_NAME" --scope "$SCOPE" && CHANGED=1
+  done
+  offer_upgrades
+}
+
+main_uninstall() {
+  local i n id
+  say "gu setup: removing marketplace $MP_NAME and its plugins, user scope"
+  [ -z "$MP_SRC" ] || check_source
+  load_state
+  for ((i = 0; i < ${#PNAMES[@]}; i++)); do
+    n="${PNAMES[i]}"; wanted "$n" || continue
+    id="$n@$MP_NAME"
+    if [ -n "$(lookup "$INST_TSV" "$id")" ]; then
+      run_claude plugin uninstall "$id" --scope "$SCOPE" && CHANGED=1
+    else
+      say "  $id: not installed"
+    fi
+  done
+  if [ "$ONLY" != " " ]; then
+    say "marketplace $MP_NAME: kept, because --only limits this run"
+  elif [ -z "$MP_SRC" ]; then
+    say "marketplace $MP_NAME: not added"
+  elif [ "$FAILS" -gt 0 ]; then
+    say "marketplace $MP_NAME: kept, because an uninstall failed (run setup.sh --uninstall again)"
+  else
+    run_claude plugin marketplace remove "$MP_NAME" && CHANGED=1
+  fi
+}
+
+main() {
+  local uid
+  parse_args "$@"
+  uid="${GU_SETUP_UID:-$(id -u)}"
+  [ "$uid" != 0 ] || die "refusing to run as root: user scope is the invoking user's ~/.claude, and root would install into its own"
+  CLAUDE=$(command -v claude) || die "the claude CLI is not on PATH; install Claude Code first ($CLAUDE_DOCS_URL), then run setup.sh again"
+  find_python || die "no usable python3 (one that runs: python3 -I -c 'import json')"
+  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || die "cannot find the folder of setup.sh"
+  load_catalog
+  read_marketplace || die "cannot read the marketplaces (claude plugin marketplace list --json failed)"
+  if [ "$UNINSTALL" -eq 1 ]; then main_uninstall; else main_install; fi
+  if [ "$DRY" -eq 0 ] && [ "$CHANGED" -eq 1 ]; then
+    say "Restart your Claude Code sessions (or run /reload-plugins) to apply the changes."
+  fi
+  if [ "$FAILS" -gt 0 ]; then
+    say "setup.sh: $FAILS claude call(s) failed; the rest ran. Fix the cause and run setup.sh again."
+    exit 1
+  fi
+  exit 0
+}
+
+main "$@"
