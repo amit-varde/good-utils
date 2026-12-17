@@ -1251,7 +1251,7 @@ fm_get() {
   ' "$1"
 }
 # fm_closed FILE: the frontmatter opens on line 1 and closes with a second --- line.
-fm_closed() { [ "$(sed -n 1p "$1")" = "---" ] && [ "$(sed -n '2,$p' "$1" | grep -c -m1 '^---$')" = 1 ]; }
+fm_closed() { [ "$(sed -n 1p "$1")" = "---" ] && [ "$(sed -n '2,$p' "$1" | grep -c '^---$')" -ge 1 ]; }
 # yaml_scalar_ok VALUE: a one-line scalar that is safely quoted: either one pair of double quotes with
 # no quote inside, or a plain scalar with no ": ", no " #" and no leading indicator character.
 yaml_scalar_ok() {
