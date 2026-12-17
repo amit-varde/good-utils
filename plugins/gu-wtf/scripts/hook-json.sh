@@ -163,17 +163,32 @@ _hj_usable() {
   "$1" -I -c "import json" >/dev/null 2>&1
 }
 
+# _hj_split STR: set the array _HJ_PARTS to the colon-separated parts of STR. A
+# here-string would do it in one line, but bash 3.2 writes a here-string to a temp
+# file, which fails when TMPDIR is not writable, so the split is done by hand.
+_hj_split() {
+  local rest=$1
+  _HJ_PARTS=()
+  while :; do
+    case $rest in
+      *:*) _HJ_PARTS=(${_HJ_PARTS[@]+"${_HJ_PARTS[@]}"} "${rest%%:*}"); rest=${rest#*:} ;;
+      *) _HJ_PARTS=(${_HJ_PARTS[@]+"${_HJ_PARTS[@]}"} "$rest"); break ;;
+    esac
+  done
+}
+
 # _hj_candidates: set the array _HJ_LIST to the candidate python3 paths, in the
 # order they are tried.
 _hj_candidates() {
   local dir
-  local -a list=() dirs=()
+  local -a list=()
   if [ -n "${GU_WTF_PYTHON_CANDIDATES+x}" ]; then
-    IFS=':' read -r -a list <<< "$GU_WTF_PYTHON_CANDIDATES"
+    _hj_split "$GU_WTF_PYTHON_CANDIDATES"
+    list=(${_HJ_PARTS[@]+"${_HJ_PARTS[@]}"})
   else
-    IFS=':' read -r -a dirs <<< "$PATH"
+    _hj_split "$PATH"
     list=(/usr/bin/python3)
-    for dir in ${dirs[@]+"${dirs[@]}"}; do
+    for dir in ${_HJ_PARTS[@]+"${_HJ_PARTS[@]}"}; do
       case $dir in
         /*) list=("${list[@]}" "$dir/python3") ;;
       esac

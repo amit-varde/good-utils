@@ -2662,6 +2662,9 @@ else
   ck "no comma-decimal locale is installed: the locale check is skipped" "" true
 fi
 
+echo "hook-json: here-string free"
+ck "no here-string in hook-json.sh" "" test -z "$(grep -n '<<<' "$PLUGIN/scripts/hook-json.sh")"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
