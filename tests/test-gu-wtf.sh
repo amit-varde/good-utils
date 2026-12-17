@@ -590,7 +590,7 @@ ck "  that is executable" "$out" test -x "$out"
 
 echo "wtf-conf: reader, lookup chain"
 CONF="$PLUGIN/scripts/wtf-conf.sh"
-cf="$T/conf"; mkdir -p "$cf/home" "$cf/data"
+cf="$T/conf"; mkdir -p "$cf/hm" "$cf/data"
 # cenv: a clean environment, so the user's own settings never leak into a check.
 cenv() { env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u WORK "$@"; }
 conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
@@ -598,16 +598,16 @@ conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
   while [ "$1" != "--" ]; do envs+=("$1"); shift; done
   shift
   conf_rc=0
-  conf_o=$(cenv HOME="$cf/home" ${envs[@]+"${envs[@]}"} bash "$CONF" "$@" 2>"$cf/stderr") || conf_rc=$?
+  conf_o=$(cenv HOME="$cf/hm" ${envs[@]+"${envs[@]}"} bash "$CONF" "$@" 2>"$cf/stderr") || conf_rc=$?
   conf_e=$(cat "$cf/stderr")
 }
 
 # Shipped defaults, under each shell.
 for sh in $BASHES; do
-  for kv in work_root=$cf/home/work worktrees_dir=.claude/worktrees default_remote=origin \
+  for kv in work_root=$cf/hm/work worktrees_dir=.claude/worktrees default_remote=origin \
             fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4; do
     k=${kv%%=*}; want=${kv#*=}
-    out=$(cenv HOME="$cf/home" "$sh" "$CONF" get "$k" 2>&1); rc=$?
+    out=$(cenv HOME="$cf/hm" "$sh" "$CONF" get "$k" 2>&1); rc=$?
     ck "shipped default $k is $want ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$want"
   done
   out=$(cenv "$sh" "$CONF" list home_markers 2>&1); rc=$?
@@ -760,24 +760,24 @@ ck "  naming the script" "$conf_o" has "$conf_o" "usage: wtf-conf.sh get KEY"
 # ~ expansion, WORK override.
 printf 'work_root: ~/projects\n' > "$cf/tilde.yaml"
 conf_out GU_WTF_CONFIG="$cf/tilde.yaml" -- get work_root
-ck "a leading ~/ becomes \$HOME/" "'$conf_o'" eq "$conf_o" "$cf/home/projects"
+ck "a leading ~/ becomes \$HOME/" "'$conf_o'" eq "$conf_o" "$cf/hm/projects"
 printf 'work_root: "~/quoted"\n' > "$cf/tilde2.yaml"
 conf_out GU_WTF_CONFIG="$cf/tilde2.yaml" -- get work_root
-ck "a quoted leading ~/ is expanded too" "'$conf_o'" eq "$conf_o" "$cf/home/quoted"
+ck "a quoted leading ~/ is expanded too" "'$conf_o'" eq "$conf_o" "$cf/hm/quoted"
 printf 'work_root: ~\n' > "$cf/tilde3.yaml"
 conf_out GU_WTF_CONFIG="$cf/tilde3.yaml" -- get work_root
-ck "a lone ~ becomes \$HOME" "'$conf_o'" eq "$conf_o" "$cf/home"
+ck "a lone ~ becomes \$HOME" "'$conf_o'" eq "$conf_o" "$cf/hm"
 printf 'work_root: a~/b\n' > "$cf/tilde4.yaml"
 conf_out GU_WTF_CONFIG="$cf/tilde4.yaml" -- get work_root
 ck "a ~ that is not leading is left alone" "'$conf_o'" eq "$conf_o" "a~/b"
 conf_out WORK="$cf/elsewhere" -- work-root
 ck "work-root prints \$WORK when it is set" "'$conf_o'" eq "$conf_o" "$cf/elsewhere"
 conf_out WORK= -- work-root
-ck "an empty WORK falls back to the config" "'$conf_o'" eq "$conf_o" "$cf/home/work"
+ck "an empty WORK falls back to the config" "'$conf_o'" eq "$conf_o" "$cf/hm/work"
 conf_out -- work-root
-ck "work-root without WORK prints work_root with ~ expanded" "'$conf_o'" eq "$conf_o" "$cf/home/work"
+ck "work-root without WORK prints work_root with ~ expanded" "'$conf_o'" eq "$conf_o" "$cf/hm/work"
 conf_out GU_WTF_CONFIG="$cf/tilde.yaml" -- work-root
-ck "work-root follows the override file" "'$conf_o'" eq "$conf_o" "$cf/home/projects"
+ck "work-root follows the override file" "'$conf_o'" eq "$conf_o" "$cf/hm/projects"
 out=$(cenv HOME= bash "$CONF" get work_root 2>&1); rc=$?
 ck "~ with HOME unset fails with a wtf: line (exit 1)" "rc=$rc '$out'" eq "$rc:${out%%:*}" "1:wtf"
 
@@ -788,9 +788,9 @@ ck "check passes on a good chain (override only, no data file)" "rc=$conf_rc $co
 # No temp file is needed: bash 3.2 writes here-documents to $TMPDIR, so the reader
 # must not use any (a sandboxed hook may have no writable temp directory).
 for sh in $BASHES; do
-  out=$(cenv HOME="$cf/home" TMPDIR=/nonexistent/none "$sh" "$CONF" get max_fan_out 2>&1); rc=$?
+  out=$(cenv HOME="$cf/hm" TMPDIR=/nonexistent/none "$sh" "$CONF" get max_fan_out 2>&1); rc=$?
   ck "works with an unusable TMPDIR ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:4"
-  out=$(cenv HOME="$cf/home" TMPDIR=/nonexistent/none GU_WTF_CONFIG="$cf/list.yaml" "$sh" "$CONF" list home_markers 2>&1); rc=$?
+  out=$(cenv HOME="$cf/hm" TMPDIR=/nonexistent/none GU_WTF_CONFIG="$cf/list.yaml" "$sh" "$CONF" list home_markers 2>&1); rc=$?
   ck "list works with an unusable TMPDIR ($sh)" "rc=$rc" eq "$rc" 0
 done
 
@@ -803,18 +803,18 @@ ln -s ../../plug/scripts/wtf-conf.sh "$cf/links/deep/rel-link"
 ln -s "$cf/links/deep/rel-link" "$cf/links/chain-link"
 for sh in $BASHES; do
   for l in abs-link deep/rel-link chain-link; do
-    out=$(cenv HOME="$cf/home" "$sh" "$cf/links/$l" get work_root 2>&1); rc=$?
+    out=$(cenv HOME="$cf/hm" "$sh" "$cf/links/$l" get work_root 2>&1); rc=$?
     ck "symlink $l finds the config beside the real script ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:/copied"
   done
 done
-out=$(cd "$cf/links" && cenv HOME="$cf/home" bash abs-link files 2>&1)
+out=$(cd "$cf/links" && cenv HOME="$cf/hm" bash abs-link files 2>&1)
 ck "symlink invocation from its own folder: files lists the copied config" "$out" eq "$out" "$(cd -P "$cf/plug/config" && pwd)/wtf.yaml"
-out=$(cd "$cf/links" && cenv HOME="$cf/home" bash abs-link --help 2>&1)
+out=$(cd "$cf/links" && cenv HOME="$cf/hm" bash abs-link --help 2>&1)
 ck "usage names the invoked link" "$out" has "$out" "usage: abs-link get KEY"
 
 # Sourcing: no output, no shell option changed, functions defined, nothing leaked as an option.
 for sh in $BASHES; do
-  out=$(cenv HOME="$cf/home" "$sh" -c '
+  out=$(cenv HOME="$cf/hm" "$sh" -c '
     before=$(set +o; shopt -p 2>/dev/null; printf "%s" "$-")
     . "'"$CONF"'"; src_rc=$?
     after=$(set +o; shopt -p 2>/dev/null; printf "%s" "$-")
@@ -827,23 +827,23 @@ for sh in $BASHES; do
     wtf_conf_get nope; echo "nope_rc=$?"
     wtf_conf_files | wc -l | tr -d " "
   ' 2>&1)
-  want=$(printf 'opts-same\nsrc_rc=0\nhas-wtf_conf_files\nhas-wtf_conf_get\nhas-wtf_conf_list\nhas-wtf_work_root\n10\nrepos.yaml\n%s\nwtf: unknown config key: nope\nnope_rc=1\n1' "$cf/home/work")
+  want=$(printf 'opts-same\nsrc_rc=0\nhas-wtf_conf_files\nhas-wtf_conf_get\nhas-wtf_conf_list\nhas-wtf_work_root\n10\nrepos.yaml\n%s\nwtf: unknown config key: nope\nnope_rc=1\n1' "$cf/hm/work")
   ck "sourcing changes no option and the functions work ($sh)" "$out" eq "$out" "$want"
-  out=$(cenv HOME="$cf/home" "$sh" -c '. "'"$CONF"'"' 2>&1)
+  out=$(cenv HOME="$cf/hm" "$sh" -c '. "'"$CONF"'"' 2>&1)
   ck "sourcing prints nothing ($sh)" "'$out'" eq "$out" ""
-  out=$(cenv HOME="$cf/home" "$sh" -c 'set -eu; . "'"$CONF"'"; wtf_conf_get max_fan_out; echo "$-" | tr -d "\n"' 2>&1)
+  out=$(cenv HOME="$cf/hm" "$sh" -c 'set -eu; . "'"$CONF"'"; wtf_conf_get max_fan_out; echo "$-" | tr -d "\n"' 2>&1)
   ck "sourcing under set -eu works and leaves them set ($sh)" "$out" has "$out" "4"
 done
-out=$(cenv HOME="$cf/home" bash -c '. "'"$CONF"'"; WORK=/w wtf_work_root')
+out=$(cenv HOME="$cf/hm" bash -c '. "'"$CONF"'"; WORK=/w wtf_work_root')
 ck "wtf_work_root honours WORK when sourced" "'$out'" eq "$out" "/w"
 
 echo "wtf-state: fork-check, close-check, cwd-kind"
 STATE="$PLUGIN/scripts/wtf-state.sh"
-st="$T/state"; mkdir -p "$st/home"
+st="$T/state"; mkdir -p "$st/hm"
 st="$(cd -P "$st" && pwd)"
 # senv: a clean environment; HOME points at an empty folder so ~/work is not the real one.
-senv() { env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u WORK HOME="$st/home" "$@"; }
-gt() { git -c commit.gpgsign=false -c user.name=test -c user.email=test@example.invalid "$@"; }
+senv() { env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u WORK HOME="$st/hm" "$@"; }
+gt() { git -c commit.gpgsign=false -c user.name=test -c user.email=user@example.invalid "$@"; }
 # sout DIR SHELL ARGS...: run wtf-state.sh in DIR; sets so (stdout), se (stderr), src.
 sout() {
   local d="$1" sh="$2"; shift 2
@@ -1097,8 +1097,8 @@ so=$(senv WORK="$st/wk-link" bash "$STATE" cwd-kind "$wk"); src=$?
 ck "cwd-kind: WORK given as a symlink still matches the real folder" "rc=$src so=$so" eq "$src:$so" "0:work"
 so=$(senv WORK="$wk" bash "$STATE" cwd-kind "$wk/sub"); src=$?
 ck "cwd-kind: a plain subfolder of the work root is none" "rc=$src so=$so" eq "$src:$so" "0:none"
-mkdir -p "$st/home/work"
-sout "$st/home/work" bash cwd-kind
+mkdir -p "$st/hm/work"
+sout "$st/hm/work" bash cwd-kind
 ck "cwd-kind: the work root from the config (~/work under HOME) is work" "rc=$src so=$so" eq "$src:$so" "0:work"
 for sh in $BASHES; do
   so=$(senv WORK="$wk" "$sh" "$STATE" cwd-kind "$wk"); src=$?
@@ -1678,6 +1678,102 @@ ck "setup.sh: GITHUB_SLUG equals install.sh REPO_SLUG" "" eq "$(sed -n 's/^GITHU
 ck "setup.sh: is executable" "" test -x "$REPO/setup.sh"
 ck "setup.sh: the header names USAGE, EXIT, STATE and FAILURE MODES" "" eq "$(head -90 "$REPO/setup.sh" | grep -cE '^# (USAGE|EXIT|STATE|FAILURE MODES):')" 4
 ck "setup.sh: no short flag but -f, -n and -h" "" eq "$(grep -oE "^      -[A-Za-z]\\|" "$REPO/setup.sh" | sort -u | tr -d ' \n')" "-f|-h|-n|"
+
+echo "docs"
+PREADME="$PLUGIN/README.md"
+GUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"
+RREADME="$REPO/README.md"
+DOCS3="$PREADME $GUIDE $RREADME"
+
+ck "the plugin README exists" "$PREADME" test -f "$PREADME"
+ck "the guide exists" "$GUIDE" test -f "$GUIDE"
+
+doc_names() { # DIR_GLOB_BASE: print the basenames under it, one per line
+  local d
+  for d in "$1"/*; do [ -e "$d" ] && basename "$d"; done
+}
+
+# Every skill by name, as /gu-wtf:<skill>.
+skills=$(doc_names "$PLUGIN/skills")
+miss=""
+for s in $skills; do grep -qF "/gu-wtf:$s" "$PREADME" || miss="$miss $s"; done
+ck "the plugin README names every skill (/gu-wtf:<skill>)" "missing:$miss" test -z "$miss"
+ck "the plugin README lists five skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 5
+
+# Every script, by basename.
+scripts=$(doc_names "$PLUGIN/scripts")
+miss=""
+for s in $scripts; do grep -qF "$s" "$PREADME" || miss="$miss $s"; done
+ck "the plugin README names every script" "missing:$miss" test -z "$miss"
+
+# Every key of config/wtf.yaml (a line that starts a key at column 0).
+keys=$(sed -n 's/^\([a-z_][a-z_0-9]*\):.*/\1/p' "$PLUGIN/config/wtf.yaml")
+miss=""
+for k in $keys; do grep -qF "\`$k\`" "$PREADME" || miss="$miss $k"; done
+ck "the plugin README names every key of config/wtf.yaml" "missing:$miss" test -z "$miss"
+ck "wtf.yaml has seven keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 7
+
+# Lookup chain.
+miss=""
+for w in 'GU_WTF_CONFIG' 'CLAUDE_PLUGIN_DATA' 'mode-guard.txt'; do grep -qF "$w" "$PREADME" || miss="$miss $w"; done
+ck "the plugin README gives the config lookup chain and the mode guard" "missing:$miss" test -z "$miss"
+
+# Install lines.
+ck "the plugin README gives the marketplace and install commands" "" \
+  test -n "$(grep -F '/plugin marketplace add amit-varde/good-utils' "$PREADME")" -a \
+       -n "$(grep -F '/plugin install gu-wtf@gu' "$PREADME")"
+ck "the plugin README mentions setup.sh" "" grep -qF 'setup.sh' "$PREADME"
+
+# Mermaid and sections.
+ck "the plugin README has a mermaid block" "" grep -q '^```mermaid$' "$PREADME"
+ck "the plugin README has a flowchart" "" grep -q '^flowchart ' "$PREADME"
+ck "the plugin README has a Development section" "" grep -q '^## Development$' "$PREADME"
+ck "the plugin README has a Release section" "" grep -q '^## Release$' "$PREADME"
+ck "the plugin README says lock-step with gu" "" grep -qi 'lock-step' "$PREADME"
+ck "the plugin README says the desktop app names worktrees itself" "" grep -q 'desktop app names worktrees itself' "$PREADME"
+ck "the guide has a mermaid block" "" grep -q '^```mermaid$' "$GUIDE"
+ck "the guide has a Failure modes and recovery section" "" grep -q '^## Failure modes and recovery$' "$GUIDE"
+ck "the guide has a Security section" "" grep -q '^## Security$' "$GUIDE"
+ck "the guide has a FAQ" "" grep -q '^## FAQ$' "$GUIDE"
+ck "the guide names every skill" "$skills" sh -c 'for s in $1; do grep -qF "/gu-wtf:$s" "$2" || exit 1; done' _ "$skills" "$GUIDE"
+
+# Every mermaid fence closes (an odd count of fences is a broken file).
+for f in $DOCS3; do
+  n=$(grep -c '^```' "$f")
+  ck "code fences pair up in ${f#"$REPO"/}" "$n fences" test $((n % 2)) -eq 0
+done
+
+# The root README.
+ck "the root README installs gu-wtf@gu" "" grep -qF '/plugin install gu-wtf@gu' "$RREADME"
+ck "the root README mentions setup.sh and --upgrade" "" sh -c 'grep -qF "setup.sh" "$1" && grep -qF -e "--upgrade" "$1"' _ "$RREADME"
+ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu-wtf/README.md" "$1" && grep -qF "docs/plugins/gu-wtf-plugin.md" "$1"' _ "$RREADME"
+miss=""
+for s in $skills; do grep -qF "\`$s\`" "$RREADME" || miss="$miss $s"; done
+ck "the root README lists every gu-wtf skill" "missing:$miss" test -z "$miss"
+
+# Every relative markdown link resolves to an existing file (an anchor after # is ignored).
+bad_links() { # FILE: print each relative link that does not resolve
+  local f="$1" dir link target
+  dir=$(dirname "$f")
+  grep -oE '\]\([^)]+\)' "$f" | sed -e 's/^](//' -e 's/)$//' | while IFS= read -r link; do
+    case $link in
+      http://*|https://*|mailto:*|\#*) continue ;;
+    esac
+    target=${link%%#*}
+    [ -n "$target" ] || continue
+    [ -e "$dir/$target" ] || printf '%s\n' "$link"
+  done
+}
+for f in $DOCS3; do
+  b=$(bad_links "$f" | tr '\n' ' ')
+  ck "every relative link in ${f#"$REPO"/} resolves" "$b" test -z "$b"
+done
+
+# Hygiene: no banned phrase, no personal path or address.
+banned=$(printf 'move%sout' ' ')
+ck "no document holds the banned phrase" "" sh -c '! grep -qF "$1" "$2" "$3" "$4"' _ "$banned" $DOCS3
+ck "no document holds a personal path" "" sh -c '! grep -qE "/Users/[A-Za-z]|/home/[a-z]" "$@"' _ $DOCS3
+ck "no document holds an email address" "" sh -c '! grep -qE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "$@"' _ $DOCS3
 
 echo
 echo "passed: $pass   failed: $fail"

@@ -1,4 +1,4 @@
-# gu-wtf conventions (read once per session; every /gu-wtf: skill follows these)
+# gu-wtf conventions (read once per session; every gu-wtf skill follows these)
 
 **One name.** A session, its worktree and its branch share one name. The name comes from
 `"${CLAUDE_PLUGIN_ROOT}/scripts/naming.sh"` (`slug "<title>"` makes one, `check <name>` tests one).
