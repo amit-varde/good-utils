@@ -156,6 +156,23 @@ break_and_check "a VERSION that differs is refused" \
 break_and_check "a plugin.json that differs is refused" \
   "sed 's/\"version\": \"$VERSION\"/\"version\": \"9.9.9\"/' plugins/gu/.claude-plugin/plugin.json > p && cat p > plugins/gu/.claude-plugin/plugin.json && rm p" \
   "does not match plugins/gu/.claude-plugin/plugin.json"
+# Each file in release.version_json_extra is checked as well. The fixture is
+# this checkout, so these read the list release.yaml ships.
+EXTRA_JSON="$(cd "$WORK" && RELEASE_CONF="$WORK/release.yaml" bash -c \
+  'source lib/common.bash && source lib/release-conf.bash && release_conf_version_json_extra')"
+check "release.yaml lists at least one version_json_extra file" '[ -n "$EXTRA_JSON" ]'
+check "and check named it when it passed" \
+  'reset_gh; pub check; [ "$rc" -eq 0 ] && has "$out" "$(printf "%s\n" "$EXTRA_JSON" | head -1)"'
+EXTRA_ONE="$(printf '%s\n' "$EXTRA_JSON" | head -1)"
+break_and_check "a version_json_extra file that differs is refused" \
+  "sed 's/\"version\": \"$VERSION\"/\"version\": \"9.9.9\"/' '$EXTRA_ONE' > p && cat p > '$EXTRA_ONE' && rm p" \
+  "does not match $EXTRA_ONE, whose version is 9.9.9"
+break_and_check "a version_json_extra file missing from the tag is refused" \
+  "git rm -q '$EXTRA_ONE'" \
+  "there is no $EXTRA_ONE in $TAG"
+break_and_check "a version_json_extra entry with .. is refused" \
+  "awk -v item='    - $EXTRA_ONE' '{ print } \$0 == item { print \"    - ../outside.json\" }' release.yaml > r && cat r > release.yaml && rm r" \
+  "release.version_json_extra: \"../outside.json\" is not allowed"
 break_and_check "a changelog without the section is refused" \
   "printf '# Changelog\n' > CHANGELOG.md" "has no \"## $TAG\" section"
 break_and_check "an empty changelog section is refused" \

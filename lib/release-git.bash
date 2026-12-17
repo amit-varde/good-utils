@@ -39,8 +39,8 @@
 #   prepare_resume             set release.aside paths aside; for a resumed
 #                              pull request, return to the default branch
 #   publish_branch BRANCH      commit CHANGELOG.md, and the files named by
-#                              release.version_file/version_json, on BRANCH and
-#                              push it
+#                              release.version_file/version_json/
+#                              version_json_extra, on BRANCH and push it
 #   after_merge NUM OLD        bring the default branch level with the merge; set SHA
 #   tag_create                 the annotated tag, locally
 #   tag_publish                push the tag to origin

@@ -52,8 +52,14 @@
 #                                     with the same path rules as release.aside
 #   release_conf_version_files [FILE] The files the release writes the new
 #                                     version to, as "KIND<TAB>PATH" (KIND is
-#                                     file or json), from release.version_file
-#                                     and release.version_json. Same path rules
+#                                     file, json or json_extra), from
+#                                     release.version_file, release.version_json
+#                                     and the release.version_json_extra list.
+#                                     Same path rules
+#   release_conf_version_json_extra [FILE]  The release.version_json_extra
+#                                     paths, one per line, with the same path
+#                                     rules. Returns 1 when the key is given a
+#                                     single value instead of a list
 #
 #   KEY is the dotted path: "release_schema.tag_prefix", "release.draft",
 #   "release.workflow". Key names are lower_snake_case, except the three version
@@ -361,11 +367,15 @@ release_conf_guards() {
 
 # release_conf_version_files [FILE]: where the release writes the new version,
 # as "KIND<TAB>PATH" lines. KIND is "file" (release.version_file: the file holds
-# the version and nothing else) or "json" (release.version_json: a JSON file with
-# one top-level "version" line). Prints nothing when neither is set. Returns 1,
-# with a message, for a path that is not a plain relative path inside the repo.
+# the version and nothing else), "json" (release.version_json: a JSON file with
+# one top-level "version" line) or "json_extra" (each item of the
+# release.version_json_extra list: more JSON files of the same form, for a repo
+# whose plugins share one version). Printed in that order, so with no
+# version_json_extra the output is what it was before the list existed. Prints
+# nothing when none is set. Returns 1, with a message, for a path that is not a
+# plain relative path inside the repo.
 release_conf_version_files() {
-    local f="${1:-}" key kind p
+    local f="${1:-}" key kind p extra
     for key in version_file version_json; do
         p="$(release_conf_get "release.$key" "$f")" || return 1
         [ -n "$p" ] || continue
@@ -376,4 +386,34 @@ release_conf_version_files() {
         kind="${key#version_}"
         printf '%s\t%s\n' "$kind" "$p"
     done
+    extra="$(release_conf_version_json_extra "$f")" || return 1
+    [ -n "$extra" ] || return 0
+    while IFS= read -r p; do
+        printf 'json_extra\t%s\n' "$p"
+    done <<< "$extra"
+}
+
+# release_conf_version_json_extra [FILE]: the release.version_json_extra list,
+# checked, one path per line. Each item is a JSON file with one top-level
+# "version" line, rewritten and checked like release.version_json. Prints
+# nothing when there is no list. Returns 1, with a message, for a path that is
+# not a plain relative path inside the repo, and for the key given a single
+# value instead of a list: read as a list, that value would be ignored, and a
+# file the release silently skips is the drift this key exists to prevent.
+release_conf_version_json_extra() {
+    local f="${1:-}" items p
+    p="$(release_conf_get release.version_json_extra "$f")" || return 1
+    if [ -n "$p" ]; then
+        err "release.version_json_extra must be a list (\"  version_json_extra:\" then \"    - path\" lines), not the single value \"$p\"."
+        return 1
+    fi
+    items="$(release_conf_list release.version_json_extra "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        if ! _release_conf_relpath_ok "$p"; then
+            err "release.version_json_extra: \"$p\" is not allowed. Use a path inside the repo, relative to its top, with no .. in it and not under .git."
+            return 1
+        fi
+        printf '%s\n' "$p"
+    done <<< "$items"
 }

@@ -297,8 +297,8 @@ release_pr_install_changelog() {
 }
 
 # release_pr_version_paths: the files the release rewrites, one path per line
-# (release.version_file and release.version_json). Dies on a bad setting;
-# prints nothing when neither is set.
+# (release.version_file, release.version_json and each release.version_json_extra
+# item). Dies on a bad setting; prints nothing when none is set.
 release_pr_version_paths() {
     local rows
     rows="$(release_conf_version_files)" || return 1
@@ -308,14 +308,14 @@ release_pr_version_paths() {
 
 # release_pr_install_versions: write the new version ($VERSION, X.Y.Z, no
 # prefix) into each file release.yaml names, in the checkout. A "file" holds the
-# version and nothing else; a "json" file has exactly one line that sets
-# "version" and only that value changes, so the rest of the file keeps its
-# layout. A file already at the new version is left alone, which is what makes
+# version and nothing else; a "json" or "json_extra" file has exactly one line
+# that sets "version" and only that value changes, so the rest of the file keeps
+# its layout. A file already at the new version is left alone, which is what makes
 # a re-run safe. Dies, changing nothing further, on a file that is missing, or a
 # json file with no or several "version" lines.
 release_pr_install_versions() {
     local rows kind path n tmp
-    rows="$(release_conf_version_files)" || die "release.version_file or release.version_json is not usable (above). Nothing was changed."
+    rows="$(release_conf_version_files)" || die "release.version_file, release.version_json or release.version_json_extra is not usable (above). Nothing was changed."
     [ -n "$rows" ] || return 0
     while IFS=$'\t' read -r kind path; do
         [ -f "$path" ] || die "release.version_$kind names $path, which is not a file in this checkout. Nothing was tagged."
@@ -324,9 +324,9 @@ release_pr_install_versions() {
             file)
                 printf '%s\n' "$VERSION" > "$tmp" || die "cannot write $tmp"
                 ;;
-            json)
+            json|json_extra)
                 n="$(grep -c -E '^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$path" || true)"
-                [ "$n" = 1 ] || die "$path has $n lines that set \"version\"; release.version_json needs exactly one. Nothing was tagged."
+                [ "$n" = 1 ] || die "$path has $n lines that set \"version\"; release.version_$kind needs exactly one. Nothing was tagged."
                 sed -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*\")[^\"]*(\")/\1$VERSION\2/" "$path" > "$tmp" \
                     || die "cannot rewrite $path"
                 ;;

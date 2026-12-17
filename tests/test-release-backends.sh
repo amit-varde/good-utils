@@ -389,6 +389,22 @@ check "release.tarball_manifest is refused under --backend gh, with nothing made
       '[ "$rc" -ne 0 ] && contains "$out" "can only archive the whole tag" && [ -z "$(remote_tags)" ] && ! origin_has_branch release/v0.1.0'
 CONF="$T/backends.yaml"
 
+echo "the gh backend and version files"
+# The gh backend commits CHANGELOG.md alone, so a version file it cannot write
+# would be tagged at the old version. Each key is refused on its own.
+for key_lines in '  version_json: plugins/gu/.claude-plugin/plugin.json' \
+                 '  version_json_extra:
+    - plugins/gu/.claude-plugin/plugin.json'; do
+  fresh_b; green
+  printf '2|feat: a feature|\n' > "$T/gh/prs"
+  CONF="$T/versions.yaml"
+  { cat "$T/backends.yaml"; printf '%s\n' "$key_lines"; } > "$CONF"
+  out="$(relb $FAST --backend gh)"; rc=$?
+  check "${key_lines%%:*} is refused under --backend gh, with nothing made" \
+        '[ "$rc" -ne 0 ] && contains "$out" "the gh backend cannot write them" && contains "$out" "release.version_json_extra" && [ -z "$(remote_tags)" ] && ! origin_has_branch release/v0.1.0'
+done
+CONF="$T/backends.yaml"
+
 echo "every operation exists in both backends"
 ops="$(cat "$REPO/create_release.sh" "$REPO"/lib/release-*.bash | grep -v '^[[:space:]]*#' | grep -o 'backend_op [a-z_]*' | awk '{ print $2 }' | sort -u)"
 missing=""
