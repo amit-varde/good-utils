@@ -1775,6 +1775,527 @@ ck "no document holds the banned phrase" "" sh -c '! grep -qF "$1" "$2" "$3" "$4
 ck "no document holds a personal path" "" sh -c '! grep -qE "/Users/[A-Za-z]|/home/[a-z]" "$@"' _ $DOCS3
 ck "no document holds an email address" "" sh -c '! grep -qE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "$@"' _ $DOCS3
 
+echo "hooks: hooks.json"
+HKD="$PLUGIN/hooks"
+HK_PY=$(bash "$PLUGIN/scripts/hook-json.sh" python 2>/dev/null)
+# hk_json_check: a python program that prints "ok" when hooks.json has the required shape.
+hk_json_check() {
+  "$HK_PY" -I -c '
+import json, os, re, sys
+path, hooks_dir = sys.argv[1], sys.argv[2]
+d = json.load(open(path))
+problems = []
+if sorted(d) != ["hooks"]:
+    problems.append("top-level keys are %r, not [hooks]" % sorted(d))
+h = d.get("hooks", {})
+if sorted(h) != ["SessionStart", "WorktreeCreate", "WorktreeRemove"]:
+    problems.append("events are %r" % sorted(h))
+ss = h.get("SessionStart", [])
+if len(ss) != 1 or ss[0].get("matcher") != "startup":
+    problems.append("SessionStart matcher is not exactly startup: %r" % ss)
+for ev in ("WorktreeCreate", "WorktreeRemove"):
+    for ent in h.get(ev, []):
+        if "matcher" in ent:
+            problems.append("%s has a matcher" % ev)
+want = {"SessionStart": "session-start.sh", "WorktreeCreate": "worktree-create.sh", "WorktreeRemove": "worktree-remove.sh"}
+pat = re.compile(r"^\"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([a-z-]+\.sh)\"$")
+for ev, ents in h.items():
+    for ent in ents:
+        for hook in ent.get("hooks", []):
+            m = pat.match(hook.get("command", ""))
+            if hook.get("type") != "command" or not m:
+                problems.append("%s command is not the quoted form: %r" % (ev, hook.get("command")))
+                continue
+            if m.group(1) != want.get(ev):
+                problems.append("%s runs %s" % (ev, m.group(1)))
+            f = os.path.join(hooks_dir, m.group(1))
+            if not (os.path.isfile(f) and os.access(f, os.X_OK)):
+                problems.append("%s is missing or not executable" % f)
+            t = hook.get("timeout")
+            if not isinstance(t, int) or t <= 0:
+                problems.append("%s has no positive integer timeout" % ev)
+            if ev == "WorktreeCreate" and isinstance(t, int) and t < 60:
+                problems.append("WorktreeCreate timeout %s is below 60" % t)
+print("ok" if not problems else "; ".join(problems))
+' "$PLUGIN/hooks/hooks.json" "$HKD" 2>&1
+}
+hk_out=$(hk_json_check)
+ck "hooks.json parses, has the three events, startup matcher, quoted commands, executable files, timeouts" "$hk_out" eq "$hk_out" "ok"
+for hk_f in session-start.sh worktree-create.sh worktree-remove.sh; do
+  ck "$hk_f is executable" "" test -x "$HKD/$hk_f"
+  ck "$hk_f has a bash shebang" "" eq "$(head -n 1 "$HKD/$hk_f")" "#!/usr/bin/env bash"
+  ck "$hk_f parses under bash 3.2 (bash -n)" "" bash -n "$HKD/$hk_f"
+done
+
+echo "hooks: fixtures"
+hk="$T/hooks"; mkdir -p "$hk/home" "$hk/neutral" "$hk/work" "$hk/fakegit"
+hk="$(cd -P "$hk" && pwd)"
+hk_gt() { git -c commit.gpgsign=false -c user.name=test -c user.email=user@example.invalid "$@"; }
+# hk_repo NAME [BRANCH]: a clone of a fresh bare origin with one commit pushed (origin/HEAD is set).
+hk_repo() {
+  local n="$1" b="${2:-main}"
+  git init -q --bare -b "$b" "$hk/$n-origin.git"
+  git clone -q "$hk/$n-origin.git" "$hk/$n" 2>/dev/null
+  git -C "$hk/$n" checkout -q -b "$b" 2>/dev/null
+  hk_gt -C "$hk/$n" commit -q --allow-empty -m init
+  git -C "$hk/$n" push -q origin "$b" 2>/dev/null
+  git -C "$hk/$n" remote set-head origin "$b" >/dev/null 2>&1
+}
+# hk_run SCRIPT SHELL INPUT [ENV=VALUE...]: run a hook with INPUT on stdin in a clean
+# environment (HOME is an empty folder, no GU_WTF_CONFIG). The folder it runs in is
+# $HK_RUNDIR (default: a neutral folder). Sets hso (stdout), hse (stderr), hrc.
+HK_RUNDIR="$hk/neutral"
+hk_run() {
+  local script="$1" sh="$2" input="$3"; shift 3
+  hrc=0
+  hso=$(printf '%s' "$input" | (cd "$HK_RUNDIR" && env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u WORK HOME="$hk/home" ${1+"$@"} "$sh" "$HKD/$script") 2>"$hk/stderr") || hrc=$?
+  hse=$(cat "$hk/stderr")
+}
+hk_ctx() { # JSON: the additionalContext of a SessionStart output, empty when it is not that JSON
+  printf '%s' "$1" | "$HK_PY" -I -c '
+import json, sys
+d = json.load(sys.stdin)
+o = d["hookSpecificOutput"]
+assert o["hookEventName"] == "SessionStart"
+sys.stdout.write(o["additionalContext"])
+' 2>/dev/null
+}
+
+hk_repo km                       # kind main
+hk_repo kh                       # kind home
+printf 'repos: []\n' > "$hk/kh/repos.yaml"
+hk_gt -C "$hk/kh" add repos.yaml
+hk_gt -C "$hk/kh" commit -q -m "add the home marker"
+git -C "$hk/km" worktree add -q --detach "$hk/km/.claude/worktrees/w1"   # kind worktree
+git -C "$hk/kh" worktree add -q --detach "$hk/kh/.claude/worktrees/w1"   # worktree of a home repo
+
+echo "hooks: SessionStart"
+# hk_ss KIND CWD SHELL [ENV...]: a SessionStart for CWD yields exit 0 and context for KIND.
+hk_ss() {
+  local kind="$1" cwd="$2" sh="$3" ctx; shift 3
+  hk_run session-start.sh "$sh" "{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"$cwd\"}" ${1+"$@"}
+  ctx=$(hk_ctx "$hso")
+  ck "SessionStart kind $kind: exit 0, valid JSON ($sh)" "rc=$hrc so=$hso se=$hse" eq "$hrc:$([ -n "$ctx" ] && echo json)" "0:json"
+  ck "  tells Claude to run /gu-wtf:start first" "$ctx" has "$ctx" "run /gu-wtf:start"
+  ck "  says Folder kind: $kind" "$ctx" has "$ctx" "Folder kind: $kind."
+  ck "  prints one line" "$hso" eq "$(printf '%s\n' "$hso" | wc -l | tr -d ' ')" 1
+}
+for hk_sh in $BASHES; do
+  hk_ss main "$hk/km" "$hk_sh"
+  hk_ss home "$hk/kh" "$hk_sh"
+  hk_ss worktree "$hk/km/.claude/worktrees/w1" "$hk_sh"
+  hk_ss none "$hk/neutral" "$hk_sh"
+  hk_ss work "$hk/work" "$hk_sh" "WORK=$hk/work"
+done
+hk_ss main "$hk/km/.claude" bash          # a sub-folder of a main checkout is still main
+hk_ss none "$hk/does-not-exist" bash      # a cwd that is not a folder
+hk_ss none "-dash" bash                   # a cwd that looks like an option
+hk_ss none "$hk/neutral" bash "GU_WTF_CONFIG=$hk/no-such-config.yaml"   # a config that cannot be read: still exit 0
+
+hk_ss worktree "$hk/kh/.claude/worktrees/w1" bash
+ck "a worktree of a home repo gets the WARNING" "" has "$(hk_ctx "$hso")" "WARNING"
+ck "  and the warning says home repos use short-lived branches" "" has "$(hk_ctx "$hso")" "short-lived branches, not worktrees"
+hk_ss worktree "$hk/km/.claude/worktrees/w1" bash
+ck "a worktree of an ordinary repo gets no warning" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
+hk_ss home "$hk/kh" bash
+ck "a home repo's main checkout gets no WARNING (it is not a worktree)" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
+ck "  and says short-lived branches in place" "" has "$(hk_ctx "$hso")" "short-lived branches in place"
+
+# Input that is not a JSON object is kind none, even when the hook runs inside a repository.
+HK_RUNDIR="$hk/km"
+for hk_in in "not json at all" "" "   " "[]" '"a string"' "42" '{"cwd":' "{'cwd': 'x'}"; do
+  hk_run session-start.sh bash "$hk_in"
+  hk_c=$(hk_ctx "$hso")
+  ck "SessionStart on $(printf '%q' "$hk_in"): exit 0, kind none" "rc=$hrc so=$hso" eq "$hrc" 0
+  ck "  still prints context for kind none" "$hk_c" has "$hk_c" "Folder kind: none."
+done
+hk_run session-start.sh /bin/bash "$(printf '\377\376\000garbage')"
+ck "SessionStart on binary garbage under /bin/bash: exit 0" "rc=$hrc so=$hso" eq "$hrc" 0
+ck "  prints context" "$hso" has "$hso" "run /gu-wtf:start"
+# A JSON object without cwd uses the folder the hook runs in.
+hk_run session-start.sh bash '{"hook_event_name":"SessionStart"}'
+hk_c=$(hk_ctx "$hso")
+ck "SessionStart without cwd falls back to \$PWD (a main checkout)" "rc=$hrc $hk_c" eq "$hrc" 0
+ck "  kind main" "$hk_c" has "$hk_c" "Folder kind: main."
+hk_run session-start.sh bash '{"cwd":""}'
+ck "SessionStart with an empty cwd falls back to \$PWD too" "$hso" has "$(hk_ctx "$hso")" "Folder kind: main."
+HK_RUNDIR="$hk/neutral"
+# Without python3: plain text, exit 0, nothing to escape.
+hk_run session-start.sh bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
+ck "SessionStart without python3: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+ck "  prints plain text, not JSON" "$hso" eq "${hso#\{}" "$hso"
+ck "  the plain text tells Claude to run /gu-wtf:start" "$hso" has "$hso" "run /gu-wtf:start"
+ck "  and names a folder kind" "$hso" has "$hso" "Folder kind:"
+HK_RUNDIR="$hk/km"
+hk_run session-start.sh /bin/bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
+ck "SessionStart without python3 uses \$PWD for the kind (/bin/bash)" "$hso" has "$hso" "Folder kind: main."
+HK_RUNDIR="$hk/neutral"
+hk_before=$(git -C "$hk/km" status --porcelain; ls -A "$hk/km/.git" | tr '\n' ' ')
+hk_run session-start.sh bash "{\"cwd\":\"$hk/km\"}"
+# A python3 shim that cannot write its cache (a sandbox) may print its own noise; that is not the hook's.
+ck "SessionStart writes nothing to stderr" "$hse" eq "$(printf '%s' "$hse" | grep -v 'xcrun_db')" ""
+hk_after=$(git -C "$hk/km" status --porcelain; ls -A "$hk/km/.git" | tr '\n' ' ')
+ck "SessionStart leaves the repository untouched" "$hk_after" eq "$hk_after" "$hk_before"
+
+echo "hooks: WorktreeCreate"
+# hk_create NAME CWD SHELL [ENV...]: run the create hook; sets hso, hse, hrc.
+hk_create() {
+  local name="$1" cwd="$2" sh="$3"; shift 3
+  hk_run worktree-create.sh "$sh" "{\"hook_event_name\":\"WorktreeCreate\",\"session_id\":\"s1\",\"name\":\"$name\",\"cwd\":\"$cwd\"}" ${1+"$@"}
+}
+hk_branch() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null; }
+hk_nlines() { printf '%s\n' "$1" | wc -l | tr -d ' '; }
+hk_count() { # FILE LINE: how many whole lines of FILE are LINE
+  grep -c -x -F -- "$2" "$1" 2>/dev/null
+}
+
+# ---- from origin/HEAD, not from local HEAD
+hk_repo cr
+hk_gt -C "$hk/cr" commit -q --allow-empty -m "local only"
+CR="$hk/cr"; CR_ORIGIN_TIP=$(git -C "$CR" rev-parse origin/main); CR_LOCAL_TIP=$(git -C "$CR" rev-parse HEAD)
+ck "fixture: local HEAD differs from origin/HEAD" "" test "$CR_ORIGIN_TIP" != "$CR_LOCAL_TIP"
+hk_create alpha "$CR" bash
+ck "create: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+ck "create: stdout is exactly the path, one line" "so=$hso" eq "$hso" "$CR/.claude/worktrees/alpha"
+ck "create: the path is a directory under <main>/.claude/worktrees" "" test -d "$CR/.claude/worktrees/alpha"
+ck "create: stdout has no second line" "" eq "$(hk_nlines "$hso")" 1
+ck "create: the branch is alpha, not worktree-alpha" "$(hk_branch "$hso")" eq "$(hk_branch "$hso")" "alpha"
+ck "create: no worktree-alpha branch exists" "" eq "$(git -C "$CR" branch --list 'worktree-*')" ""
+ck "create: a new branch starts at origin/HEAD, not at local HEAD" "tip=$(git -C "$hso" rev-parse HEAD)" eq "$(git -C "$hso" rev-parse HEAD)" "$CR_ORIGIN_TIP"
+ck "create: the new branch does not track origin/main (--no-track)" "$(git -C "$CR" config --get branch.alpha.merge)" eq "$(git -C "$CR" config --get branch.alpha.merge)" ""
+ck "create: git worktree list shows it" "" has "$(git -C "$CR" worktree list)" "$CR/.claude/worktrees/alpha"
+ck "create: stderr says where it branched from" "$hse" has "$hse" "from origin/HEAD"
+ck "create: info/exclude lists .claude/worktrees/" "" eq "$(hk_count "$CR/.git/info/exclude" ".claude/worktrees/")" 1
+ck "create: git status of the main checkout stays clean (the folder is excluded)" "$(git -C "$CR" status --porcelain)" eq "$(git -C "$CR" status --porcelain)" ""
+
+# ---- the same name again reuses the worktree; exclude is written once
+hk_create alpha "$CR" bash
+ck "reuse: exit 0 and the same path" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$CR/.claude/worktrees/alpha"
+ck "reuse: stderr says it reused it" "$hse" has "$hse" "reusing"
+ck "reuse: still two worktrees (main and alpha)" "" eq "$(git -C "$CR" worktree list | wc -l | tr -d ' ')" 2
+ck "reuse: info/exclude still has the line once (idempotent)" "" eq "$(hk_count "$CR/.git/info/exclude" ".claude/worktrees/")" 1
+printf 'work in progress\n' > "$CR/.claude/worktrees/alpha/keep.txt"
+hk_create alpha "$CR" /bin/bash
+ck "reuse (/bin/bash): the worktree and its files are untouched" "rc=$hrc" eq "$hrc:$(cat "$CR/.claude/worktrees/alpha/keep.txt")" "0:work in progress"
+
+# ---- cwd inside a linked worktree still resolves the main checkout
+hk_create beta "$CR/.claude/worktrees/alpha" bash
+ck "from inside a worktree: exit 0, the path is under the MAIN checkout" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$CR/.claude/worktrees/beta"
+ck "from inside a worktree: no nested .claude/worktrees was made" "" test ! -e "$CR/.claude/worktrees/alpha/.claude"
+hk_create beta2 "$CR/.claude/worktrees/alpha/subdir-does-not-exist" bash
+ck "a cwd that is not a folder fails, exit 1" "rc=$hrc" eq "$hrc" 1
+
+# ---- /bin/bash runs the core path too
+hk_create gamma "$CR" /bin/bash
+ck "create (/bin/bash): exit 0, exact path" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$CR/.claude/worktrees/gamma"
+ck "create (/bin/bash): branch is gamma at origin/HEAD" "" eq "$(hk_branch "$hso"):$(git -C "$hso" rev-parse HEAD)" "gamma:$CR_ORIGIN_TIP"
+
+# ---- fetch happens: a commit pushed from elsewhere is the start point
+git clone -q "$CR-origin.git" "$hk/cr-other" 2>/dev/null
+hk_gt -C "$hk/cr-other" commit -q --allow-empty -m "pushed by someone else"
+git -C "$hk/cr-other" push -q origin main 2>/dev/null
+CR_NEW_TIP=$(git -C "$hk/cr-other" rev-parse HEAD)
+hk_create delta "$CR" bash
+ck "create fetches first: the branch starts at the commit pushed meanwhile" "rc=$hrc tip=$(git -C "$hso" rev-parse HEAD)" eq "$hrc:$(git -C "$hso" rev-parse HEAD)" "0:$CR_NEW_TIP"
+
+# ---- existing local branch is attached
+git -C "$CR" branch pre-existing "$CR_LOCAL_TIP"
+hk_create pre-existing "$CR" bash
+ck "local branch: exit 0 and the path" "rc=$hrc se=$hse" eq "$hrc:$hso" "0:$CR/.claude/worktrees/pre-existing"
+ck "local branch: the existing branch is attached at its own tip" "" eq "$(hk_branch "$hso"):$(git -C "$hso" rev-parse HEAD)" "pre-existing:$CR_LOCAL_TIP"
+ck "local branch: stderr says it attached it" "$hse" has "$hse" "attaching the existing branch"
+
+# ---- a branch checked out elsewhere makes git refuse: exit 1, nothing on stdout
+git -C "$CR" branch busy "$CR_LOCAL_TIP"
+git -C "$CR" worktree add -q "$hk/busy-elsewhere" busy
+hk_create busy "$CR" bash
+ck "branch checked out elsewhere: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
+ck "  git's own words are relayed" "$hse" has "$hse" "busy"
+ck "  with the gu:unlock pointer" "$hse" has "$hse" "/gu:unlock"
+git -C "$CR" worktree remove "$hk/busy-elsewhere"
+
+# ---- remote-only branch is tracked
+git -C "$CR" branch rem-only "$CR_LOCAL_TIP"
+git -C "$CR" push -q origin rem-only 2>/dev/null
+git -C "$CR" branch -q -D rem-only
+git -C "$CR" fetch -q origin
+hk_create rem-only "$CR" bash
+ck "remote-only: exit 0 and the path" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$CR/.claude/worktrees/rem-only"
+ck "remote-only: branch rem-only is checked out" "" eq "$(hk_branch "$hso")" "rem-only"
+ck "remote-only: branch.rem-only.merge is set (tracking)" "" eq "$(git -C "$CR" config --get branch.rem-only.merge)" "refs/heads/rem-only"
+ck "remote-only: branch.rem-only.remote is origin" "" eq "$(git -C "$CR" config --get branch.rem-only.remote)" "origin"
+ck "remote-only: at the remote tip" "" eq "$(git -C "$hso" rev-parse HEAD)" "$CR_LOCAL_TIP"
+
+# ---- stale half-made entry: the directory vanished, the entry is still registered
+hk_create stale "$CR" bash
+HK_STALE_PATH="$hso"
+rm -rf "$HK_STALE_PATH"
+ck "fixture: git still lists the vanished worktree" "" has "$(git -C "$CR" worktree list)" "$HK_STALE_PATH"
+hk_create stale "$CR" bash
+ck "stale entry: exit 0, the path is back" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso:$([ -d "$HK_STALE_PATH" ] && echo dir)" "0:$HK_STALE_PATH:dir"
+ck "stale entry: listed once, on branch stale" "" eq "$(git -C "$CR" worktree list | grep -c "worktrees/stale ")" 1
+ck "stale entry: the branch is stale" "" eq "$(hk_branch "$HK_STALE_PATH")" "stale"
+ck "stale entry: git worktree prune finds nothing left to do" "" eq "$(git -C "$CR" worktree prune -v 2>&1)" ""
+
+# ---- bad names: reason and slug on stderr, nothing created, nothing on stdout
+hk_repo cb
+CB="$hk/cb"
+hk_bad() { # NAME [EXPECTED_SLUG]
+  hk_create "$1" "$CB" bash
+  ck "bad name '$1': exit 1" "rc=$hrc so=$hso" eq "$hrc" 1
+  ck "  stdout is empty" "$hso" eq "$hso" ""
+  ck "  stderr gives a suggested slug" "$hse" has "$hse" "suggested:"
+  [ -z "${2-}" ] || ck "  the slug is $2" "$hse" has "$hse" "suggested: $2"
+}
+hk_bad "Bad Name" bad-name
+hk_bad "a/b" a-b
+hk_bad ".."
+hk_bad "."
+hk_bad "../escape" escape
+hk_bad "-x" x
+hk_bad ""
+hk_bad "a--b" a-b
+hk_bad "trailing-" trailing
+hk_bad "UPPER" upper
+hk_bad "$(printf 'n%.0s' $(seq 1 51))"
+ck "bad names created no .claude folder" "" test ! -e "$CB/.claude"
+ck "bad names created no folder beside the repository" "" test ! -e "$hk/escape"
+ck "bad names created no branch" "$(git -C "$CB" branch)" eq "$(git -C "$CB" branch | tr -d ' *\n')" "main"
+ck "bad names left one worktree" "" eq "$(git -C "$CB" worktree list | wc -l | tr -d ' ')" 1
+ck "bad names did not touch info/exclude" "" eq "$(hk_count "$CB/.git/info/exclude" ".claude/worktrees/")" 0
+
+# ---- bad input
+hk_run worktree-create.sh bash "not json"
+ck "create on garbage input: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
+hk_run worktree-create.sh bash "{\"cwd\":\"$CB\"}"
+ck "create without a name: exit 1, says so" "rc=$hrc $hse" eq "$hrc" 1
+ck "  stderr mentions the name" "$hse" has "$hse" "name"
+hk_run worktree-create.sh bash "{\"name\":\"x\",\"cwd\":\"$hk/neutral\"}"
+ck "create outside any repository: exit 1, says so" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "1:"
+ck "  stderr says not inside a git repository" "$hse" has "$hse" "not inside a git repository"
+
+# ---- no python3: fail closed
+hk_run worktree-create.sh bash "{\"name\":\"nopy\",\"cwd\":\"$CB\"}" "GU_WTF_PYTHON_CANDIDATES="
+ck "create without python3: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
+ck "  clear message" "$hse" has "$hse" "no usable python3"
+ck "  says nothing was created (fail closed)" "$hse" has "$hse" "fail closed"
+ck "  created nothing" "" test ! -e "$CB/.claude"
+hk_run worktree-create.sh /bin/bash "{\"name\":\"nopy\",\"cwd\":\"$CB\"}" "GU_WTF_PYTHON_CANDIDATES="
+ck "create without python3 (/bin/bash): exit 1" "rc=$hrc" eq "$hrc" 1
+
+# ---- no remote: from HEAD
+git init -q -b main "$hk/nr"
+hk_gt -C "$hk/nr" commit -q --allow-empty -m one
+hk_gt -C "$hk/nr" commit -q --allow-empty -m two
+hk_create local-only "$hk/nr" bash
+ck "no remote: exit 0 and the path" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$hk/nr/.claude/worktrees/local-only"
+ck "no remote: the branch starts at HEAD" "" eq "$(hk_branch "$hso"):$(git -C "$hso" rev-parse HEAD)" "local-only:$(git -C "$hk/nr" rev-parse HEAD)"
+ck "no remote: stderr says it branched from HEAD" "$hse" has "$hse" "from HEAD"
+hk_create local-only-2 "$hk/nr" /bin/bash
+ck "no remote (/bin/bash): exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+# a repository with no commit has nothing to branch from
+git init -q -b main "$hk/empty"
+hk_create nothing "$hk/empty" bash
+ck "no commits yet: exit 1, stdout empty, says why" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "1:"
+ck "  stderr says there are no commits" "$hse" has "$hse" "no commits"
+
+# ---- a name whose folder already exists but is not a worktree: git refuses, hint printed
+mkdir -p "$CR/.claude/worktrees/squatter"; printf 'x\n' > "$CR/.claude/worktrees/squatter/file"
+hk_create squatter "$CR" bash
+ck "a non-worktree folder in the way: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
+ck "  the hint about a locked repo is printed" "$hse" has "$hse" "(a locked repo? try /gu:unlock)"
+ck "  the folder and its file are untouched" "" test -f "$CR/.claude/worktrees/squatter/file"
+ck "  the branch git was about to make is deleted again (none left behind)" "" eq "$(git -C "$CR" branch --list squatter)" ""
+ck "  stderr says the branch was removed" "$hse" has "$hse" "removed the branch squatter"
+
+# ---- info/exclude: no trailing newline, and an entry that is already there
+hk_repo cx
+printf 'keep-me' > "$hk/cx/.git/info/exclude"
+hk_create one "$hk/cx" bash
+hk_create two "$hk/cx" bash
+ck "exclude without trailing newline: both lines intact" "$(cat "$hk/cx/.git/info/exclude")" eq "$(cat "$hk/cx/.git/info/exclude")" "$(printf 'keep-me\n.claude/worktrees/')"
+ck "exclude: the entry is there once after two creates" "" eq "$(hk_count "$hk/cx/.git/info/exclude" ".claude/worktrees/")" 1
+hk_repo cy
+printf '/.claude/worktrees/\n' > "$hk/cy/.git/info/exclude"
+hk_create one "$hk/cy" bash
+ck "exclude: an equivalent existing line is not duplicated" "$(cat "$hk/cy/.git/info/exclude")" eq "$(cat "$hk/cy/.git/info/exclude")" "/.claude/worktrees/"
+# from a linked worktree the exclude file of the MAIN git dir is the one updated
+hk_repo cz
+hk_create one "$hk/cz" bash
+hk_create two "$hk/cz/.claude/worktrees/one" bash
+ck "exclude from inside a worktree: still one line, in the main git dir" "" eq "$(hk_count "$hk/cz/.git/info/exclude" ".claude/worktrees/")" 1
+
+# ---- configuration: a different worktrees_dir; an unsafe one is refused
+printf 'worktrees_dir: .wt\n' > "$hk/cfg-wt.yaml"
+hk_repo cw
+hk_create custom "$hk/cw" bash "GU_WTF_CONFIG=$hk/cfg-wt.yaml"
+ck "worktrees_dir .wt: the worktree is under <main>/.wt" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$hk/cw/.wt/custom"
+ck "worktrees_dir .wt: info/exclude lists .wt/" "" eq "$(hk_count "$hk/cw/.git/info/exclude" ".wt/")" 1
+for hk_bad_dir in "../up" "/abs/path" "a/../b" ".."; do
+  printf 'worktrees_dir: %s\n' "$hk_bad_dir" > "$hk/cfg-bad.yaml"
+  hk_create unsafe "$hk/cw" bash "GU_WTF_CONFIG=$hk/cfg-bad.yaml"
+  ck "worktrees_dir '$hk_bad_dir' is refused: exit 1, stdout empty" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "1:"
+done
+printf 'worktrees_dir\n' > "$hk/cfg-broken.yaml"
+hk_create unsafe "$hk/cw" bash "GU_WTF_CONFIG=$hk/cfg-broken.yaml"
+ck "an unparseable config stops the hook: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
+
+# ---- a fetch that fails does not fail the hook
+hk_repo cf
+git -C "$hk/cf" remote set-url origin "$hk/does-not-exist.git"
+hk_create after-failed-fetch "$hk/cf" bash
+ck "failed fetch: exit 0 and the path" "rc=$hrc so=$hso" eq "$hrc:$hso" "0:$hk/cf/.claude/worktrees/after-failed-fetch"
+ck "failed fetch: stderr says the fetch failed" "$hse" has "$hse" "fetch of origin failed"
+ck "failed fetch: it branched from the refs already there (origin/HEAD)" "" eq "$(git -C "$hso" rev-parse HEAD)" "$(git -C "$hk/cf" rev-parse refs/remotes/origin/HEAD)"
+
+# ---- a hanging fetch is stopped by the watchdog
+hk_repo ch
+HK_REAL_GIT=$(command -v git)
+printf '%s\n' '#!/bin/bash' \
+  'for a in "$@"; do' \
+  '  if [ "$a" = fetch ]; then sleep 37; exit 0; fi' \
+  'done' \
+  "exec \"$HK_REAL_GIT\" \"\$@\"" > "$hk/fakegit/git"
+chmod +x "$hk/fakegit/git"
+printf 'fetch_timeout_seconds: 1\n' > "$hk/cfg-timeout.yaml"
+# The hook's own work (python3 launches, git) costs time on a slow machine, so the limit is
+# the same hook with no fetch to wait for, plus fetch_timeout_seconds + 2.
+hk_t0=$SECONDS
+hk_create base-line "$hk/nr" bash "GU_WTF_CONFIG=$hk/cfg-timeout.yaml" "PATH=$hk/fakegit:$PATH"
+hk_base=$((SECONDS - hk_t0))
+hk_t0=$SECONDS
+hk_create hung "$hk/ch" bash "GU_WTF_CONFIG=$hk/cfg-timeout.yaml" "PATH=$hk/fakegit:$PATH"
+hk_elapsed=$((SECONDS - hk_t0))
+ck "hanging fetch: returns within fetch_timeout_seconds + 2 of the no-fetch time (${hk_elapsed}s vs ${hk_base}s)" "" test "$hk_elapsed" -le $((hk_base + 3))
+ck "hanging fetch: exit 0 and the path" "rc=$hrc so=$hso se=$hse" eq "$hrc:$hso" "0:$hk/ch/.claude/worktrees/hung"
+ck "hanging fetch: stderr says it timed out" "$hse" has "$hse" "timed out after 1s"
+hk_pg=$(pgrep -f 'sleep 37' 2>/dev/null | wc -l | tr -d ' ')
+ck "hanging fetch: the watchdog killed the whole process group (no sleep left over)" "found $hk_pg" eq "$hk_pg" 0
+hk_t0=$SECONDS
+hk_create hung2 "$hk/ch" /bin/bash "GU_WTF_CONFIG=$hk/cfg-timeout.yaml" "PATH=$hk/fakegit:$PATH"
+hk_elapsed=$((SECONDS - hk_t0))
+ck "hanging fetch (/bin/bash): within fetch_timeout_seconds + 2 of the no-fetch time (${hk_elapsed}s), exit 0" "rc=$hrc" eq "$([ "$hk_elapsed" -le $((hk_base + 3)) ] && echo fast):$hrc" "fast:0"
+
+echo "hooks: WorktreeRemove"
+hk_remove() { # PATH SHELL [ENV...]
+  local p="$1" sh="$2"; shift 2
+  hk_run worktree-remove.sh "$sh" "{\"hook_event_name\":\"WorktreeRemove\",\"session_id\":\"s1\",\"worktree_path\":\"$p\"}" ${1+"$@"}
+}
+hk_repo rm1
+RM="$hk/rm1"
+for hk_sh in $BASHES; do
+  hk_create "clean-$(basename "$hk_sh")" "$RM" bash
+  hk_p="$hso"
+  hk_remove "$hk_p" "$hk_sh"
+  ck "remove clean worktree ($hk_sh): exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+  ck "  the directory is gone" "" test ! -e "$hk_p"
+  ck "  git no longer lists it" "" eq "$(git -C "$RM" worktree list | grep -c "$hk_p")" 0
+  ck "  the branch is kept" "" eq "$(git -C "$RM" branch --list "clean-$(basename "$hk_sh")" | tr -d ' ')" "clean-$(basename "$hk_sh")"
+  ck "  stdout is empty" "$hso" eq "$hso" ""
+done
+
+hk_create dirty-untracked "$RM" bash
+hk_p="$hso"
+printf 'precious\n' > "$hk_p/new.txt"
+hk_remove "$hk_p" bash
+ck "remove a worktree with an untracked file: exit 1" "rc=$hrc se=$hse" eq "$hrc" 1
+ck "  the directory and the file are still there" "" eq "$(cat "$hk_p/new.txt" 2>/dev/null)" "precious"
+ck "  stderr says it was NOT removed" "$hse" has "$hse" "NOT removed"
+ck "  the branch is kept" "" eq "$(git -C "$RM" branch --list dirty-untracked | tr -d ' +')" "dirty-untracked"
+ck "  git still lists the worktree" "" has "$(git -C "$RM" worktree list)" "$hk_p"
+hk_remove "$hk_p" /bin/bash
+ck "remove a dirty worktree (/bin/bash): exit 1, still there" "rc=$hrc" eq "$hrc:$([ -f "$hk_p/new.txt" ] && echo kept)" "1:kept"
+
+hk_create dirty-staged "$RM" bash
+hk_p="$hso"
+printf 'staged\n' > "$hk_p/s.txt"; git -C "$hk_p" add s.txt
+hk_remove "$hk_p" bash
+ck "remove a worktree with a staged file: exit 1, directory stays" "rc=$hrc" eq "$hrc:$([ -f "$hk_p/s.txt" ] && echo kept)" "1:kept"
+
+# paths the hook must refuse
+mkdir -p "$RM/other-dir" "$RM/.claude/worktrees/plain-dir"
+printf 'x\n' > "$RM/other-dir/f"; printf 'x\n' > "$RM/.claude/worktrees/plain-dir/f"
+hk_refuse() { # PATH LABEL EXPECTED_WORD_IN_STDERR
+  hk_remove "$1" bash
+  ck "refuse $2: exit 1" "rc=$hrc se=$hse" eq "$hrc" 1
+  ck "  stdout is empty" "$hso" eq "$hso" ""
+  [ -z "${3-}" ] || ck "  stderr names why ($3)" "$hse" has "$hse" "$3"
+}
+hk_refuse "$RM/other-dir" "a path outside .claude/worktrees" "not under"
+ck "  the folder outside is untouched" "" test -f "$RM/other-dir/f"
+hk_refuse "$RM" "the main checkout itself" "not under"
+ck "  the main checkout is untouched" "" test -d "$RM/.git"
+hk_refuse "$RM/.claude/worktrees" "the worktrees folder itself" "not under"
+hk_refuse "$RM/.claude/worktrees/" "the worktrees folder with a trailing slash" "not under"
+hk_refuse "$RM/.claude/worktrees/../other-dir" "a path with .." "component"
+hk_refuse "$RM/.claude/worktrees/plain-dir/../.." "a path climbing out with .." "component"
+hk_refuse "relative/.claude/worktrees/x" "a relative path" "not absolute"
+hk_refuse "/" "the root folder" "not under"
+mkdir -p "$hk/norepo/.claude/worktrees/x"
+hk_refuse "$hk/norepo/.claude/worktrees/x" "a folder under .claude/worktrees that is in no repository" "not inside a git repository"
+ck "  that folder is untouched" "" test -d "$hk/norepo/.claude/worktrees/x"
+ck "  nothing under the refused paths was removed" "" test -d "$RM/other-dir"
+hk_remove "$RM/.claude/worktrees/plain-dir" bash
+ck "a plain folder under .claude/worktrees (not a worktree): exit 1, stays" "rc=$hrc se=$hse" eq "$hrc:$([ -f "$RM/.claude/worktrees/plain-dir/f" ] && echo kept)" "1:kept"
+hk_remove "$RM/.claude/worktrees/dirty-untracked/" bash
+ck "a trailing slash is accepted and git still refuses the dirty worktree" "rc=$hrc" eq "$hrc" 1
+
+# a path already gone: prune, exit 0
+hk_create vanished "$RM" bash
+hk_p="$hso"
+rm -rf "$hk_p"
+ck "fixture: git lists the vanished worktree" "" has "$(git -C "$RM" worktree list)" "$hk_p"
+hk_remove "$hk_p" bash
+ck "remove an already-gone path: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+ck "  the stale entry is pruned" "" eq "$(git -C "$RM" worktree list | grep -c "worktrees/vanished")" 0
+ck "  the branch is kept" "" eq "$(git -C "$RM" branch --list vanished | tr -d ' ')" "vanished"
+hk_remove "$RM/.claude/worktrees/never-existed" /bin/bash
+ck "remove a path that never existed (/bin/bash): exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+hk_remove "$hk/gone-repo/.claude/worktrees/x" bash
+ck "remove a gone path whose repository is also gone: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
+
+# a worktree outside .claude/worktrees is never removed, even though git knows it
+git -C "$RM" worktree add -q --detach "$hk/rm1-elsewhere"
+hk_remove "$hk/rm1-elsewhere" bash
+ck "a registered worktree outside .claude/worktrees is refused and stays" "rc=$hrc" eq "$hrc:$([ -d "$hk/rm1-elsewhere" ] && echo kept)" "1:kept"
+git -C "$RM" worktree remove "$hk/rm1-elsewhere"
+
+# bad input and no python3: fail closed
+hk_run worktree-remove.sh bash "not json"
+ck "remove on garbage input: exit 1" "rc=$hrc" eq "$hrc" 1
+hk_run worktree-remove.sh bash "{\"cwd\":\"$RM\"}"
+ck "remove without worktree_path: exit 1, names the key" "rc=$hrc se=$hse" eq "$hrc" 1
+ck "  stderr names worktree_path" "$hse" has "$hse" "worktree_path"
+hk_create nopy-remove "$RM" bash
+hk_p="$hso"
+hk_remove "$hk_p" bash "GU_WTF_PYTHON_CANDIDATES="
+ck "remove without python3: exit 1, fail closed, worktree stays" "rc=$hrc se=$hse" eq "$hrc:$([ -d "$hk_p" ] && echo kept)" "1:kept"
+ck "  clear message" "$hse" has "$hse" "no usable python3"
+hk_remove "$hk_p" /bin/bash "GU_WTF_PYTHON_CANDIDATES="
+ck "remove without python3 (/bin/bash): exit 1, worktree stays" "rc=$hrc" eq "$hrc:$([ -d "$hk_p" ] && echo kept)" "1:kept"
+# and with python3 it goes
+hk_remove "$hk_p" bash
+ck "remove with python3 again: exit 0, gone" "rc=$hrc" eq "$hrc:$([ -d "$hk_p" ] && echo kept || echo gone)" "0:gone"
+
+# a custom worktrees_dir governs removal too
+hk_create custom2 "$hk/cw" bash "GU_WTF_CONFIG=$hk/cfg-wt.yaml"
+hk_p="$hso"
+hk_remove "$hk_p" bash
+ck "worktrees_dir .wt but the default config reads .claude/worktrees: refused, stays" "rc=$hrc" eq "$hrc:$([ -d "$hk_p" ] && echo kept)" "1:kept"
+hk_remove "$hk_p" bash "GU_WTF_CONFIG=$hk/cfg-wt.yaml"
+ck "worktrees_dir .wt: removal under .wt works" "rc=$hrc se=$hse" eq "$hrc:$([ -d "$hk_p" ] && echo kept || echo gone)" "0:gone"
+
+# ---- the full round trip through both hooks under /bin/bash, branch kept with its commit
+hk_repo rt
+hk_create round-trip "$hk/rt" /bin/bash
+hk_p="$hso"
+hk_gt -C "$hk_p" commit -q --allow-empty -m "work on the branch"
+hk_tip=$(git -C "$hk_p" rev-parse HEAD)
+hk_remove "$hk_p" /bin/bash
+ck "round trip: removed, and the branch still holds its commit" "rc=$hrc se=$hse" eq "$hrc:$(git -C "$hk/rt" rev-parse round-trip)" "0:$hk_tip"
+hk_create round-trip "$hk/rt" /bin/bash
+ck "round trip: creating the name again attaches the kept branch at its tip" "rc=$hrc se=$hse" eq "$hrc:$(git -C "$hso" rev-parse HEAD)" "0:$hk_tip"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
