@@ -3193,17 +3193,17 @@ ck "the plugin README lists six skills in the layout" "" grep -qF 'start, plan, 
 blocks=$(grep -c '^```mermaid$' "$SPREADME")
 ck "the plugin README has two mermaid blocks" "$blocks" eq "$blocks" 2
 sl_block=$(awk '/^```mermaid$/{n++; inb=1; next} /^```$/{inb=0} inb && n==2' "$SPREADME")
-ck "the second mermaid block is the status line flowchart" "" sh -c 'printf "%s\n" "$1" | grep -q "^flowchart TD$"' _ "$sl_block"
+ck "the second mermaid block is the status line flowchart" "" sh -c 'printf "%s\n" "$1" | grep "^flowchart TD$" >/dev/null' _ "$sl_block"
 miss=""
 for id in A B C D E F G H I J K L; do
-  printf '%s\n' "$sl_block" | grep -qE "(^|[ >])$id[\[{]|--> $id\$|--> $id " || miss="$miss $id"
+  printf '%s\n' "$sl_block" | grep -E "(^|[ >])${id}[\[{]|--> ${id}\$|--> ${id} " >/dev/null || miss="$miss $id"
 done
 ck "the status line flowchart has nodes A to L" "missing:$miss" test -z "$miss"
 miss=""
 for lbl in 'statusline-install.sh --status' 'install: copy files, set statusLine' 'current: say so, change nothing' \
            'stale: refresh the copied files' 'refuse: show it, point at /gu-wtf:statusline' \
            'AskUserQuestion: compose, replace or keep' 'install with --compose' 'install with --replace' 'change nothing'; do
-  printf '%s\n' "$sl_block" | grep -qF -- "$lbl" || miss="$miss [$lbl]"
+  printf '%s\n' "$sl_block" | grep -F -- "$lbl" >/dev/null || miss="$miss [$lbl]"
 done
 ck "the status line flowchart carries the plan's labels" "missing:$miss" test -z "$miss"
 # Mermaid cannot be parsed here (no mmdc): every node label and edge label must be quoted, and no label is empty.
