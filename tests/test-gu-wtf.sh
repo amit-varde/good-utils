@@ -3165,6 +3165,111 @@ for w in "next status line update" "trusted" disableAllHooks allowManagedHooksOn
 done
 ck "statusline: tells the user how to undo" "" grep -qF -- '--uninstall' "$SLF"
 
+echo "docs: status line"
+SPREADME="$PLUGIN/README.md"
+SGUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"
+SRREADME="$REPO/README.md"
+SDOCS3="$SPREADME $SGUIDE $SRREADME"
+
+# --- the plugin README -------------------------------------------------------
+ck "the plugin README has a Status line section" "" grep -q '^## Status line$' "$SPREADME"
+miss=""
+for w in 'statusline.sh' 'statusline-install.sh' '/gu-wtf:statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
+         'statusline_bar_width' 'previous-statusline.json' 'statusline-compose.sh' 'settings.json.bak.<timestamp>' \
+         'CLAUDE_CONFIG_DIR' 'disableAllHooks' 'allowManagedHooksOnly' '300 ms' 'workspace trust' '5h limit'; do
+  grep -qF -- "$w" "$SPREADME" || miss="$miss [$w]"
+done
+ck "the plugin README names the status line scripts, flag, files and facts" "missing:$miss" test -z "$miss"
+ck "the plugin README shows the example line" "" grep -qF '[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s | 5h limit 18%' "$SPREADME"
+ck "the plugin README says Pro, Max and Ultra" "" sh -c 'grep -qF "Pro, Max and Ultra" "$1"' _ "$SPREADME"
+ck "the plugin README says the cost is an estimate" "" grep -qi 'estimate' "$SPREADME"
+ck "the plugin README says the status line is one python3 start per update" "" grep -qF 'one `python3` start per update' "$SPREADME"
+ck "the plugin README says compose keeps the first line" "" grep -qi 'first line' "$SPREADME"
+ck "the plugin README says uninstall restores the saved line" "" grep -qi 'puts the saved `statusLine` back' "$SPREADME"
+ck "the plugin README has a skills row for statusline" "" grep -q '^| `statusline` |' "$SPREADME"
+ck "the plugin README lists six skills in the layout" "" grep -qF 'start, plan, ask, spawn, close, statusline' "$SPREADME"
+
+# The status line flowchart: a second mermaid block that carries every node id of plan 3.15.
+blocks=$(grep -c '^```mermaid$' "$SPREADME")
+ck "the plugin README has two mermaid blocks" "$blocks" eq "$blocks" 2
+sl_block=$(awk '/^```mermaid$/{n++; inb=1; next} /^```$/{inb=0} inb && n==2' "$SPREADME")
+ck "the second mermaid block is the status line flowchart" "" sh -c 'printf "%s\n" "$1" | grep -q "^flowchart TD$"' _ "$sl_block"
+miss=""
+for id in A B C D E F G H I J K L; do
+  printf '%s\n' "$sl_block" | grep -qE "(^|[ >])$id[\[{]|--> $id\$|--> $id " || miss="$miss $id"
+done
+ck "the status line flowchart has nodes A to L" "missing:$miss" test -z "$miss"
+miss=""
+for lbl in 'statusline-install.sh --status' 'install: copy files, set statusLine' 'current: say so, change nothing' \
+           'stale: refresh the copied files' 'refuse: show it, point at /gu-wtf:statusline' \
+           'AskUserQuestion: compose, replace or keep' 'install with --compose' 'install with --replace' 'change nothing'; do
+  printf '%s\n' "$sl_block" | grep -qF -- "$lbl" || miss="$miss [$lbl]"
+done
+ck "the status line flowchart carries the plan's labels" "missing:$miss" test -z "$miss"
+# Mermaid cannot be parsed here (no mmdc): every node label and edge label must be quoted, and no label is empty.
+unq=$(printf '%s\n' "$sl_block" | sed -n '2,$p' | sed -e 's/"[^"]*"//g' | grep -E '\[[^]]|\{[^}]|\|[^|]+\|' || true)
+ck "every label in the status line flowchart is quoted" "$unq" test -z "$unq"
+ck "the status line flowchart has eleven edges" "" eq "$(printf '%s\n' "$sl_block" | grep -c -- '-->')" 11
+
+# --- the guide ---------------------------------------------------------------
+ck "the guide has a status line chapter" "" grep -q '^## The status line$' "$SGUIDE"
+miss=""
+for w in 'statusline-install.sh' '/gu-wtf:statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
+         'allowManagedHooksOnly' '300 ms' 'previous-statusline.json' 'first line'; do
+  grep -qF -- "$w" "$SGUIDE" || miss="$miss [$w]"
+done
+ck "the guide's status line chapter names the script, entry points and facts" "missing:$miss" test -z "$miss"
+ck "the guide has a mermaid block for the status line" "" sh -c '[ "$(grep -c "^\`\`\`mermaid$" "$1")" -ge 3 ]' _ "$SGUIDE"
+for q in 'Why not `jq`' 'Why does `claude plugin install` not turn the status line on?' \
+         'Why is there a copy of the scripts under the config folder?' 'What does compose do to a status line that prints several lines?'; do
+  ck "the guide's FAQ has: $q" "" grep -qF -- "**$q" "$SGUIDE"
+done
+ck "the guide says compose keeps only the first line" "" grep -qF 'loses every line after the' "$SGUIDE"
+ck "the guide says the docs list no way for a plugin to set statusLine" "" grep -qF 'lists no way for a' "$SGUIDE"
+ck "the guide counts eight settings keys" "" grep -qF 'lists the eight keys' "$SGUIDE"
+
+# --- the root README ---------------------------------------------------------
+ck "the root README names /gu-wtf:statusline" "" grep -qF '/gu-wtf:statusline' "$SRREADME"
+ck "the root README skills table has a statusline row" "" grep -q '^| `statusline` |' "$SRREADME"
+ck "the root README mentions setup.sh --statusline" "" sh -c 'grep -qF -e "--statusline" "$1"' _ "$SRREADME"
+
+# --- links, hygiene ----------------------------------------------------------
+sl_bad_links() { # FILE: print each relative link (anchors dropped) that does not resolve
+  local f="$1" dir link target
+  dir=$(dirname "$f")
+  grep -oE '\]\([^)]+\)' "$f" | sed -e 's/^](//' -e 's/)$//' | while IFS= read -r link; do
+    case $link in http://*|https://*|mailto:*|\#*) continue ;; esac
+    target=${link%%#*}
+    [ -n "$target" ] || continue
+    [ -e "$dir/$target" ] || printf '%s\n' "$link"
+  done
+}
+for f in $SDOCS3; do
+  b=$(sl_bad_links "$f" | tr '\n' ' ')
+  ck "every relative link in ${f#"$REPO"/} resolves (status line)" "$b" test -z "$b"
+done
+# In-page anchors that the status line text adds must match a heading.
+miss=""
+for a in status-line uninstall-and-rollback; do
+  h=$(printf '%s' "$a" | tr '-' ' ')
+  grep -qiE "^#{2,3} $h\$" "$SPREADME" || miss="$miss $a"
+done
+ck "the plugin README's new in-page anchors match a heading" "missing:$miss" test -z "$miss"
+ck "the guide's anchor #the-status-line matches a heading" "" grep -q '^## The status line$' "$SGUIDE"
+
+for f in $SDOCS3; do
+  n=$(grep -c '^```' "$f")
+  ck "code fences pair up in ${f#"$REPO"/} (status line)" "$n fences" test $((n % 2)) -eq 0
+done
+banned=$(printf 'move%sout' ' ')
+ck "no document holds the banned phrase (status line)" "" sh -c '! grep -qF "$1" "$2" "$3" "$4"' _ "$banned" $SDOCS3
+ck "no document holds a personal path (status line)" "" sh -c '! grep -qE "/Users/[A-Za-z]|/home/[a-z]" "$@"' _ $SDOCS3
+ck "no document holds an email address (status line)" "" sh -c '! grep -qE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "$@"' _ $SDOCS3
+# The /gu-<name> guard of tests/test-gu-docs.sh, applied to the three files.
+sl_old=$(for f in $SDOCS3; do sed -E 's#/gu-wtf:[a-z][a-z-]*##g' "$f" | grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]'; done | head -3 | tr '\n' ' ')
+ck "no document uses the old /gu-<name> spelling or a /gu-wtf:<placeholder>" "$sl_old" test -z "$sl_old"
+ck "no /gu-wtf:<skill> placeholder is written" "" sh -c '! grep -qF "/gu-wtf:<" "$@"' _ $SDOCS3
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]

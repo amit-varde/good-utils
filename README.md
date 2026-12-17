@@ -39,7 +39,8 @@ claude plugin install gu-wtf@gu
 
 Or let [setup.sh](setup.sh) do it: it installs the marketplace and every plugin in it at user scope, and
 when they are already installed it offers to upgrade them (`--upgrade` takes the offer without asking,
-`--dry-run` prints every command and runs none, `--uninstall` removes them).
+`--dry-run` prints every command and runs none, `--uninstall` removes them). `--statusline` also installs the
+gu-wtf status line, or refreshes a stale copy, and never replaces a status line you already have.
 
 ```bash
 ./setup.sh
@@ -99,6 +100,7 @@ The [plugin README](plugins/gu-wtf/README.md) and the
 | `ask` | Starts a child session cut from this branch's tip; it commits and never pushes |
 | `spawn` | Starts an independent session in its own worktree, from the default branch |
 | `close` | Archives a finished session and, after one question, removes its worktree and branch |
+| `statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu-wtf:statusline`) |
 
 ## Safety
 

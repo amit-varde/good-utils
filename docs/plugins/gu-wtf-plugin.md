@@ -36,6 +36,8 @@ From a checkout, `./setup.sh` installs the marketplace and every plugin in it at
 already installed it offers to upgrade it. `./setup.sh --dry-run` (or `-n`) prints every command and runs none;
 `--upgrade` takes the offered upgrades without asking; `--no-upgrade` never offers one; `--only gu-wtf` limits it to
 this plugin. Restart your Claude Code sessions afterwards: a running session does not pick up an install or an update.
+`./setup.sh --statusline` also installs the status line (see [The status line](#the-status-line)); it is not part of
+a plain `./setup.sh`.
 
 ## The name
 
@@ -160,6 +162,86 @@ it as merged, so `git branch -D` is used, and only when the pull request is `MER
 local tip; the question says so. The remote branch is deleted only when the branch has an upstream, and the
 question names it. A child's branch has no upstream, because children never push.
 
+## The status line
+
+gu-wtf also ships a status line for Claude Code: the one line at the bottom of the window.
+
+```text
+[Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s | 5h limit 18%
+```
+
+It shows the model, the session cost, how full the context window is (a bar and a percentage), the session's
+running time and, when Claude Code reports it, how much of the 5-hour usage limit is used. The cost is
+Claude Code's client-side estimate. The last part appears only when Claude Code sends the limit, which its
+documentation says it does for claude.ai Pro, Max and Ultra subscribers after the first response of a session.
+The plugin README has the field-by-field table.
+
+### Getting it
+
+You choose; nothing installs it for you.
+
+- `/gu-wtf:statusline` is the guided way. It only runs when you type it. It looks at your settings, shows the
+  change it would make, asks, and installs.
+- `./setup.sh --statusline` is the scripted way, in the same single question as the plugin upgrades.
+
+Both call one script, `scripts/statusline-install.sh`, so they cannot disagree. The skill sorts your situation into
+one of three states:
+
+| State | Meaning | What the skill does |
+|---|---|---|
+| none | `settings.json` has no `statusLine` | Asks once, then installs |
+| ours | The `statusLine` is the one this plugin wrote | Says it is current, or, when the plugin was updated since, offers to refresh the copies |
+| other | You already have a `statusLine` | One question: compose, replace or keep |
+
+`setup.sh --statusline` handles none and ours the same way. For other it refuses, shows your status line and tells
+you to run `/gu-wtf:statusline`: a script that asks one yes-or-no question is the wrong place to decide how two
+status lines should live together.
+
+```mermaid
+flowchart TD
+  A["/gu-wtf:statusline or setup.sh --statusline"] --> B["statusline-install.sh --status"]
+  B --> C{"statusLine in settings.json"}
+  C -->|"none"| D["install: copy files, set statusLine"]
+  C -->|"ours, files equal"| E["current: say so, change nothing"]
+  C -->|"ours, files differ"| F["stale: refresh the copied files"]
+  C -->|"other"| G{"which entry point"}
+  G -->|"setup.sh"| H["refuse: show it, point at /gu-wtf:statusline"]
+  G -->|"skill"| I["AskUserQuestion: compose, replace or keep"]
+  I -->|"compose"| J["install with --compose"]
+  I -->|"replace"| K["install with --replace"]
+  I -->|"keep"| L["change nothing"]
+```
+
+### Compose, replace or keep
+
+- **Compose** (the recommended answer) keeps your status line and appends ours: `<your first line> | <our line>`.
+  Your saved command runs through a small wrapper with the same input Claude Code gives ours. Only the first
+  line of its output is kept (cut at 500 characters), so a multi-line status line loses every line after the
+  first. If your command fails, prints nothing or takes longer than 2 seconds, only our line is shown.
+- **Replace** swaps yours for ours. Your `statusLine` is saved and comes back on uninstall.
+- **Keep** changes nothing.
+
+### What it changes, and how to undo it
+
+| State | Lives in | Changed by | Rolled back by |
+|---|---|---|---|
+| The status line scripts | `<config dir>/gu-wtf/` | `statusline-install.sh` only | `statusline-install.sh --uninstall` |
+| The `statusLine` key | `<config dir>/settings.json` | `statusline-install.sh` only | `--uninstall` restores the saved key, or removes ours; or copy the newest backup back |
+| Your previous status line | `<config dir>/gu-wtf/previous-statusline.json` | `--compose` and `--replace` | `--uninstall` puts it back |
+| Backups | `<config dir>/settings.json.bak.<timestamp>` | made before every change | kept; delete them yourself |
+
+`<config dir>` is `$CLAUDE_CONFIG_DIR` when set and `$HOME/.claude` otherwise. The installer changes one key of one
+file and nothing else in it; a `settings.json` that is not a JSON object is refused and left alone. It stores
+your existing command but never runs it, and it uses no network. `./setup.sh --uninstall --statusline` and
+`claude plugin uninstall gu-wtf@gu` are different things: the first removes the status line, the second removes the
+plugin and leaves the status line's copies in place (they are outside the plugin, and they keep working).
+
+### Facts about Claude Code's status line
+
+From its documentation: the status line stays blank until the workspace is trusted; `disableAllHooks` or
+`allowManagedHooksOnly` can stop a status line you set yourself from running; a changed setting takes effect without
+a restart; and updates are debounced at 300 ms. Each update starts `python3` once.
+
 ## Failure modes and recovery
 
 | What goes wrong | State left behind | Recovery |
@@ -173,6 +255,10 @@ question names it. A child's branch has no upstream, because children never push
 | `close` finds unmerged or unpushed work | Nothing | Merge the branch into its parent, or push it after your yes, then close again |
 | The sandbox blocks a git command that writes under `.git/worktrees` | Possibly nothing, possibly the step before it | The skill prints the exact command; run it outside the sandbox with your approval, and continue |
 | A session is stopped part way | Whatever was already printed or done: a title, a renamed local branch, a worktree | Run the skill again: it starts from the facts (`wtf-state.sh`, `git status`) |
+| `statusline-install.sh` is stopped after copying files | Unused files in `<config dir>/gu-wtf/`, the old `settings.json` | Run the same command again; every step is idempotent |
+| `settings.json` is not valid JSON | Nothing; the installer prints `file:line: reason` | Fix the file, run again |
+| The status line stays blank | Nothing | Trust the workspace; check `disableAllHooks` and `allowManagedHooksOnly`; run `statusline-install.sh --status` |
+| The status line runs old code after a plugin update | Old copies in `<config dir>/gu-wtf/` | `--status` says `stale`; run `/gu-wtf:statusline` or `./setup.sh --statusline` |
 
 Hooks and skills never use `--force`, `--no-verify`, `reset --hard` or `git clean`.
 
@@ -186,6 +272,8 @@ Hooks and skills never use `--force`, `--no-verify`, `reset --hard` or `git clea
   deletes a branch.
 - Every session the plugin starts uses the `default` permission mode, and the mode guard forbids raising it
   without a question that names the target mode (see the plugin README).
+- The status line installer changes one key of one settings file after making a timestamped backup, uses no
+  network, and runs only when you ask: through `/gu-wtf:statusline`, which asks first, or `./setup.sh --statusline`.
 - A child session commits on its own branch and never pushes. gu-wtf writes no pull request and no remote ref
   without a question that names it.
 - Revocation: `claude plugin uninstall gu-wtf@gu`, or `./setup.sh --uninstall` from a checkout. Claude Code then
@@ -201,6 +289,7 @@ State, and who changes it:
 | The name rule | `scripts/naming.sh` | the plugin's developers | the plugin version |
 | Settings | `wtf.yaml`, three levels | developers and you | edit the file |
 | The install | `~/.claude` (user scope) | `setup.sh` or `/plugin` | `setup.sh --uninstall` |
+| The status line | `<config dir>/gu-wtf/` and the `statusLine` key of `<config dir>/settings.json` | `statusline-install.sh` only | `statusline-install.sh --uninstall` |
 | Plans | the plans directory | `start` | git |
 
 ## FAQ
@@ -225,7 +314,7 @@ The hook warns on stderr when the file exists.
 branch splits it from its pull request; deleting a pull request's head branch closes the pull request.
 
 **Where do I change a setting?** Put only that key in `${CLAUDE_PLUGIN_DATA}/wtf.yaml` (it survives a plugin
-update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the seven keys and the lookup order.
+update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the eight keys and the lookup order.
 
 **Why is `spawn` on my PATH?** The plugin's `bin/` is on the PATH of Claude's Bash tool while the plugin is
 enabled. It comes after your own PATH, so it never shadows a tool you have, but a `spawn` of yours shadows
@@ -234,7 +323,27 @@ ours: use `/gu-wtf:spawn` or the script's full path. `wt-new` is the same progra
 **Does it work without the desktop app?** The naming, the hooks, `spawn` and `wtf-state.sh` do. The skills that
 start or close sessions print the `claude` command for you to run instead of running it.
 
-**How do I turn it off?** `claude plugin disable gu-wtf@gu` for a while, `claude plugin uninstall gu-wtf@gu` for good.
+**Why not `jq`, like most status line recipes?** The plugin has no `jq` dependency: every JSON read in it goes
+through `scripts/hook-json.sh`, which uses `python3`, a tool the hooks already need. The status line reads all its
+fields in one call, so a refresh costs one `python3` start.
+
+**Why does `claude plugin install` not turn the status line on?** Claude Code's documentation lists no way for a
+plugin to set the `statusLine` setting for you, and a status line a plugin set silently could compete with your own.
+So you opt in, with `/gu-wtf:statusline` or `./setup.sh --statusline`.
+
+**Why is there a copy of the scripts under the config folder?** A plugin's install folder changes with each version,
+so a `statusLine` command that pointed into it would break at the next update. The installer copies the two scripts to
+`<config dir>/gu-wtf/` and points the command there. The cost is that the copy goes stale after an update:
+`statusline-install.sh --status` reports it and the skill or `setup.sh --statusline` refreshes it.
+
+**What does compose do to a status line that prints several lines?** It keeps only the first line of the old one, cut
+at 500 characters, and puts ours after it on the same line. If you want every line of the old one, choose Keep.
+
+**Is the cost on the status line my bill?** No. It is Claude Code's client-side estimate for the session. The
+script only formats the number Claude Code sends and makes no network call.
+
+**How do I turn it off?** `claude plugin disable gu-wtf@gu` for a while, `claude plugin uninstall gu-wtf@gu` for good. Neither touches the status line; remove that with
+`./setup.sh --uninstall --statusline` or `statusline-install.sh --uninstall`.
 
 Compatibility: whether a given Claude Code version accepts a worktree that a `WorktreeCreate` hook creates is
 covered under Development in the [plugin README](../../plugins/gu-wtf/README.md#development).
