@@ -1236,6 +1236,166 @@ newer=$(find "$ro/.git" -newer "$st/marker" 2>/dev/null)
 ck "no command touched any file under the git dir" "newer: $newer" eq "$newer" ""
 ck "refs, config, HEAD and the index are unchanged" "" eq "$before_sum" "$(sum_of)"
 
+echo "skills"
+SK="$PLUGIN/skills"
+SKILLS="start plan ask spawn close"
+GUARD_FILE="$PLUGIN/config/mode-guard.txt"
+GUARD_TEXT='MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app'"'"'s approval card is a second gate, not a replacement for that question.'
+
+# fm_get FILE KEY: the raw value of a top-level frontmatter key (between the first two --- lines).
+fm_get() {
+  awk -v k="$2" '
+    NR == 1 { if ($0 != "---") exit 1; next }
+    $0 == "---" { exit }
+    index($0, k ": ") == 1 { print substr($0, length(k) + 3); exit }
+  ' "$1"
+}
+# fm_closed FILE: the frontmatter opens on line 1 and closes with a second --- line.
+fm_closed() { [ "$(sed -n 1p "$1")" = "---" ] && [ "$(sed -n '2,$p' "$1" | grep -c -m1 '^---$')" = 1 ]; }
+# yaml_scalar_ok VALUE: a one-line scalar that is safely quoted: either one pair of double quotes with
+# no quote inside, or a plain scalar with no ": ", no " #" and no leading indicator character.
+yaml_scalar_ok() {
+  local v="$1"
+  [ -n "$v" ] || return 1
+  case "$v" in
+    \"*) case "$v" in *\") ;; *) return 1 ;; esac
+         local inner="${v#\"}"; inner="${inner%\"}"
+         case "$inner" in *\"*) return 1 ;; esac
+         return 0 ;;
+    \'*|\[*|\{*|\&*|\**|\!*|\|*|\>*|\%*|\@*|\`*) return 1 ;;
+  esac
+  case "$v" in *": "*|*" #"*) return 1 ;; esac
+  return 0
+}
+unquote() { local v="$1"; v="${v#\"}"; v="${v%\"}"; printf '%s' "$v"; }
+# last_para_is_guard FILE: the file ends with the guard file's content verbatim, nothing after it, as its own paragraph.
+last_para_is_guard() {
+  local f="$1" n
+  n=$(wc -c < "$GUARD_FILE" | tr -d ' ')
+  [ "$(tail -c "$n" "$f")" = "$(cat "$GUARD_FILE")" ] || return 1
+  [ "$(tail -c "$n" "$f" | od -An -c | tr -d ' \n')" = "$(od -An -c "$GUARD_FILE" | tr -d ' \n')" ] || return 1
+  # the line before the guard line is blank (it is a paragraph of its own)
+  [ -z "$(tail -n 2 "$f" | head -n 1)" ]
+}
+# strip_guard FILE: the file without the guard line.
+strip_guard() { grep -vxF "$GUARD_TEXT" "$1"; }
+
+echo "skills: layout and frontmatter"
+for s in $SKILLS; do
+  f="$SK/$s/SKILL.md"
+  ck "$s: SKILL.md exists" "$f" test -f "$f"
+  [ -f "$f" ] || continue
+  ck "$s: frontmatter opens on line 1 and closes" "" fm_closed "$f"
+  ck "$s: frontmatter name equals the directory" "'$(fm_get "$f" name)'" eq "$(fm_get "$f" name)" "$s"
+  desc=$(fm_get "$f" description)
+  ck "$s: description is not empty" "" test -n "$desc"
+  ck "$s: description is one safely quoted YAML scalar" "$desc" yaml_scalar_ok "$desc"
+  wtu=$(fm_get "$f" when_to_use)
+  total=$(( ${#desc} + ${#wtu} ))
+  ck "$s: description + when_to_use under 1536 characters" "$total" test "$total" -lt 1536
+  hint=$(fm_get "$f" argument-hint)
+  ck "$s: argument-hint is safely quoted" "$hint" yaml_scalar_ok "$hint"
+  dmi=$(fm_get "$f" disable-model-invocation)
+  case "$s" in
+    ask) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
+    *)   ck "$s: model-invocable (no disable-model-invocation)" "'$dmi'" eq "$dmi" "" ;;
+  esac
+  # no field outside the documented set slipped in
+  extra=$(awk 'NR>1 && $0=="---"{exit} NR>1 && /^[A-Za-z-]+:/{sub(/:.*/,""); print}' "$f" | grep -vxE 'name|description|argument-hint|disable-model-invocation' || true)
+  ck "$s: only name, description, argument-hint, disable-model-invocation in frontmatter" "$extra" test -z "$extra"
+done
+if python3 -I -c 'import yaml' 2>/dev/null; then
+  for s in $SKILLS; do
+    ck "$s: frontmatter parses as YAML (PyYAML)" "" python3 -I -c '
+import sys, yaml
+t = open(sys.argv[1]).read().split("---\n")
+d = yaml.safe_load(t[1])
+assert isinstance(d, dict) and d["name"] == sys.argv[2] and str(d["description"]).strip()
+' "$SK/$s/SKILL.md" "$s"
+  done
+else
+  echo "  skip YAML parse (PyYAML is not installed; the scalar check above covers quoting)"
+fi
+
+echo "skills: claude plugin validate"
+if command -v claude >/dev/null 2>&1; then
+  vout=$(cd "$REPO" && claude plugin validate plugins/gu-wtf 2>&1)
+  for s in $SKILLS; do
+    ck "claude plugin validate lists skill gu-wtf:$s" "" has "$vout" "skills: gu-wtf:$s"
+  done
+elif [ -n "${CI:-}" ]; then
+  ck "claude CLI is on PATH in CI" "validate cannot be skipped when CI is set" false
+else
+  echo "  skip claude plugin validate (no claude CLI on PATH)"
+fi
+
+echo "skills: plan is an alias"
+plan="$SK/plan/SKILL.md"
+ck "plan says it is an alias" "" grep -qi 'alias' "$plan"
+ck "plan names /gu-wtf:start" "" grep -q '/gu-wtf:start' "$plan"
+ck "plan has no alias field in frontmatter" "" test -z "$(fm_get "$plan" alias)"
+
+echo "skills: mode guard"
+ck "mode-guard.txt is exactly the one paragraph and a final newline" "" \
+  eq "$(od -An -c "$GUARD_FILE" | tr -d ' \n')" "$(printf '%s\n' "$GUARD_TEXT" | od -An -c | tr -d ' \n')"
+ck "mode-guard.txt is a single line" "" eq "$(wc -l < "$GUARD_FILE" | tr -d ' ')" 1
+for s in start plan ask spawn; do
+  ck "$s: ends with the mode guard, verbatim, as its last paragraph" "" last_para_is_guard "$SK/$s/SKILL.md"
+done
+for s in start ask spawn; do
+  ck "$s: tells Claude to append the guard to every brief" "" grep -q 'MODE GUARD paragraph' "$SK/$s/SKILL.md"
+  ck "$s: starts children with permission_mode \"default\"" "" grep -q 'permission_mode: "default"' "$SK/$s/SKILL.md"
+done
+for s in $SKILLS; do
+  hits=$(strip_guard "$SK/$s/SKILL.md" | grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' || true)
+  ck "$s: no elevated permission mode outside the guard text" "$hits" test -z "$hits"
+done
+ck "plugin CONVENTIONS.md has no elevated permission mode" "" \
+  test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$PLUGIN/CONVENTIONS.md" || true)"
+
+echo "skills: scripts the skills name"
+for s in $SKILLS; do
+  names=$(grep -oE 'scripts/[A-Za-z0-9._-]+' "$SK/$s/SKILL.md" | sed 's#^scripts/##' | sort -u)
+  for n in $names; do
+    ck "$s: scripts/$n exists" "plugins/gu-wtf/scripts/$n (written in parallel; may not exist yet)" test -f "$PLUGIN/scripts/$n"
+  done
+done
+for sub in fork-check close-check cwd-kind; do
+  ck "wtf-state.sh subcommand $sub is named by a skill" "" grep -rq -- "wtf-state.sh\" $sub" "$SK"
+done
+bad_sub=$(grep -rhoE 'wtf-state\.sh" [a-z-]+' "$SK" | sed 's/.*" //' | sort -u | grep -vxE 'fork-check|close-check|cwd-kind' || true)
+ck "skills call only the documented wtf-state.sh subcommands" "$bad_sub" test -z "$bad_sub"
+bad_nm=$(grep -rhoE 'naming\.sh" [a-z-]+' "$SK" | sed 's/.*" //' | sort -u | grep -vxE 'slug|check' || true)
+ck "skills call only the documented naming.sh subcommands" "$bad_nm" test -z "$bad_nm"
+
+echo "skills: quoting of \${CLAUDE_PLUGIN_ROOT} in commands"
+for f in "$SK"/*/SKILL.md "$PLUGIN/CONVENTIONS.md"; do
+  rel="${f#$PLUGIN/}"
+  total=$(grep -o '\${CLAUDE_PLUGIN_ROOT}/scripts/' "$f" | wc -l | tr -d ' ')
+  good=$(grep -oE '"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9._-]+"' "$f" | wc -l | tr -d ' ')
+  ck "$rel: every \${CLAUDE_PLUGIN_ROOT}/scripts/ use is a double-quoted path ($good of $total)" "" eq "$good" "$total"
+done
+
+echo "skills: wording and hygiene"
+for s in $SKILLS; do
+  ck "$s: never contains the legacy start phrase" "" test -z "$(grep -il 'move out' "$SK/$s/SKILL.md" || true)"
+done
+ck "no skill or plugin doc contains the legacy start phrase" "" test -z "$(grep -rli 'move out' "$SK" "$PLUGIN/CONVENTIONS.md" || true)"
+ck "start accepts the legacy phrase from a config file, never inline" "" grep -q 'legacy-start-phrase.txt' "$SK/start/SKILL.md"
+ck "start never asks whether to leave plan mode" "" grep -q 'Never ask whether to leave plan mode' "$SK/start/SKILL.md"
+for ph in "start building" "build it" "go build" "exit plan mode" "go ahead"; do
+  ck "start lists the start phrase '$ph'" "" grep -qF "\`$ph\`" "$SK/start/SKILL.md"
+done
+ck "start asks the exact name question" "" grep -qF 'What would you like to name this claude session?' "$SK/start/SKILL.md"
+ck "start and ask cut children from the parent's branch tip (source_branch)" "" \
+  sh -c 'grep -q "source_branch: <the parent" "$1" && grep -q "source_branch: <the parent" "$2"' sh "$SK/start/SKILL.md" "$SK/ask/SKILL.md"
+ck "spawn uses no source_branch" "" grep -qF 'NO `source_branch`' "$SK/spawn/SKILL.md"
+ck "close removes a worktree without --force" "" grep -qF 'never `--force`' "$SK/close/SKILL.md"
+ck "close names gh pr list --head with headRefOid" "" grep -qF -- '--json number,state,mergedAt,headRefOid' "$SK/close/SKILL.md"
+ck "close takes branch and path from get_session" "" grep -q 'get_session' "$SK/close/SKILL.md"
+pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' "$PLUGIN/skills" "$PLUGIN/CONVENTIONS.md" "$PLUGIN/config/mode-guard.txt" || true)
+ck "no personal path or email in the skills, CONVENTIONS.md or mode-guard.txt" "$pers" test -z "$pers"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
