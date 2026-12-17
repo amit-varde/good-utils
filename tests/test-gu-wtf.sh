@@ -330,6 +330,264 @@ ck "claude not on PATH: a dry run still works (exit 0)" "rc=$rc $out" eq "$rc:$o
 out=$(PATH="$T/nobin" "$T/nobin/bash" "$SPAWN" '!!!' 2>&1 >/dev/null); rc=$?
 ck "claude not on PATH and an empty slug: exit 1 (the title is checked first)" "rc=$rc" eq "$rc" 1
 
+echo "hook-json"
+HJ="$PLUGIN/scripts/hook-json.sh"
+HJT="$T/hj"; mkdir -p "$HJT"
+HJ_PY=$(bash "$HJ" python 2>/dev/null)
+
+# hj_get_case JSON KEY EXPECTED_RC EXPECTED_STDOUT: the CLI, under each bash.
+hj_get_case() {
+  local sh out rc
+  for sh in $BASHES; do
+    out=$(printf '%s' "$1" | "$sh" "$HJ" get "$2" 2>/dev/null); rc=$?
+    ck "get $2 of $(printf '%q' "$1") -> $3 ($sh)" "rc=$rc out='$out'" eq "$rc:$out" "$3:$4"
+  done
+}
+hj_get_case '{"s":"hello","n":42}' s 0 "hello"
+hj_get_case '{"s":"hello","n":42}' n 0 "42"
+hj_get_case '{"f":1.5}' f 0 "1.5"
+hj_get_case '{"t":true,"f":false}' t 0 "true"
+hj_get_case '{"t":true,"f":false}' f 0 "false"
+hj_get_case '{"e":""}' e 0 ""
+hj_get_case '{"a":1}' missing 1 ""
+hj_get_case '{"a":null}' a 1 ""
+hj_get_case '{"o":{"k":"v"}}' o 1 ""
+hj_get_case '{"o":{"k":"v"}}' k 1 ""
+hj_get_case '{"l":[1,2]}' l 1 ""
+hj_get_case '[{"a":"x"}]' a 1 ""
+hj_get_case '"a"' a 1 ""
+hj_get_case '42' a 1 ""
+hj_get_case '{"a":NaN}' a 1 ""
+hj_get_case 'not json at all' a 1 ""
+hj_get_case '{"a":"x"' a 1 ""
+hj_get_case '' a 1 ""
+hj_get_case '   ' a 1 ""
+hj_get_case '{"hook_event_name":"WorktreeCreate","name":"x","cwd":"/p","session_id":"s"}' name 0 "x"
+hj_get_case '{"hook_event_name":"WorktreeCreate","name":"x","cwd":"/p","session_id":"s"}' cwd 0 "/p"
+
+echo "hook-json: awkward values survive"
+hj_get_case '{"a":"line1\nline2"}' a 0 $'line1\nline2'
+hj_get_case '{"a":"say \"hi\""}' a 0 'say "hi"'
+hj_get_case '{"a":"back\\slash"}' a 0 'back\slash'
+hj_get_case '{"a":"tab\there"}' a 0 $'tab\there'
+hj_get_case '{"a":"caf\u00e9 \u65e5\u672c"}' a 0 $'caf\xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac'
+hj_get_case "$(printf '{"a":"caf\303\251"}')" a 0 $'caf\xc3\xa9'
+hj_get_case '{"a":"\ud83d\ude00"}' a 0 $'\xf0\x9f\x98\x80'
+hj_get_case '{"a":"$(touch pwned)"}' a 0 '$(touch pwned)'
+hj_get_case '{"a":"`touch pwned`; touch pwned"}' a 0 '`touch pwned`; touch pwned'
+hj_get_case '{"$(touch pwned)":"v"}' '$(touch pwned)' 0 "v"
+hj_get_case '{"a b":"v"}' 'a b' 0 "v"
+hj_get_case '{"":"empty key"}' '' 0 "empty key"
+printf '%s' '{"a":"x\ny"}' | bash "$HJ" get a > "$HJT/raw"
+printf 'x\ny\n' > "$HJT/raw.want"
+ck "get ends the value with exactly one newline" "$(od -c "$HJT/raw" | head -2)" cmp -s "$HJT/raw" "$HJT/raw.want"
+out=$(printf '%s' '{"a":"caf\u00e9"}' | LC_ALL=C bash "$HJ" get a)
+ck "get is independent of the locale (LC_ALL=C)" "'$out'" eq "$out" $'caf\xc3\xa9'
+long=$(printf 'x%.0s' $(seq 1 200000))
+out=$(printf '{"a":"%s"}' "$long" | bash "$HJ" get a)
+ck "get takes a 200000-character value" "${#out} characters" eq "${#out}" 200000
+
+# Nothing from the input is evaluated: run inside a clean directory and look for the file.
+mkdir -p "$HJT/inject"
+(
+  cd "$HJT/inject" || exit 1
+  for sh in $BASHES; do
+    printf '%s' '{"a":"$(touch pwned)","b":"`touch pwned`"}' | "$sh" "$HJ" get a >/dev/null
+    printf '%s' '{"a":"$(touch pwned)"}' | "$sh" "$HJ" get '$(touch pwned)' >/dev/null
+    "$sh" "$HJ" quote '$(touch pwned)' >/dev/null
+    "$sh" "$HJ" context '$(touch pwned)' '`touch pwned`' >/dev/null
+    HJ_INPUT='{"a":"$(touch pwned)"}' "$sh" -c '. "$1"; hj_get a; hj_valid' _ "$HJ" >/dev/null
+  done
+)
+ck "shell-looking input creates no file" "$(ls "$HJT/inject")" eq "$(ls "$HJT/inject")" ""
+
+echo "hook-json: valid"
+hj_valid_case() { # JSON EXPECTED_RC
+  local sh rc
+  for sh in $BASHES; do
+    printf '%s' "$1" | "$sh" "$HJ" valid 2>/dev/null; rc=$?
+    ck "valid $(printf '%q' "$1") -> $2 ($sh)" "rc=$rc" eq "$rc" "$2"
+  done
+}
+hj_valid_case '{}' 0
+hj_valid_case '{"a":[1,{"b":null}]}' 0
+hj_valid_case '[]' 1
+hj_valid_case '"s"' 1
+hj_valid_case 'null' 1
+hj_valid_case '{"a":' 1
+hj_valid_case '' 1
+hj_valid_case 'garbage' 1
+
+echo "hook-json: quote and context round-trip through json.loads"
+hj_text_case() { # LABEL TEXT
+  local sh out
+  for sh in $BASHES; do
+    out=$("$sh" "$HJ" quote "$2")
+    ck "quote $1 round-trips ($sh)" "$out" bash -c 'printf "%s" "$1" | HJ_WANT="$2" HJ_KIND=quote "$4" -I -c "$3"' _ "$out" "$2" \
+      'import json,os,sys; sys.exit(0 if json.loads(sys.stdin.buffer.read().decode()) == os.environb[b"HJ_WANT"].decode() else 1)' "$HJ_PY"
+    ck "quote $1 is one line ($sh)" "$out" eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 1
+    out=$("$sh" "$HJ" context SessionStart "$2")
+    ck "context $1 round-trips ($sh)" "$out" bash -c 'printf "%s" "$1" | HJ_WANT="$2" HJ_KIND=context "$4" -I -c "$3"' _ "$out" "$2" \
+      'import json,os,sys
+doc = json.loads(sys.stdin.buffer.read().decode())
+g = doc["hookSpecificOutput"]
+sys.exit(0 if list(doc) == ["hookSpecificOutput"] and g["hookEventName"] == "SessionStart" and g["additionalContext"] == os.environb[b"HJ_WANT"].decode() else 1)' "$HJ_PY"
+    ck "context $1 is one line ($sh)" "$out" eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 1
+  done
+}
+hj_text_case plain "hello world"
+hj_text_case empty ""
+hj_text_case quote 'say "hi"'
+hj_text_case backslash 'C:\dir\new'
+hj_text_case newline $'line1\nline2\n'
+hj_text_case tab-and-CR $'a\tb\rc'
+hj_text_case control-chars $'a\001b\037c\177d'
+hj_text_case unicode $'caf\xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac \xf0\x9f\x98\x80'
+hj_text_case shell-looking '$(touch pwned) `id` ${HOME}'
+hj_text_case html '</script><b>&amp;'
+hj_text_case json-looking '{"a":[1,2],"b":"\u0041"}'
+hj_text_case leading-dash '-n -e'
+hj_text_case percent '%s %d %q'
+
+out=$(bash "$HJ" quote 'a"b')
+ck "quote escapes a quote" "$out" eq "$out" '"a\"b"'
+out=$(bash "$HJ" quote $'caf\xc3\xa9')
+ck "quote keeps non-ASCII as UTF-8, not \\u escapes" "$out" eq "$out" $'"caf\xc3\xa9"'
+out=$(bash "$HJ" quote $'\001')
+ck "quote escapes a control character" "$out" eq "$out" '"\u0001"'
+out=$(bash "$HJ" context SessionStart "hi")
+ck "context prints the exact compact object" "$out" eq "$out" '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"hi"}}'
+out=$(bash "$HJ" context 'Weird"Event' "x")
+ck "context escapes the event name too" "$out" eq "$out" '{"hookSpecificOutput":{"hookEventName":"Weird\"Event","additionalContext":"x"}}'
+
+echo "hook-json: finding python3"
+mkdir -p "$HJT/bad" "$HJT/good1" "$HJT/good2" "$HJT/noexec" "$HJT/rec"
+printf '#!/bin/sh\nexit 1\n' > "$HJT/bad/python3"; chmod +x "$HJT/bad/python3"
+for d in good1 good2; do
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HJ_PY" > "$HJT/$d/python3"; chmod +x "$HJT/$d/python3"
+done
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$HJ_PY" > "$HJT/noexec/python3"; chmod -x "$HJT/noexec/python3"
+# A recorder logs every argument list (one line each for a probe) before running the real python3.
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/calls"\nexec "%s" "$@"\n' "$HJT/rec" "$HJ_PY" > "$HJT/rec/python3"; chmod +x "$HJT/rec/python3"
+
+ck "a python3 is found on this machine" "'$HJ_PY'" test -x "$HJ_PY"
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/bad/python3:$HJT/good1/python3" bash "$HJ" python)
+ck "a candidate that exits 1 is skipped" "$out" eq "$out" "$HJT/good1/python3"
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/good2/python3:$HJT/good1/python3" bash "$HJ" python)
+ck "the first usable candidate wins" "$out" eq "$out" "$HJT/good2/python3"
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/noexec/python3:$HJT/missing/python3::$HJT/good1/python3" bash "$HJ" python)
+ck "a non-executable, a missing path and an empty entry are skipped" "$out" eq "$out" "$HJT/good1/python3"
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/good1/python3:$HJT/good1/python3" bash "$HJ" python)
+ck "a repeated candidate is fine" "$out" eq "$out" "$HJT/good1/python3"
+out=$(printf '%s' '{"a":"x"}' | GU_WTF_PYTHON_CANDIDATES="$HJT/bad/python3:$HJT/good1/python3" bash "$HJ" get a)
+ck "get works after skipping a bad candidate" "$out" eq "$out" "x"
+
+: > "$HJT/rec/calls"
+GU_WTF_PYTHON_CANDIDATES="$HJT/rec/python3" bash "$HJ" python >/dev/null
+out=$(head -1 "$HJT/rec/calls")
+ck "the probe runs python3 -I -c 'import json'" "$out" eq "$out" "-I -c import json"
+: > "$HJT/rec/calls"
+printf '%s' '{"a":"x"}' | GU_WTF_PYTHON_CANDIDATES="$HJT/rec/python3" bash "$HJ" get a >/dev/null
+out=$(sed -n 2p "$HJT/rec/calls" | cut -c1-6)
+ck "get runs python3 in isolated mode (-I -c)" "$out" eq "$out" "-I -c "
+: > "$HJT/rec/calls"
+GU_WTF_PYTHON_CANDIDATES="$HJT/rec/python3" bash -c '
+  . "$1"; HJ_INPUT="{\"a\":\"x\"}"; hj_get a >/dev/null; hj_get a >/dev/null; hj_quote q >/dev/null; hj_python >/dev/null' _ "$HJ"
+probes=$(grep -c '^-I -c import json$' "$HJT/rec/calls")
+ck "the chosen python3 is probed once per process, not per call" "$probes probes" eq "$probes" 1
+
+# Default list: /usr/bin/python3 comes first when it works, else the PATH is walked in order.
+if [ -x /usr/bin/python3 ] && /usr/bin/python3 -I -c "import json" >/dev/null 2>&1; then
+  out=$(PATH="$HJT/good1:$HJT/good2:$PATH" bash "$HJ" python)
+  ck "/usr/bin/python3 is tried before any python3 on PATH" "$out" eq "$out" "/usr/bin/python3"
+else
+  out=$(PATH="$HJT/bad:$HJT/good2:$HJT/good1:$PATH" bash "$HJ" python)
+  ck "without /usr/bin/python3 the PATH is walked in order, bad entries skipped" "$out" eq "$out" "$HJT/good2/python3"
+fi
+out=$(PATH="$HJT/bad:$PATH" bash "$HJ" python)
+ck "a failing python3 first on PATH does not break the default search" "$out" has "$out" "/python3"
+out=$(printf '%s' '{"a":"x"}' | PATH="$HJT/bad:$PATH" bash "$HJ" get a)
+ck "get works with a failing python3 first on PATH" "$out" eq "$out" "x"
+
+echo "hook-json: no usable python3 exits 3"
+no_py() { # LABEL CANDIDATES
+  local out err rc sh
+  for sh in $BASHES; do
+    out=$(printf '%s' '{"a":"x"}' | GU_WTF_PYTHON_CANDIDATES="$2" "$sh" "$HJ" get a 2>"$HJT/err"); rc=$?
+    ck "get with $1: exit 3, stdout empty ($sh)" "rc=$rc out='$out'" eq "$rc:$out" "3:"
+    err=$(cat "$HJT/err")
+    ck "  stderr says wtf: no usable python3 ($sh)" "$err" has "$err" "wtf: no usable python3 (looked at: "
+  done
+  GU_WTF_PYTHON_CANDIDATES="$2" bash "$HJ" python >/dev/null 2>&1; rc=$?
+  ck "python with $1: exit 3" "rc=$rc" eq "$rc" 3
+  printf '%s' '{}' | GU_WTF_PYTHON_CANDIDATES="$2" bash "$HJ" valid >/dev/null 2>&1; rc=$?
+  ck "valid with $1: exit 3" "rc=$rc" eq "$rc" 3
+  GU_WTF_PYTHON_CANDIDATES="$2" bash "$HJ" quote x >"$HJT/out" 2>/dev/null; rc=$?
+  ck "quote with $1: exit 3, stdout empty" "rc=$rc" eq "$rc:$(cat "$HJT/out")" "3:"
+  GU_WTF_PYTHON_CANDIDATES="$2" bash "$HJ" context E x >"$HJT/out" 2>/dev/null; rc=$?
+  ck "context with $1: exit 3, stdout empty" "rc=$rc" eq "$rc:$(cat "$HJT/out")" "3:"
+}
+no_py "an empty candidate list" ""
+no_py "only a failing candidate" "$HJT/bad/python3"
+no_py "only unusable candidates" "$HJT/bad/python3:$HJT/noexec/python3:$HJT/missing/python3"
+out=$(GU_WTF_PYTHON_CANDIDATES="" bash "$HJ" python 2>&1)
+ck "the message for an empty list" "$out" eq "$out" "wtf: no usable python3 (looked at: nothing)"
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/bad/python3:$HJT/bad/python3:$HJT/noexec/python3" bash "$HJ" python 2>&1)
+ck "the message lists each candidate once, in order" "$out" eq "$out" "wtf: no usable python3 (looked at: $HJT/bad/python3, $HJT/noexec/python3)"
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/bad/python3" bash -c '. "$1"; hj_python; echo "rc=$?"; hj_get a; echo "rc=$?"' _ "$HJ" 2>/dev/null)
+ck "sourced: hj_python returns 1, hj_get returns 3" "$out" eq "$out" $'rc=1\nrc=3'
+out=$(GU_WTF_PYTHON_CANDIDATES="$HJT/bad/python3" bash -c '. "$1"; if hj_valid; then echo yes; else echo no; fi' _ "$HJ" 2>/dev/null)
+ck "sourced: hj_valid without python3 reads as false" "$out" eq "$out" "no"
+
+echo "hook-json: sourcing"
+for sh in $BASHES; do
+  out=$("$sh" -c '. "$1"; echo done' _ "$HJ" 2>&1)
+  ck "sourcing prints nothing ($sh)" "$out" eq "$out" "done"
+  out=$("$sh" -c 'a=$( { set +o; shopt -p; } 2>&1 ); . "$1"; b=$( { set +o; shopt -p; } 2>&1 ); [ "$a" = "$b" ] && echo same' _ "$HJ")
+  ck "sourcing changes no shell option ($sh)" "$out" eq "$out" "same"
+  out=$("$sh" -c 'set -eu; . "$1"; hj_quote x >/dev/null; hj_get k >/dev/null 2>&1 || true; echo "flags=$-"' _ "$HJ" 2>&1)
+  ck "sourcing under set -eu leaves it set, and unset HJ_INPUT does not trip -u ($sh)" "$out" has "$out" "flags="
+  ck "  and both e and u are still on ($sh)" "$out" bash -c 'case "$1" in *e*u*|*u*e*) exit 0;; *) exit 1;; esac' _ "$out"
+  out=$(printf '%s' '{"k":"v","n":3}' | "$sh" -c '. "$1"; hj_read; hj_valid && echo "$(hj_get k)-$(hj_get n)"' _ "$HJ" 2>&1)
+  ck "hj_read, hj_valid and hj_get work when sourced ($sh)" "$out" eq "$out" "v-3"
+  out=$("$sh" -c '. "$1"; hj_context Ev "a b"' _ "$HJ")
+  ck "hj_context works when sourced ($sh)" "$out" eq "$out" '{"hookSpecificOutput":{"hookEventName":"Ev","additionalContext":"a b"}}'
+  out=$("$sh" -c '. "$1"; HJ_INPUT=garbage; hj_get k; echo "rc=$?"' _ "$HJ" 2>&1)
+  ck "hj_get on garbage prints nothing and returns 1 ($sh)" "$out" eq "$out" "rc=1"
+done
+
+echo "hook-json: command line"
+usage_case() { # LABEL ARGS...
+  local label="$1" sh rc out; shift
+  for sh in $BASHES; do
+    out=$("$sh" "$HJ" "$@" 2>&1 >/dev/null </dev/null); rc=$?
+    ck "$label: exit 2 ($sh)" "rc=$rc" eq "$rc" 2
+    ck "  and prints usage on stderr ($sh)" "$out" has "$out" "usage: hook-json.sh"
+  done
+}
+usage_case "no arguments"
+usage_case "an unknown command" bogus
+usage_case "get without a key" get
+usage_case "get with two keys" get a b
+usage_case "quote without text" quote
+usage_case "context with one argument" context Event
+usage_case "context with three arguments" context Event a b
+usage_case "python with an argument" python x
+usage_case "valid with an argument" valid x
+out=$(bash "$HJ" --help); rc=$?
+ck "--help exits 0 and prints usage on stdout" "rc=$rc" eq "$rc:${out%%$'\n'*}" "0:usage: hook-json.sh python"
+ck "--help names the exit codes" "$out" has "$out" "3 no usable python3"
+ln -sf "$HJ" "$HJT/link-one"; ln -sf "$HJT/link-one" "$HJT/link-two"
+out=$("$HJT/link-two" --help)
+ck "usage names the name it was invoked as (symlink chain)" "${out%%$'\n'*}" eq "${out%%$'\n'*}" "usage: link-two python"
+out=$(printf '%s' '{"a":"via link"}' | "$HJT/link-two" get a)
+ck "get works through a symlink chain" "$out" eq "$out" "via link"
+out=$("$HJT/link-two" quote 'q"')
+ck "quote works through a symlink chain" "$out" eq "$out" '"q\""'
+out=$(bash "$HJ" python); rc=$?
+ck "python prints one absolute path" "rc=$rc out='$out'" eq "$rc:${out#/}" "0:${out#/}"
+ck "  that is executable" "$out" test -x "$out"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
