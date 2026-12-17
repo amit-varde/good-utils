@@ -837,6 +837,405 @@ done
 out=$(cenv HOME="$cf/home" bash -c '. "'"$CONF"'"; WORK=/w wtf_work_root')
 ck "wtf_work_root honours WORK when sourced" "'$out'" eq "$out" "/w"
 
+echo "wtf-state: fork-check, close-check, cwd-kind"
+STATE="$PLUGIN/scripts/wtf-state.sh"
+st="$T/state"; mkdir -p "$st/home"
+st="$(cd -P "$st" && pwd)"
+# senv: a clean environment; HOME points at an empty folder so ~/work is not the real one.
+senv() { env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u WORK HOME="$st/home" "$@"; }
+gt() { git -c commit.gpgsign=false -c user.name=test -c user.email=test@example.invalid "$@"; }
+# sout DIR SHELL ARGS...: run wtf-state.sh in DIR; sets so (stdout), se (stderr), src.
+sout() {
+  local d="$1" sh="$2"; shift 2
+  src=0
+  so=$(cd "$d" && senv "$sh" "$STATE" "$@" 2>"$st/stderr") || src=$?
+  se=$(cat "$st/stderr")
+}
+# kv KEY: the value of "KEY: value" in $so.
+kv() { printf '%s\n' "$so" | sed -n "s/^$1: //p"; }
+# new_repo NAME [BRANCH]: a clone of a fresh bare origin with one commit pushed.
+new_repo() {
+  local n="$1" b="${2:-main}"
+  git init -q --bare -b "$b" "$st/$n-origin.git"
+  git clone -q "$st/$n-origin.git" "$st/$n" 2>/dev/null
+  git -C "$st/$n" checkout -q -b "$b" 2>/dev/null
+  gt -C "$st/$n" commit -q --allow-empty -m init
+  git -C "$st/$n" push -q origin "$b" 2>/dev/null
+}
+
+new_repo repo
+R="$st/repo"
+mkdir -p "$R/.claude/worktrees" "$st/elsewhere"
+for b in foo-bar claude/baz-ab12cd feat/qux zed solo-ab12cd claude/nine-abcdef0 claude/short-abc both merged-b; do git -C "$R" branch "$b"; done
+# Remote-only branches: pushed, then the local copy deleted, so only origin/<name> remains.
+for b in rem-only claude/rmt-0a1b2c; do
+  git -C "$R" branch "$b"; git -C "$R" push -q origin "$b" 2>/dev/null; git -C "$R" branch -q -D "$b"
+done
+git -C "$R" fetch -q origin
+git -C "$R" worktree add -q --detach "$R/.claude/worktrees/wtonly"
+git -C "$R" worktree add -q --detach "$st/elsewhere/wtx"
+git -C "$R" worktree add -q --detach "$R/.claude/worktrees/both"
+mkdir -p "$R/.claude/worktrees/stray"
+
+fork_taken() { # NAME EXPECTED_SUBSTRING [SHELL]: exit 1 and a taken: line with the substring
+  local sh="${3:-bash}"
+  sout "$R" "$sh" fork-check "$1"
+  ck "fork-check $1 is taken, exit 1 ($sh)" "rc=$src so=$so se=$se" eq "$src" 1
+  ck "  says taken: ... $2" "$so" has "$so" "taken: $2"
+}
+fork_free() {
+  local sh="${2:-bash}"
+  sout "$R" "$sh" fork-check "$1"
+  ck "fork-check $1 is free: exit 0, nothing printed ($sh)" "rc=$src so='$so' se='$se'" eq "$src:$so:$se" "0::"
+}
+for sh in $BASHES; do
+  fork_taken zed "local branch zed" "$sh"
+  fork_taken foo-bar "local branch foo-bar" "$sh"
+  fork_taken qux "local branch feat/qux" "$sh"
+  fork_taken baz "local branch claude/baz-ab12cd" "$sh"
+  fork_taken rem-only "remote-tracking branch origin/rem-only" "$sh"
+  fork_taken rmt "remote-tracking branch origin/claude/rmt-0a1b2c" "$sh"
+  fork_taken wtonly "worktree $R/.claude/worktrees/wtonly" "$sh"
+  fork_free foo "$sh"
+  fork_free free-name "$sh"
+done
+fork_taken wtx "worktree $st/elsewhere/wtx"
+fork_taken stray "worktree $R/.claude/worktrees/stray"
+fork_taken baz-ab12cd "local branch claude/baz-ab12cd"
+# False-positive guards: a longer name, a shorter suffix, a longer suffix, no prefix.
+fork_free foo            # foo-bar exists; foo is not foo-bar
+fork_free bar            # bar is the tail of foo-bar, not a /bar path component
+fork_free nine           # claude/nine-abcdef0: the suffix has 7 characters, the regex wants 6
+fork_free short          # claude/short-abc: the suffix has 3
+fork_free solo           # solo-ab12cd has no <prefix>/ part
+fork_free ba             # a prefix of baz
+fork_free qu             # a prefix of qux
+fork_free rm             # a prefix of rmt
+fork_free wton           # a prefix of wtonly
+# The origin/ prefix of a remote-tracking branch is not a branch prefix.
+fork_free origin
+# Two collisions are two lines.
+sout "$R" bash fork-check both
+ck "fork-check both: a branch and a worktree give two taken: lines" "rc=$src so=$so" eq "$src:$(printf '%s\n' "$so" | grep -c '^taken: ')" "1:2"
+sout "$R" bash fork-check wtonly
+ck "a worktree seen as a folder under worktrees_dir and in the worktree list is reported once" "$so" eq "$(printf '%s\n' "$so" | grep -c '^taken: worktree')" 1
+# From inside a linked worktree, and from a subfolder.
+fork_taken_in() { # DIR NAME
+  sout "$1" bash fork-check "$2"
+  ck "fork-check $2 from $(basename "$1") is taken, exit 1" "rc=$src so=$so se=$se" eq "$src" 1
+}
+mkdir -p "$R/sub/dir"
+fork_taken_in "$R/.claude/worktrees/wtonly" qux
+fork_taken_in "$R/sub/dir" qux
+sout "$R/.claude/worktrees/wtonly" bash fork-check wtonly
+ck "from inside the worktree itself its own name is taken" "rc=$src" eq "$src" 1
+sout "$R/.claude/worktrees/wtonly" bash fork-check brand-new
+ck "a free name is free from inside a worktree" "rc=$src '$so'" eq "$src:$so" "0:"
+# A custom worktrees_dir comes from the config.
+printf 'worktrees_dir: ws\n' > "$st/ws.yaml"
+mkdir -p "$R/ws/viaconf"
+so=$(cd "$R" && senv GU_WTF_CONFIG="$st/ws.yaml" bash "$STATE" fork-check viaconf); src=$?
+ck "worktrees_dir from the config is honoured" "rc=$src so=$so" eq "$src" 1
+rmdir "$R/ws/viaconf" "$R/ws"
+# A custom suffix regex comes from the config.
+printf "app_branch_suffix_regex: '[a-z]{3}'\n" > "$st/suf.yaml"
+so=$(cd "$R" && senv GU_WTF_CONFIG="$st/suf.yaml" bash "$STATE" fork-check short); src=$?
+ck "app_branch_suffix_regex from the config is honoured (claude/short-abc now collides)" "rc=$src so=$so" eq "$src" 1
+so=$(cd "$R" && senv GU_WTF_CONFIG="$st/suf.yaml" bash "$STATE" fork-check baz); src=$?
+ck "  and the old 6-hex form no longer does" "rc=$src so=$so" eq "$src:$so" "0:"
+# Invalid names go to naming.sh: exit 2 and its message.
+for sh in $BASHES; do
+  sout "$R" "$sh" fork-check Bad_Name
+  ck "fork-check of an invalid name exits 2 ($sh)" "rc=$src" eq "$src" 2
+  ck "  with naming's message and suggestion" "$se" has "$se" "naming: invalid name Bad_Name"
+  ck "  and nothing on stdout" "'$so'" eq "$so" ""
+done
+sout "$R" bash fork-check ""
+ck "fork-check of an empty name exits 2" "rc=$src" eq "$src" 2
+sout "$R" bash fork-check
+ck "fork-check with no name exits 2 (usage)" "rc=$src" eq "$src" 2
+sout "$st" bash fork-check foo
+ck "fork-check outside a repository exits 2 with a wtf: line" "rc=$src se=$se" eq "$src:$se" "2:wtf: not inside a git repository"
+
+# ---- close-check
+ahead_wt="$R/.claude/worktrees/ahead-w"
+git -C "$R" worktree add -q -b ahead-b "$ahead_wt"
+gt -C "$ahead_wt" commit -q --allow-empty -m one
+gt -C "$ahead_wt" commit -q --allow-empty -m two
+dirty_wt="$R/.claude/worktrees/dirty-w"
+git -C "$R" worktree add -q -b dirty-b "$dirty_wt"
+printf 'x\n' > "$dirty_wt/untracked.txt"
+clean_wt="$R/.claude/worktrees/clean-w"
+git -C "$R" worktree add -q -b clean-b "$clean_wt"
+git -C "$R" branch pushed-b
+git -C "$R" worktree add -q "$R/.claude/worktrees/pushed-w" pushed-b
+gt -C "$R/.claude/worktrees/pushed-w" commit -q --allow-empty -m p1
+git -C "$R/.claude/worktrees/pushed-w" push -q -u origin pushed-b 2>/dev/null
+# parent / child: child sits on parent's tip, which main does not contain.
+git -C "$R" worktree add -q -b parent-b "$R/.claude/worktrees/parent-w"
+gt -C "$R/.claude/worktrees/parent-w" commit -q --allow-empty -m parent-work
+git -C "$R" branch child-b parent-b
+
+cc() { # ARG... : close-check in $R under bash; sets so se src
+  sout "$R" bash close-check "$@"
+}
+keys_of() { printf '%s\n' "$so" | sed -n 's/^\([a-z-]*\): .*/\1/p' | tr '\n' ' '; }
+for sh in $BASHES; do
+  sout "$R" "$sh" close-check merged-b
+  ck "close-check merged branch: exit 0 ($sh)" "rc=$src so=$so se=$se" eq "$src" 0
+  ck "  merged: yes, merged-into: main" "$so" eq "$(kv merged)/$(kv merged-into)" "yes/main"
+  ck "  no worktree: worktree - and dirty -" "$so" eq "$(kv worktree)/$(kv dirty)" "-/-"
+done
+ck "close-check prints the keys in the specified order" "$(keys_of)" eq "$(keys_of)" "branch worktree dirty upstream ahead default merged merged-into "
+ck "  branch, upstream and default values" "$so" eq "$(kv branch)/$(kv upstream)/$(kv default)/$(kv ahead)" "merged-b/none/main/0"
+cc clean-b
+ck "close-check clean worktree on a merged branch: exit 0" "rc=$src so=$so" eq "$src" 0
+ck "  worktree path, dirty: no" "$so" eq "$(kv worktree)/$(kv dirty)" "$clean_wt/no"
+cc dirty-b
+ck "close-check dirty worktree: exit 1 even though merged" "rc=$src so=$so" eq "$src" 1
+ck "  dirty: yes, merged: yes" "$so" eq "$(kv dirty)/$(kv merged)" "yes/yes"
+cc ahead-b
+ck "close-check unmerged, unpushed branch: exit 1" "rc=$src so=$so" eq "$src" 1
+ck "  ahead: 2, merged: no, merged-into: -, upstream: none" "$so" eq "$(kv ahead)/$(kv merged)/$(kv merged-into)/$(kv upstream)" "2/no/-/none"
+cc pushed-b
+ck "close-check pushed branch with nothing ahead: exit 0" "rc=$src so=$so" eq "$src" 0
+ck "  upstream: origin/pushed-b, ahead: 0, merged: no" "$so" eq "$(kv upstream)/$(kv ahead)/$(kv merged)" "origin/pushed-b/0/no"
+gt -C "$R/.claude/worktrees/pushed-w" commit -q --allow-empty -m p2
+cc pushed-b
+ck "close-check pushed branch with a new local commit: exit 1, ahead 1" "rc=$src so=$so" eq "$src:$(kv ahead)" "1:1"
+cc child-b
+ck "close-check child of an unmerged parent, no --into: exit 1, merged no" "rc=$src so=$so" eq "$src:$(kv merged)" "1:no"
+cc child-b --into parent-b
+ck "close-check --into the parent: exit 0" "rc=$src so=$so se=$se" eq "$src" 0
+ck "  merged: yes, merged-into: parent-b" "$so" eq "$(kv merged)/$(kv merged-into)" "yes/parent-b"
+sout "$R" bash close-check --into parent-b child-b
+ck "--into may come before the branch" "rc=$src" eq "$src" 0
+cc merged-b --into parent-b
+ck "merged into the default branch: merged-into names the default, not --into" "$so" eq "$(kv merged-into)" "main"
+cc ahead-b --into parent-b
+ck "--into a ref that does not contain the branch: still exit 1, merged no" "rc=$src so=$so" eq "$src:$(kv merged)" "1:no"
+cc ahead-b --into no-such-ref
+ck "close-check with a bad --into ref: exit 2" "rc=$src so=$so se=$se" eq "$src" 2
+ck "  with a wtf: line and nothing on stdout" "se=$se so=$so" eq "$se:$so" "wtf: bad --into ref: no-such-ref:"
+cc ahead-b --into
+ck "close-check --into with no ref: exit 2" "rc=$src" eq "$src" 2
+cc no-such-branch
+ck "close-check unknown branch: exit 2" "rc=$src so=$so" eq "$src" 2
+ck "  with a wtf: line and nothing on stdout" "se=$se so=$so" eq "$se:$so" "wtf: unknown branch or path: no-such-branch:"
+cc
+ck "close-check with no argument: exit 2 (usage)" "rc=$src" eq "$src" 2
+cc a b
+ck "close-check with two arguments: exit 2" "rc=$src" eq "$src" 2
+cc --bogus x
+ck "close-check with an unknown option: exit 2" "rc=$src" eq "$src" 2
+# Path arguments.
+cc "$ahead_wt"
+ck "close-check by worktree path matches the branch name answer" "rc=$src so=$so" eq "$src:$(kv branch)/$(kv ahead)/$(kv worktree)" "1:ahead-b/2/$ahead_wt"
+mkdir -p "$ahead_wt/sub"
+cc "$ahead_wt/sub"
+ck "a folder inside the worktree resolves to its top level" "rc=$src so=$so" eq "$src:$(kv worktree)" "1:$ahead_wt"
+sout "$ahead_wt" bash close-check .
+ck "a relative path (.) works from inside the worktree" "rc=$src so=$so" eq "$src:$(kv branch)" "1:ahead-b"
+cc "$dirty_wt"
+ck "close-check dirty worktree by path: exit 1, dirty yes" "rc=$src so=$so" eq "$src:$(kv dirty)" "1:yes"
+cc "$clean_wt"
+ck "close-check clean merged worktree by path: exit 0" "rc=$src so=$so" eq "$src" 0
+cc "$st/elsewhere"
+ck "close-check on a folder that is not a worktree: exit 2" "rc=$src se=$se" eq "$src" 2
+ck "  with a wtf: line" "$se" has "$se" "wtf: not a git worktree: $st/elsewhere"
+cc "$st/does-not-exist"
+ck "close-check on a missing path: exit 2" "rc=$src" eq "$src" 2
+cc "$R/.claude/worktrees/wtonly"
+ck "close-check on a detached worktree: exit 2 (no branch)" "rc=$src se=$se" eq "$src" 2
+ck "  with a wtf: line naming the detached HEAD" "$se" has "$se" "detached HEAD"
+sout "$ahead_wt" bash close-check ahead-b
+ck "close-check from inside the worktree by branch name works" "rc=$src" eq "$src:$(kv worktree)" "1:$ahead_wt"
+# --into may also be a remote-tracking ref or a SHA.
+cc ahead-b --into "$(git -C "$R" rev-parse parent-b)"
+ck "--into accepts a commit id" "rc=$src" eq "$src:$(kv merged)" "1:no"
+
+# default branch detection: origin/HEAD, main, master, none.
+new_repo trunkrepo trunk
+git -C "$st/trunkrepo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+git -C "$st/trunkrepo" branch tb
+sout "$st/trunkrepo" bash close-check tb
+ck "default branch comes from origin/HEAD (trunk)" "rc=$src so=$so" eq "$src:$(kv default)/$(kv merged-into)" "0:trunk/trunk"
+new_repo masterrepo master
+git -C "$st/masterrepo" branch mb
+sout "$st/masterrepo" bash close-check mb
+ck "default branch falls back to master when it exists" "rc=$src so=$so" eq "$src:$(kv default)" "0:master"
+new_repo devrepo dev
+git -C "$st/devrepo" branch db
+gt -C "$st/devrepo" commit -q --allow-empty -m more
+git -C "$st/devrepo" checkout -q db
+gt -C "$st/devrepo" commit -q --allow-empty -m on-db
+sout "$st/devrepo" bash close-check db
+ck "no origin/HEAD, no main or master: default -, merged no, exit 1" "rc=$src so=$so" eq "$src:$(kv default)/$(kv merged)/$(kv merged-into)" "1:-/no/-"
+ck "  ahead counts every commit on the branch (init and on-db)" "$so" eq "$(kv ahead)" 2
+# Merged through the remote-tracking copy of the default branch (local main is behind).
+git clone -q "$st/repo-origin.git" "$st/repo2" 2>/dev/null
+gt -C "$st/repo2" commit -q --allow-empty -m remote-advance
+git -C "$st/repo2" push -q origin main 2>/dev/null
+git -C "$R" fetch -q origin
+git -C "$R" branch -q --no-track viaremote origin/main
+cc viaremote
+ck "a branch contained in origin/main (local main behind) is merged into main" "rc=$src so=$so" eq "$src:$(kv merged)/$(kv merged-into)" "0:yes/main"
+
+# ---- cwd-kind
+mkdir -p "$st/wk/sub"
+wk="$st/wk"
+ln -s "$wk" "$st/wk-link"
+sout "$st" bash cwd-kind "$wk"
+ck "cwd-kind: a folder that is not a repo and not the work root is none" "rc=$src so=$so" eq "$src:$so" "0:none"
+so=$(cd "$st" && senv WORK="$wk" bash "$STATE" cwd-kind "$wk"); src=$?
+ck "cwd-kind: the work root (WORK) is work" "rc=$src so=$so" eq "$src:$so" "0:work"
+so=$(cd "$wk" && senv WORK="$wk" bash "$STATE" cwd-kind); src=$?
+ck "cwd-kind: defaults to \$PWD" "rc=$src so=$so" eq "$src:$so" "0:work"
+so=$(senv WORK="$wk" bash "$STATE" cwd-kind "$st/wk-link"); src=$?
+ck "cwd-kind: a symlink to the work root is work (physical compare)" "rc=$src so=$so" eq "$src:$so" "0:work"
+so=$(senv WORK="$st/wk-link" bash "$STATE" cwd-kind "$wk"); src=$?
+ck "cwd-kind: WORK given as a symlink still matches the real folder" "rc=$src so=$so" eq "$src:$so" "0:work"
+so=$(senv WORK="$wk" bash "$STATE" cwd-kind "$wk/sub"); src=$?
+ck "cwd-kind: a plain subfolder of the work root is none" "rc=$src so=$so" eq "$src:$so" "0:none"
+mkdir -p "$st/home/work"
+sout "$st/home/work" bash cwd-kind
+ck "cwd-kind: the work root from the config (~/work under HOME) is work" "rc=$src so=$so" eq "$src:$so" "0:work"
+for sh in $BASHES; do
+  so=$(senv WORK="$wk" "$sh" "$STATE" cwd-kind "$wk"); src=$?
+  ck "cwd-kind work ($sh)" "rc=$src so=$so" eq "$src:$so" "0:work"
+done
+# A work root that is itself inside a repo is a repo, not work.
+new_repo workrepo
+so=$(senv WORK="$st/workrepo" bash "$STATE" cwd-kind "$st/workrepo"); src=$?
+ck "cwd-kind: a work root that is a git work tree is main, not work" "rc=$src so=$so" eq "$src:$so" "0:main"
+
+sout "$R" bash cwd-kind
+ck "cwd-kind: a main checkout is main" "rc=$src so=$so" eq "$src:$so" "0:main"
+sout "$R/sub/dir" bash cwd-kind
+ck "cwd-kind: a subfolder of a main checkout is main" "rc=$src so=$so" eq "$src:$so" "0:main"
+sout "$R/.claude/worktrees/wtonly" bash cwd-kind
+ck "cwd-kind: a linked worktree is worktree" "rc=$src so=$so" eq "$src:$so" "0:worktree"
+sout "$st/elsewhere/wtx" bash cwd-kind
+ck "cwd-kind: a linked worktree outside worktrees_dir is worktree" "rc=$src so=$so" eq "$src:$so" "0:worktree"
+sout "$R/.git" bash cwd-kind
+ck "cwd-kind: inside the .git folder is none" "rc=$src so=$so" eq "$src:$so" "0:none"
+sout "$st/repo-origin.git" bash cwd-kind
+ck "cwd-kind: a bare repository is none" "rc=$src so=$so" eq "$src:$so" "0:none"
+for sh in $BASHES; do
+  sout "$R" "$sh" cwd-kind
+  ck "cwd-kind main ($sh)" "rc=$src so=$so" eq "$src:$so" "0:main"
+  sout "$R/.claude/worktrees/wtonly" "$sh" cwd-kind
+  ck "cwd-kind worktree ($sh)" "rc=$src so=$so" eq "$src:$so" "0:worktree"
+done
+ln -s "$R" "$st/repo-link"
+sout "$st" bash cwd-kind "$st/repo-link"
+ck "cwd-kind: a symlink to a repo resolves to the repo" "rc=$src so=$so" eq "$src:$so" "0:main"
+
+# A home repo: a marker at the top level of the main checkout.
+new_repo homerepo
+printf 'repos: []\n' > "$st/homerepo/repos.yaml"
+sout "$st/homerepo" bash cwd-kind
+ck "cwd-kind: a main checkout with repos.yaml is home" "rc=$src so=$so" eq "$src:$so" "0:home"
+mkdir -p "$st/homerepo/plans/sub"
+sout "$st/homerepo/plans/sub" bash cwd-kind
+ck "cwd-kind: a subfolder of a home repo is home" "rc=$src so=$so" eq "$src:$so" "0:home"
+mkdir -p "$st/homerepo/nested"
+printf 'x\n' > "$st/homerepo/nested/repos.yaml"
+sout "$R" bash cwd-kind
+ck "cwd-kind: a marker below the top level does not count" "rc=$src so=$so" eq "$src:$so" "0:main"
+git -C "$st/homerepo" add repos.yaml
+gt -C "$st/homerepo" commit -q -m marker
+git -C "$st/homerepo" worktree add -q -b home-wt "$st/home-wt"
+sout "$st/home-wt" bash cwd-kind
+ck "cwd-kind: a linked worktree of a home repo is worktree, not home" "rc=$src so=$so" eq "$src:$so" "0:worktree"
+sout "$st/home-wt" bash cwd-kind --detail
+ck "cwd-kind --detail on a worktree of a home repo: first line worktree" "$so" eq "$(printf '%s\n' "$so" | sed -n 1p)" worktree
+ck "  toplevel: the worktree" "$so" eq "$(kv toplevel)" "$st/home-wt"
+ck "  main-checkout: the home repo" "$so" eq "$(kv main-checkout)" "$st/homerepo"
+ck "  home-repo: yes" "$so" eq "$(kv home-repo)" yes
+ck "  exactly four lines, in order" "$so" eq "$(printf '%s\n' "$so" | sed 's/:.*//' | tr '\n' ' ')" "worktree toplevel main-checkout home-repo "
+sout "$R/.claude/worktrees/wtonly" bash cwd-kind --detail
+ck "cwd-kind --detail on a worktree of a non-home repo: home-repo no" "$so" eq "$(kv home-repo)/$(kv main-checkout)" "no/$R"
+sout "$st/homerepo/plans/sub" bash cwd-kind --detail
+ck "cwd-kind --detail from a subfolder: toplevel is the repo root, home-repo yes" "$so" eq "$(kv toplevel)/$(kv home-repo)/$(kv main-checkout)" "$st/homerepo/yes/$st/homerepo"
+sout "$R" bash cwd-kind --detail "$R/sub"
+ck "cwd-kind --detail accepts the dir after the flag" "$so" eq "$(printf '%s\n' "$so" | sed -n 1p)/$(kv toplevel)" "main/$R"
+sout "$R" bash cwd-kind "$R/sub" --detail
+ck "cwd-kind accepts --detail after the dir" "$so" eq "$(printf '%s\n' "$so" | sed -n 1p)/$(kv toplevel)" "main/$R"
+sout "$st" bash cwd-kind --detail "$wk"
+ck "cwd-kind --detail outside a repo: none, with - placeholders" "$so" eq "$(printf '%s\n' "$so" | tr '\n' '|')" "none|toplevel: -|main-checkout: -|home-repo: no|"
+# Markers come from the config.
+printf 'home_markers:\n  - MARKER.txt\n' > "$st/marker.yaml"
+printf 'x\n' > "$R/MARKER.txt"
+so=$(cd "$R" && senv GU_WTF_CONFIG="$st/marker.yaml" bash "$STATE" cwd-kind); src=$?
+ck "cwd-kind: a configured home marker makes a repo home" "rc=$src so=$so" eq "$src:$so" "0:home"
+so=$(cd "$st/homerepo" && senv GU_WTF_CONFIG="$st/marker.yaml" bash "$STATE" cwd-kind); src=$?
+ck "  and the default marker no longer counts once replaced" "rc=$src so=$so" eq "$src:$so" "0:main"
+rm -f "$R/MARKER.txt"
+sout "$st" bash cwd-kind "$st/no-such-dir"
+ck "cwd-kind of a missing folder: exit 2 with a wtf: line" "rc=$src se=$se" eq "$src:$se" "2:wtf: not a directory: $st/no-such-dir"
+sout "$st" bash cwd-kind --bogus
+ck "cwd-kind with an unknown option: exit 2" "rc=$src" eq "$src" 2
+printf 'bogus: 1\n' > "$st/bad.yaml"
+so=$(cd "$R" && senv GU_WTF_CONFIG="$st/bad.yaml" bash "$STATE" cwd-kind 2>"$st/stderr"); src=$?
+ck "a bad config stops cwd-kind: exit 2 and a file:line message" "rc=$src se=$(cat "$st/stderr")" eq "$src" 2
+ck "  naming the file and line" "$(cat "$st/stderr")" has "$(cat "$st/stderr")" "bad.yaml:1: unknown key 'bogus'"
+so=$(cd "$R" && senv GU_WTF_CONFIG="$st/bad.yaml" bash "$STATE" fork-check free-name 2>/dev/null); src=$?
+ck "a bad config stops fork-check: exit 2, not 0" "rc=$src" eq "$src" 2
+
+# ---- usage, help, symlinks, read-only
+for sh in $BASHES; do
+  sout "$R" "$sh" help
+  ck "help exits 0 ($sh)" "rc=$src" eq "$src" 0
+  ck "  usage names the script" "$so" has "$so" "usage: wtf-state.sh fork-check <name>"
+done
+sout "$R" bash --help
+ck "--help exits 0" "rc=$src" eq "$src" 0
+sout "$R" bash bogus
+ck "an unknown command exits 2" "rc=$src" eq "$src" 2
+sout "$R" bash
+ck "no command exits 2" "rc=$src" eq "$src" 2
+mkdir -p "$st/links"
+ln -s "$STATE" "$st/links/state-link"
+ln -s "$st/links/state-link" "$st/links/state-link2"
+for l in state-link state-link2; do
+  so=$(cd "$R" && senv bash "$st/links/$l" fork-check qux 2>&1); src=$?
+  ck "symlink $l finds wtf-conf.sh and naming.sh and works" "rc=$src so=$so" eq "$src" 1
+done
+so=$(cd "$R" && senv bash "$st/links/state-link" --help); src=$?
+ck "usage names the invoked link" "$so" has "$so" "usage: state-link fork-check <name>"
+# Sourcing the state script defines nothing that runs and changes no option.
+out=$(senv bash -c 'before=$(set +o); . "'"$STATE"'"; after=$(set +o); [ "$before" = "$after" ] && echo same' 2>&1)
+ck "sourcing wtf-state.sh prints nothing else and changes no option" "$out" eq "$out" "same"
+
+# Read-only: on a repo with a dirty worktree and an untracked file, run every command, then
+# check that no file under any git dir is newer than a marker made just before, and that refs,
+# config and the index are byte for byte as before.
+new_repo ro
+ro="$st/ro"
+printf 'tracked\n' > "$ro/t.txt"
+git -C "$ro" add t.txt
+gt -C "$ro" commit -q -m tracked
+git -C "$ro" worktree add -q -b ro-b "$st/ro-wt"
+# A tracked file with a new mtime and the same content: a plain `git status` would refresh and rewrite the index.
+sleep 1; touch "$st/ro-wt/t.txt" "$ro/t.txt"
+printf 'u\n' > "$st/ro-wt/untracked.txt"
+printf 'u\n' > "$ro/untracked.txt"
+sum_of() { (cd "$ro" && { git for-each-ref; git config -l | sort; cksum .git/index "$st/ro-wt/.git" 2>/dev/null; ls -la .git/worktrees/ro-wt; cksum .git/HEAD; ls -la .git/refs/heads; }) ; }
+before_sum=$(sum_of)
+touch "$st/marker"; sleep 1
+for sh in $BASHES; do
+  (cd "$ro" && senv "$sh" "$STATE" fork-check ro-b >/dev/null 2>&1)
+  (cd "$ro" && senv "$sh" "$STATE" fork-check free-ro >/dev/null 2>&1)
+  (cd "$ro" && senv "$sh" "$STATE" close-check ro-b >/dev/null 2>&1)
+  (cd "$ro" && senv "$sh" "$STATE" close-check "$st/ro-wt" --into main >/dev/null 2>&1)
+  (cd "$ro" && senv "$sh" "$STATE" cwd-kind --detail >/dev/null 2>&1)
+  (cd "$st/ro-wt" && senv "$sh" "$STATE" cwd-kind --detail >/dev/null 2>&1)
+done
+newer=$(find "$ro/.git" -newer "$st/marker" 2>/dev/null)
+ck "no command touched any file under the git dir" "newer: $newer" eq "$newer" ""
+ck "refs, config, HEAD and the index are unchanged" "" eq "$before_sum" "$(sum_of)"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
