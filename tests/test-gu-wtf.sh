@@ -588,6 +588,255 @@ out=$(bash "$HJ" python); rc=$?
 ck "python prints one absolute path" "rc=$rc out='$out'" eq "$rc:${out#/}" "0:${out#/}"
 ck "  that is executable" "$out" test -x "$out"
 
+echo "wtf-conf: reader, lookup chain"
+CONF="$PLUGIN/scripts/wtf-conf.sh"
+cf="$T/conf"; mkdir -p "$cf/home" "$cf/data"
+# cenv: a clean environment, so the user's own settings never leak into a check.
+cenv() { env -u GU_WTF_CONFIG -u CLAUDE_PLUGIN_DATA -u WORK "$@"; }
+conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
+  local envs=()
+  while [ "$1" != "--" ]; do envs+=("$1"); shift; done
+  shift
+  conf_rc=0
+  conf_o=$(cenv HOME="$cf/home" ${envs[@]+"${envs[@]}"} bash "$CONF" "$@" 2>"$cf/stderr") || conf_rc=$?
+  conf_e=$(cat "$cf/stderr")
+}
+
+# Shipped defaults, under each shell.
+for sh in $BASHES; do
+  for kv in work_root=$cf/home/work worktrees_dir=.claude/worktrees default_remote=origin \
+            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4; do
+    k=${kv%%=*}; want=${kv#*=}
+    out=$(cenv HOME="$cf/home" "$sh" "$CONF" get "$k" 2>&1); rc=$?
+    ck "shipped default $k is $want ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$want"
+  done
+  out=$(cenv "$sh" "$CONF" list home_markers 2>&1); rc=$?
+  ck "shipped home_markers is repos.yaml ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:repos.yaml"
+done
+shipped_cfg="$PLUGIN/config/wtf.yaml"
+conf_out -- files
+ck "files with nothing set lists only the shipped config" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$(cd -P "$PLUGIN/scripts/../config" && pwd)/wtf.yaml" "0:$conf_o"
+conf_out -- check
+ck "check passes on the shipped config" "rc=$conf_rc $conf_e" eq "$conf_rc" 0
+ck "the shipped config has exactly the seven keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 7
+
+# GU_WTF_CONFIG overrides one key and leaves the rest.
+printf 'max_fan_out: 2\n' > "$cf/over.yaml"
+conf_out GU_WTF_CONFIG="$cf/over.yaml" -- get max_fan_out
+ck "GU_WTF_CONFIG overrides max_fan_out" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:2"
+conf_out GU_WTF_CONFIG="$cf/over.yaml" -- get fetch_timeout_seconds
+ck "a key the override lacks falls through to the shipped value" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:10"
+conf_out GU_WTF_CONFIG="$cf/over.yaml" -- files
+ck "files lists the override first, then the shipped config" "$conf_o" eq "$(printf '%s\n' "$conf_o" | sed -n 1p)" "$cf/over.yaml"
+ck "  and it lists exactly two files" "$conf_o" eq "$(printf '%s\n' "$conf_o" | wc -l | tr -d ' ')" 2
+printf 'home_markers:\n  - a.txt\n  - "b c.txt"  # note\n  - '"'"'it'"''"'s'"'"'\n' > "$cf/list.yaml"
+conf_out GU_WTF_CONFIG="$cf/list.yaml" -- list home_markers
+ck "a list override replaces the whole list (quotes, comment, escaped quote)" "'$conf_o'" eq "$conf_o" "$(printf 'a.txt\nb c.txt\nit'"'"'s')"
+printf 'work_root: "a\\"b # not a comment" # real comment\n' > "$cf/q.yaml"
+conf_out GU_WTF_CONFIG="$cf/q.yaml" -- get work_root
+ck "double quotes keep # and an escaped quote, a trailing comment is dropped" "'$conf_o'" eq "$conf_o" 'a"b # not a comment'
+printf "work_root: 'x # y'\n" > "$cf/q2.yaml"
+conf_out GU_WTF_CONFIG="$cf/q2.yaml" -- get work_root
+ck "single quotes keep #" "'$conf_o'" eq "$conf_o" 'x # y'
+printf 'work_root: plain value   # comment\n' > "$cf/q3.yaml"
+conf_out GU_WTF_CONFIG="$cf/q3.yaml" -- get work_root
+ck "a bare value ends at whitespace + #, trailing blanks trimmed" "'$conf_o'" eq "$conf_o" 'plain value'
+printf 'work_root: a#b\n' > "$cf/q4.yaml"
+conf_out GU_WTF_CONFIG="$cf/q4.yaml" -- get work_root
+ck "a # with no whitespace before it is part of a bare value" "'$conf_o'" eq "$conf_o" 'a#b'
+printf '# only a comment\n\n   # indented comment\nmax_fan_out: 5\n' > "$cf/c.yaml"
+conf_out GU_WTF_CONFIG="$cf/c.yaml" -- get max_fan_out
+ck "comments and blank lines are skipped" "rc=$conf_rc $conf_e" eq "$conf_rc:$conf_o" "0:5"
+printf 'max_fan_out: 3' > "$cf/nonl.yaml"
+conf_out GU_WTF_CONFIG="$cf/nonl.yaml" -- get max_fan_out
+ck "the last line needs no newline" "rc=$conf_rc $conf_e" eq "$conf_rc:$conf_o" "0:3"
+
+# CLAUDE_PLUGIN_DATA layer.
+printf 'default_remote: upstream\nmax_fan_out: 7\n' > "$cf/data/wtf.yaml"
+conf_out CLAUDE_PLUGIN_DATA="$cf/data" -- get default_remote
+ck "CLAUDE_PLUGIN_DATA/wtf.yaml overrides the shipped value" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:upstream"
+conf_out CLAUDE_PLUGIN_DATA="$cf/data" -- get worktrees_dir
+ck "a key the data file lacks falls through to the shipped value" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:.claude/worktrees"
+conf_out CLAUDE_PLUGIN_DATA="$cf/data" GU_WTF_CONFIG="$cf/over.yaml" -- get max_fan_out
+ck "GU_WTF_CONFIG beats CLAUDE_PLUGIN_DATA for the same key" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:2"
+conf_out CLAUDE_PLUGIN_DATA="$cf/data" GU_WTF_CONFIG="$cf/over.yaml" -- get default_remote
+ck "a key only the data file has still comes from it, below the override" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:upstream"
+conf_out CLAUDE_PLUGIN_DATA="$cf/data" GU_WTF_CONFIG="$cf/over.yaml" -- files
+ck "files lists override, data file, shipped, in that order" "$conf_o" eq "$(printf '%s\n' "$conf_o" | sed -n '1p;2p' | tr '\n' ' ')" "$cf/over.yaml $cf/data/wtf.yaml "
+conf_out CLAUDE_PLUGIN_DATA="$cf/nonexistent" -- files
+ck "CLAUDE_PLUGIN_DATA without a wtf.yaml in it is ignored" "$conf_o" eq "$(printf '%s\n' "$conf_o" | wc -l | tr -d ' ')" 1
+conf_out CLAUDE_PLUGIN_DATA= -- get max_fan_out
+ck "an empty CLAUDE_PLUGIN_DATA is ignored" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:4"
+conf_out GU_WTF_CONFIG= -- get max_fan_out
+ck "an empty GU_WTF_CONFIG is ignored" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$conf_o" "0:4"
+
+# GU_WTF_CONFIG must name a readable file.
+conf_out GU_WTF_CONFIG="$cf/missing.yaml" -- get max_fan_out
+ck "a missing GU_WTF_CONFIG fails, exit 1" "rc=$conf_rc" eq "$conf_rc" 1
+ck "  and says so in one wtf: line" "$conf_e" eq "$conf_e" "wtf: GU_WTF_CONFIG is not a readable file: $cf/missing.yaml"
+conf_out GU_WTF_CONFIG="$cf" -- get max_fan_out
+ck "a directory as GU_WTF_CONFIG fails, exit 1" "rc=$conf_rc" eq "$conf_rc" 1
+
+# Every file in the chain is validated, not only the one a key comes from.
+printf 'work_root: ok\nnope: 1\n' > "$cf/data/wtf.yaml"
+conf_out CLAUDE_PLUGIN_DATA="$cf/data" GU_WTF_CONFIG="$cf/over.yaml" -- get max_fan_out
+ck "a bad lower file stops a read whose answer is in a higher file" "rc=$conf_rc" eq "$conf_rc" 1
+ck "  naming the bad file and line" "$conf_e" has "$conf_e" "$cf/data/wtf.yaml:2: unknown key 'nope'"
+rm -f "$cf/data/wtf.yaml"
+
+# Every error class: file:line and the reason. LABEL CONTENT LINE REASON.
+bad_conf() {
+  printf '%b' "$2" > "$cf/bad.yaml"
+  conf_out GU_WTF_CONFIG="$cf/bad.yaml" -- check
+  ck "error: $1, exit 1" "rc=$conf_rc" eq "$conf_rc" 1
+  ck "  reports bad.yaml:$3" "$conf_e" has "$conf_e" "wtf: $cf/bad.yaml:$3: "
+  ck "  says '$4'" "$conf_e" has "$conf_e" "$4"
+  ck "  is a single line on stderr, nothing on stdout" "$conf_e" eq "$(printf '%s\n' "$conf_e" | wc -l | tr -d ' '):$conf_o" "1:"
+}
+bad_conf "unknown key" 'work_root: a\nbogus: 1\n' 2 "unknown key 'bogus'"
+bad_conf "duplicate key" 'max_fan_out: 1\nwork_root: a\nmax_fan_out: 2\n' 3 "duplicate key 'max_fan_out'"
+bad_conf "duplicate list key" 'home_markers:\n  - a\nhome_markers:\n  - b\n' 3 "duplicate key 'home_markers'"
+bad_conf "empty scalar" 'work_root:\n' 1 "empty value"
+bad_conf "empty scalar with only a comment" 'work_root:   # nothing\n' 1 "empty value"
+bad_conf "empty quoted scalar" "work_root: ''\n" 1 "empty value"
+bad_conf "empty list" 'work_root: a\nhome_markers:\nmax_fan_out: 2\n' 2 "empty value for key 'home_markers'"
+bad_conf "empty list at end of file" 'home_markers:\n' 1 "empty value for key 'home_markers'"
+bad_conf "empty list item" 'home_markers:\n  -\n' 2 "empty list item"
+bad_conf "list key given a scalar" 'home_markers: a\n' 1 "is a list"
+bad_conf "list item under a scalar" 'work_root: a\n  - x\n' 2 "list item under a scalar"
+bad_conf "list item before any key" '  - x\n' 1 "before any"
+bad_conf "list item at column 0" 'home_markers:\n- x\n' 2 "two spaces"
+bad_conf "list item indented four" 'home_markers:\n    - x\n' 2 "unexpected indentation"
+bad_conf "tab in a line" 'work_root:\tx\n' 1 "tab"
+bad_conf "tab in an indent" 'home_markers:\n\t- x\n' 2 "tab"
+bad_conf "carriage return" 'work_root: a\r\n' 1 "carriage return"
+bad_conf "nested map" 'work_root:\n  sub: x\n' 1 "empty value"
+bad_conf "nested map on one line" 'work_root: a: b\n' 1 "nested maps"
+bad_conf "indented key" '  work_root: a\n' 1 "unexpected indentation"
+bad_conf "flow list" 'home_markers: [a, b]\n' 1 "flow"
+bad_conf "flow map" 'work_root: {a: b}\n' 1 "flow"
+bad_conf "flow list item" 'home_markers:\n  - [a]\n' 2 "flow"
+bad_conf "block scalar" 'work_root: |\n' 1 "block scalar"
+bad_conf "anchor" 'work_root: &x a\n' 1 "unsupported"
+bad_conf "unterminated double quote" 'work_root: "a\n' 1 "unterminated"
+bad_conf "unterminated single quote" "work_root: 'a\n" 1 "unterminated"
+bad_conf "text after a closing quote" 'work_root: "a" b\n' 1 "after the closing quote"
+bad_conf "unsupported escape" 'work_root: "a\\nb"\n' 1 "escape"
+bad_conf "no colon" 'work_root a\n' 1 "not 'key: value'"
+bad_conf "no space after the colon" 'work_root:a\n' 1 "not 'key: value'"
+bad_conf "non-integer fetch_timeout_seconds" 'fetch_timeout_seconds: ten\n' 1 "positive integer"
+bad_conf "zero max_fan_out" 'max_fan_out: 0\n' 1 "positive integer"
+bad_conf "negative max_fan_out" 'max_fan_out: -3\n' 1 "positive integer"
+bad_conf "quoted non-integer" 'max_fan_out: "2x"\n' 1 "positive integer"
+bad_conf "too many digits" 'max_fan_out: 12345678901\n' 1 "positive integer"
+bad_conf "invalid suffix regex" "app_branch_suffix_regex: '[a-'\n" 1 "regular expression"
+# Reading a key through a bad file fails the same way (not only check).
+printf 'work_root: a\nbogus: 1\n' > "$cf/bad.yaml"
+conf_out GU_WTF_CONFIG="$cf/bad.yaml" -- get work_root
+ck "get through a bad file fails with file:line" "rc=$conf_rc $conf_e" eq "$conf_rc:$conf_e" "1:wtf: $cf/bad.yaml:2: unknown key 'bogus'"
+conf_out GU_WTF_CONFIG="$cf/bad.yaml" -- work-root
+ck "work-root through a bad file fails, exit 1" "rc=$conf_rc $conf_e" eq "$conf_rc" 1
+printf 'max_fan_out: 007\n' > "$cf/zeros.yaml"
+conf_out GU_WTF_CONFIG="$cf/zeros.yaml" -- get max_fan_out
+ck "leading zeros are not read as octal (007 is accepted, printed as written)" "rc=$conf_rc $conf_e" eq "$conf_rc:$conf_o" "0:007"
+
+# Unknown key, wrong accessor, usage errors.
+conf_out -- get bogus
+ck "get of an unknown key fails, exit 1" "rc=$conf_rc $conf_e" eq "$conf_rc:$conf_e" "1:wtf: unknown config key: bogus"
+conf_out -- get home_markers
+ck "get of a list key fails and points at list" "rc=$conf_rc $conf_e" eq "$conf_rc" 1
+ck "  with a wtf: line" "$conf_e" has "$conf_e" "wtf: config key home_markers is a list"
+conf_out -- list work_root
+ck "list of a scalar key fails, exit 1" "rc=$conf_rc $conf_e" eq "$conf_rc" 1
+for args in "" "get" "get a b" "list" "files x" "work-root x" "check x" "bogus"; do
+  # shellcheck disable=SC2086
+  conf_out -- $args
+  ck "usage error for '$args' exits 2" "rc=$conf_rc" eq "$conf_rc" 2
+done
+conf_out -- help
+ck "help exits 0 and prints the usage" "rc=$conf_rc" eq "$conf_rc" 0
+ck "  naming the script" "$conf_o" has "$conf_o" "usage: wtf-conf.sh get KEY"
+
+# ~ expansion, WORK override.
+printf 'work_root: ~/projects\n' > "$cf/tilde.yaml"
+conf_out GU_WTF_CONFIG="$cf/tilde.yaml" -- get work_root
+ck "a leading ~/ becomes \$HOME/" "'$conf_o'" eq "$conf_o" "$cf/home/projects"
+printf 'work_root: "~/quoted"\n' > "$cf/tilde2.yaml"
+conf_out GU_WTF_CONFIG="$cf/tilde2.yaml" -- get work_root
+ck "a quoted leading ~/ is expanded too" "'$conf_o'" eq "$conf_o" "$cf/home/quoted"
+printf 'work_root: ~\n' > "$cf/tilde3.yaml"
+conf_out GU_WTF_CONFIG="$cf/tilde3.yaml" -- get work_root
+ck "a lone ~ becomes \$HOME" "'$conf_o'" eq "$conf_o" "$cf/home"
+printf 'work_root: a~/b\n' > "$cf/tilde4.yaml"
+conf_out GU_WTF_CONFIG="$cf/tilde4.yaml" -- get work_root
+ck "a ~ that is not leading is left alone" "'$conf_o'" eq "$conf_o" "a~/b"
+conf_out WORK="$cf/elsewhere" -- work-root
+ck "work-root prints \$WORK when it is set" "'$conf_o'" eq "$conf_o" "$cf/elsewhere"
+conf_out WORK= -- work-root
+ck "an empty WORK falls back to the config" "'$conf_o'" eq "$conf_o" "$cf/home/work"
+conf_out -- work-root
+ck "work-root without WORK prints work_root with ~ expanded" "'$conf_o'" eq "$conf_o" "$cf/home/work"
+conf_out GU_WTF_CONFIG="$cf/tilde.yaml" -- work-root
+ck "work-root follows the override file" "'$conf_o'" eq "$conf_o" "$cf/home/projects"
+out=$(cenv HOME= bash "$CONF" get work_root 2>&1); rc=$?
+ck "~ with HOME unset fails with a wtf: line (exit 1)" "rc=$rc '$out'" eq "$rc:${out%%:*}" "1:wtf"
+
+# A bad file is reported by check, a good chain passes.
+conf_out GU_WTF_CONFIG="$cf/over.yaml" CLAUDE_PLUGIN_DATA="$cf/data" -- check
+ck "check passes on a good chain (override only, no data file)" "rc=$conf_rc $conf_e" eq "$conf_rc" 0
+
+# No temp file is needed: bash 3.2 writes here-documents to $TMPDIR, so the reader
+# must not use any (a sandboxed hook may have no writable temp directory).
+for sh in $BASHES; do
+  out=$(cenv HOME="$cf/home" TMPDIR=/nonexistent/none "$sh" "$CONF" get max_fan_out 2>&1); rc=$?
+  ck "works with an unusable TMPDIR ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:4"
+  out=$(cenv HOME="$cf/home" TMPDIR=/nonexistent/none GU_WTF_CONFIG="$cf/list.yaml" "$sh" "$CONF" list home_markers 2>&1); rc=$?
+  ck "list works with an unusable TMPDIR ($sh)" "rc=$rc" eq "$rc" 0
+done
+
+# Symlink invocation: the shipped config is found next to the real script.
+cp -R "$PLUGIN" "$cf/plug"
+sed -e 's#^work_root:.*#work_root: /copied#' "$PLUGIN/config/wtf.yaml" > "$cf/plug/config/wtf.yaml"
+mkdir -p "$cf/links/deep"
+ln -s "$cf/plug/scripts/wtf-conf.sh" "$cf/links/abs-link"
+ln -s ../../plug/scripts/wtf-conf.sh "$cf/links/deep/rel-link"
+ln -s "$cf/links/deep/rel-link" "$cf/links/chain-link"
+for sh in $BASHES; do
+  for l in abs-link deep/rel-link chain-link; do
+    out=$(cenv HOME="$cf/home" "$sh" "$cf/links/$l" get work_root 2>&1); rc=$?
+    ck "symlink $l finds the config beside the real script ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:/copied"
+  done
+done
+out=$(cd "$cf/links" && cenv HOME="$cf/home" bash abs-link files 2>&1)
+ck "symlink invocation from its own folder: files lists the copied config" "$out" eq "$out" "$(cd -P "$cf/plug/config" && pwd)/wtf.yaml"
+out=$(cd "$cf/links" && cenv HOME="$cf/home" bash abs-link --help 2>&1)
+ck "usage names the invoked link" "$out" has "$out" "usage: abs-link get KEY"
+
+# Sourcing: no output, no shell option changed, functions defined, nothing leaked as an option.
+for sh in $BASHES; do
+  out=$(cenv HOME="$cf/home" "$sh" -c '
+    before=$(set +o; shopt -p 2>/dev/null; printf "%s" "$-")
+    . "'"$CONF"'"; src_rc=$?
+    after=$(set +o; shopt -p 2>/dev/null; printf "%s" "$-")
+    [ "$before" = "$after" ] && echo opts-same || echo opts-changed
+    echo "src_rc=$src_rc"
+    for f in wtf_conf_files wtf_conf_get wtf_conf_list wtf_work_root; do type "$f" >/dev/null 2>&1 && echo "has-$f"; done
+    wtf_conf_get fetch_timeout_seconds
+    wtf_conf_list home_markers
+    wtf_work_root
+    wtf_conf_get nope; echo "nope_rc=$?"
+    wtf_conf_files | wc -l | tr -d " "
+  ' 2>&1)
+  want=$(printf 'opts-same\nsrc_rc=0\nhas-wtf_conf_files\nhas-wtf_conf_get\nhas-wtf_conf_list\nhas-wtf_work_root\n10\nrepos.yaml\n%s\nwtf: unknown config key: nope\nnope_rc=1\n1' "$cf/home/work")
+  ck "sourcing changes no option and the functions work ($sh)" "$out" eq "$out" "$want"
+  out=$(cenv HOME="$cf/home" "$sh" -c '. "'"$CONF"'"' 2>&1)
+  ck "sourcing prints nothing ($sh)" "'$out'" eq "$out" ""
+  out=$(cenv HOME="$cf/home" "$sh" -c 'set -eu; . "'"$CONF"'"; wtf_conf_get max_fan_out; echo "$-" | tr -d "\n"' 2>&1)
+  ck "sourcing under set -eu works and leaves them set ($sh)" "$out" has "$out" "4"
+done
+out=$(cenv HOME="$cf/home" bash -c '. "'"$CONF"'"; WORK=/w wtf_work_root')
+ck "wtf_work_root honours WORK when sourced" "'$out'" eq "$out" "/w"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
