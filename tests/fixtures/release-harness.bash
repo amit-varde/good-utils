@@ -133,7 +133,12 @@ fresh() {
   : > "$T/gh/prs"      # reset like the rest: a section must say what merged
   : > "$T/gh/open"; : > "$T/gh/created"
   rm -rf "$T/gh/body"; mkdir -p "$T/gh/body"
-  rm -f "$T/gh/checks.next"
+  rm -f "$T/gh/checks.next" "$T/gh/api-fail"
+  printf '%s\n' \
+    "secret and PII scan" \
+    "shell syntax and shellcheck" \
+    "tests (ubuntu-latest)" \
+    "tests (macos-latest)" > "$T/gh/required"
   printf '%s\n' \
     "secret and PII scan	COMPLETED	SUCCESS" \
     "shell syntax and shellcheck	COMPLETED	SUCCESS" \

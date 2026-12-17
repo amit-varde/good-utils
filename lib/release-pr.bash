@@ -13,9 +13,10 @@
 #   body; it does not change how the version bump or the grouped notes read
 #   the first three fields.
 #
-#   The four check names are the status_checks list in gh/branchset_rules.yaml.
-#   A rename there that is not copied here waits forever: a check that never
-#   appears has not finished.
+#   The required checks are the ones GitHub's rulesets require on the default
+#   branch, read at run time, so there is no copy of the list to fall behind.
+#   When no ruleset requires a check, every check the pull request reports is
+#   waited for instead.
 #
 # FUNCTIONS:
 #   release_pr_take WORD     append WORD's pull request numbers to WANT_PRS
@@ -23,6 +24,10 @@
 #   release_pr_note_unfinished
 #                            set RESUME to pr or merged when a release pull
 #                            request is open, or merged and not yet tagged
+#   release_pr_required_checks
+#                            the check names the default branch requires
+#   release_pr_checks_state NUM REQUIRED
+#                            green, pending, or fail for pull request NUM
 #   release_pr_record_jq     the gh --jq program that builds one pull request record
 #   release_pr_restore_aside put the release.aside paths back in the worktree
 #   release_pr_flow          open or resume the pull request, wait, merge
@@ -34,13 +39,6 @@
 #                            for a resumed run that was left on the release branch
 #
 # =============================================================================
-
-# Checked by name against `gh pr view --json statusCheckRollup`. Same strings
-# as gh/branchset_rules.yaml status_checks, including the matrix expansion.
-PR_CHECK_1="secret and PII scan"
-PR_CHECK_2="shell syntax and shellcheck"
-PR_CHECK_3="tests (ubuntu-latest)"
-PR_CHECK_4="tests (macos-latest)"
 
 LAST_RELEASE_VERSION=""
 
@@ -450,11 +448,45 @@ $(release_pr_open_list)
 EOF
 }
 
+# release_pr_required_checks -> the check names GitHub's rulesets require on
+# $DEF, one per line, each once. Prints nothing when no ruleset requires one;
+# classic branch protection is not reported here. Returns 1 when GitHub cannot
+# be asked, which is not the same answer as "none".
+release_pr_required_checks() {
+    local names
+    names="$(gh api "repos/$SLUG/rules/branches/$DEF" --paginate \
+        --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' \
+        2>/dev/null)" || return 1
+    printf '%s\n' "$names" | awk 'NF && !seen[$0]++'
+}
+
+# The gh --jq program that prints "name<TAB>status<TAB>conclusion" for each
+# check of a pull request. A check run has a name, a status and a conclusion; a
+# commit status has a context and a state instead, and a ruleset can require
+# either kind.
+release_pr_rollup_jq() {
+    printf '%s' '.statusCheckRollup[]? | [
+        (.name // .context),
+        (.status // (if .state == "PENDING" or .state == "EXPECTED" then "IN_PROGRESS" else "COMPLETED" end)),
+        (.conclusion // .state // "-")
+    ] | @tsv'
+}
+
+# release_pr_checks_state NUM REQUIRED -> "green", "pending", or "fail<TAB>why".
+# REQUIRED is release_pr_required_checks' answer. A required check must
+# conclude SUCCESS. With REQUIRED empty, every reported check must finish and
+# not fail (SKIPPED and NEUTRAL pass), and at least one must be reported.
 release_pr_checks_state() {
-    local rows req line status conclusion missing=0 bad=""
+    local rows names req line status conclusion missing=0 bad=""
     rows="$(gh pr view "$1" --repo "$SLUG" --json statusCheckRollup \
-        --jq '.statusCheckRollup[]? | [.name, .status, (.conclusion // "-")] | @tsv' 2>/dev/null)" || return 1
-    for req in "$PR_CHECK_1" "$PR_CHECK_2" "$PR_CHECK_3" "$PR_CHECK_4"; do
+        --jq "$(release_pr_rollup_jq)" 2>/dev/null)" || return 1
+    names="$2"
+    if [ -z "$names" ]; then
+        names="$(printf '%s\n' "$rows" | awk -F'\t' 'NF && !seen[$1]++ { print $1 }')"
+        [ -n "$names" ] || missing=1
+    fi
+    while IFS= read -r req; do
+        [ -n "$req" ] || continue
         line="$(printf '%s\n' "$rows" | awk -F'\t' -v n="$req" '$1 == n { print; exit }')"
         if [ -z "$line" ]; then
             missing=1
@@ -468,9 +500,11 @@ release_pr_checks_state() {
         fi
         case "$conclusion" in
             SUCCESS) ;;
+            SKIPPED|NEUTRAL)
+                [ -z "$2" ] || bad="${bad:+$bad; }$req concluded $conclusion" ;;
             *) bad="${bad:+$bad; }$req concluded $conclusion" ;;
         esac
-    done
+    done <<< "$names"
     if [ -n "$bad" ]; then
         printf 'fail\t%s\n' "$bad"
         return 0
@@ -485,9 +519,14 @@ release_pr_checks_state() {
 # Poll until every required check has concluded. No budget: a check that is
 # still queued or running is not a reason to merge, and not a reason to stop.
 release_pr_wait() {
-    local num="$1" url="$2" probe state detail waited=0 last_report=-1
+    local num="$1" url="$2" required probe state detail waited=0 last_report=-1
+    required="$(release_pr_required_checks)" \
+        || die "cannot read which checks $DEF of $SLUG requires.
+       PR #$num stays open and was NOT merged. Re-run ./create_release.sh."
+    [ -n "$required" ] \
+        || info "no ruleset on $DEF requires a check: waiting for every check PR #$num reports"
     while :; do
-        probe="$(release_pr_checks_state "$num")" || die "cannot read the checks for PR #$num"
+        probe="$(release_pr_checks_state "$num" "$required")" || die "cannot read the checks for PR #$num"
         state="${probe%%$'\t'*}"
         detail="${probe#*$'\t'}"
         [ "$detail" = "$probe" ] && detail=""
