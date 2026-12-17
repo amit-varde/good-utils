@@ -2665,6 +2665,462 @@ fi
 echo "hook-json: here-string free"
 ck "no here-string in hook-json.sh" "" test -z "$(grep -n '<<<' "$PLUGIN/scripts/hook-json.sh")"
 
+echo "statusline-install"
+
+# --- fixtures ----------------------------------------------------------------
+# A fixture plugin folder holds the real statusline-install.sh and hook-json.sh
+# and a stand-in statusline.sh that prints how many bytes of stdin it got, so a
+# compose test can see that both commands received all of it. Every run sets
+# CLAUDE_CONFIG_DIR under $T and HOME to a folder nobody may open, so the real
+# user settings can never be read or written.
+SL="$T/sl"
+SL_PLUG="$SL/plug"
+SLI="$SL_PLUG/scripts/statusline-install.sh"
+SL_LOCKED="$SL/locked-user-dir"
+mkdir -p "$SL_PLUG/scripts" "$SL_PLUG/.claude-plugin" "$SL_LOCKED" "$SL/bin"
+cp "$PLUGIN/scripts/statusline-install.sh" "$PLUGIN/scripts/hook-json.sh" "$SL_PLUG/scripts/"
+# shellcheck disable=SC2016 # the stand-in's text is literal
+printf '%s\n' '#!/usr/bin/env bash' 'in=$(cat; printf x); in=${in%x}' 'printf "[ours:%s]\n" "${#in}"' \
+  > "$SL_PLUG/scripts/statusline.sh"
+chmod 0755 "$SL_PLUG/scripts/"*.sh
+printf '{"name":"gu-wtf","version":"9.9.9"}\n' > "$SL_PLUG/.claude-plugin/plugin.json"
+chmod 000 "$SL_LOCKED"
+SL_PY=$(bash "$PLUGIN/scripts/hook-json.sh" python 2>/dev/null)
+
+SL_CFG=""      # the config dir of the current case
+SL_OUT=""; SL_ERR=""; SL_RC=0
+# sl_new NAME: a fresh, empty config dir for one case.
+sl_new() { SL_CFG="$SL/cfg-$1"; rm -rf "$SL_CFG"; mkdir -p "$SL_CFG"; }
+# sl_run SHELL ARGS...: run the fixture installer; sets SL_OUT, SL_ERR, SL_RC.
+sl_run() {
+  local sh="$1"; shift
+  SL_OUT=$(HOME="$SL_LOCKED" CLAUDE_CONFIG_DIR="$SL_CFG" "$sh" "$SLI" "$@" 2>"$SL/err"); SL_RC=$?
+  SL_ERR=$(cat "$SL/err")
+}
+# sl_settings JSON: write settings.json of the current case.
+sl_settings() { printf '%s\n' "$1" > "$SL_CFG/settings.json"; }
+# sl_snap DIR: every path under DIR with its mode and a checksum of its bytes.
+sl_snap() {
+  "$SL_PY" -I -c '
+import hashlib, os, sys
+root = sys.argv[1]
+for base, dirs, files in os.walk(root):
+    dirs.sort()
+    for name in sorted(dirs + files):
+        p = os.path.join(base, name)
+        st = os.lstat(p)
+        if os.path.islink(p):
+            kind = "link " + os.readlink(p)
+        elif os.path.isdir(p):
+            kind = "dir"
+        else:
+            with open(p, "rb") as fh:
+                kind = hashlib.sha256(fh.read()).hexdigest()
+        print("%s %o %s" % (os.path.relpath(p, root), st.st_mode & 0o7777, kind))
+' "$1"
+}
+# sl_json FILE EXPR: evaluate a python expression over the JSON in FILE as `d`.
+sl_json() {
+  "$SL_PY" -I -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+print(eval(sys.argv[2]))
+' "$1" "$2"
+}
+sl_backups() { find "$SL_CFG" -maxdepth 1 -name 'settings.json.bak.*' | wc -l | tr -d ' '; }
+# sl_status_is STATE FILES: --status prints these two lines.
+sl_status_is() {
+  sl_run bash --status
+  has "$SL_OUT" "state: $1" && has "$SL_OUT" "files: $2" && [ "$SL_RC" = 0 ]
+}
+
+ORIG='{
+  "zeta": {"nested": [1, 2.5, true, null], "s": "café ✓"},
+  "statusLine": {"type": "command", "command": "printf \"old-line\\n\"", "padding": 2},
+  "alpha": "last",
+  "num": 1e3
+}'
+ORIG_SL='{"type": "command", "command": "printf \"old-line\\n\"", "padding": 2}'
+NOSL='{
+  "zeta": {"nested": [1, 2.5, true, null], "s": "café ✓"},
+  "alpha": "last",
+  "num": 1e3
+}'
+
+# --- usage -------------------------------------------------------------------
+sl_new usage
+for args in "--bogus" "-x" "--compose --replace" "--status --uninstall" "--status --preview" "extra"; do
+  # shellcheck disable=SC2086
+  sl_run bash $args
+  ck "usage error for '$args' exits 2" "rc=$SL_RC" eq "$SL_RC" 2
+done
+sl_run bash -h
+ck "-h exits 0 and prints usage" "rc=$SL_RC" eq "$SL_RC:$(has "$SL_OUT" usage: && echo y)" "0:y"
+sl_run bash --help
+ck "--help exits 0" "rc=$SL_RC" eq "$SL_RC" 0
+ck "usage errors write nothing" "$(ls -A "$SL_CFG")" eq "$(ls -A "$SL_CFG")" ""
+
+# --- state none: no settings.json at all, under each bash ---------------------
+for sh in $BASHES; do
+  sl_new "none-absent-${sh##*/}"
+  ck "none (no file): --status says none, missing ($sh)" "$SL_OUT" sl_status_is none missing
+  ck "  and names the settings file" "$SL_OUT" has "$SL_OUT" "settings: $SL_CFG/settings.json"
+  ck "  and the command is -" "$SL_OUT" has "$SL_OUT" "command: -"
+  sl_run "$sh"
+  ck "install with no settings.json exits 0 ($sh)" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+  ck "  settings.json is created with mode 600" "" eq "$(sl_snap "$SL_CFG" | sed -n 's/^settings.json \([0-7]*\) .*/\1/p')" 600
+  ck "  statusLine is exactly type and command" "" eq \
+    "$(sl_json "$SL_CFG/settings.json" 'd == {"statusLine": {"type": "command", "command": sys.argv[1].rsplit("/", 1)[0] + "/gu-wtf/statusline.sh"}}' 2>/dev/null || true)" "True"
+  ck "  the command points at the copy" "" eq \
+    "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"]["command"]')" "$SL_CFG/gu-wtf/statusline.sh"
+  ck "  no backup (there was no file)" "" eq "$(sl_backups)" 0
+  ck "  statusline.sh copied byte for byte" "" cmp -s "$SL_PLUG/scripts/statusline.sh" "$SL_CFG/gu-wtf/statusline.sh"
+  ck "  hook-json.sh copied byte for byte" "" cmp -s "$SL_PLUG/scripts/hook-json.sh" "$SL_CFG/gu-wtf/hook-json.sh"
+  ck "  the copies are executable" "" test -x "$SL_CFG/gu-wtf/statusline.sh" -a -x "$SL_CFG/gu-wtf/hook-json.sh"
+  ck "  VERSION is the plugin version" "" eq "$(cat "$SL_CFG/gu-wtf/VERSION")" "9.9.9"
+  ck "  no compose or previous file" "" test ! -e "$SL_CFG/gu-wtf/statusline-compose.sh" -a ! -e "$SL_CFG/gu-wtf/previous-statusline.json"
+  ck "  --status now says ours, current" "$SL_OUT" sl_status_is ours current
+  before=$(sl_snap "$SL_CFG")
+  sl_run "$sh"
+  ck "rerun is a no-op that says current ($sh)" "$SL_OUT" eq "$SL_RC:$(has "$SL_OUT" "current" && echo y)" "0:y"
+  ck "  and changes no file, makes no backup" "" eq "$(sl_snap "$SL_CFG")" "$before"
+done
+
+# --- state none: settings.json with other keys --------------------------------
+sl_new none-keys
+sl_settings "$NOSL"
+chmod 640 "$SL_CFG/settings.json"
+sl_run bash
+ck "install over other keys exits 0" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+ck "  every other key, its order and value survive the round trip" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'json.dumps({k: v for k, v in d.items() if k != "statusLine"}, indent=2, ensure_ascii=False)')" \
+  "$(printf '%s' "$NOSL" > "$SL/nosl.json"; sl_json "$SL/nosl.json" 'json.dumps(d, indent=2, ensure_ascii=False)')"
+ck "  statusLine is added last" "" eq "$(sl_json "$SL_CFG/settings.json" 'list(d)')" "['zeta', 'alpha', 'num', 'statusLine']"
+ck "  non-ASCII is written as UTF-8, not escaped" "" has "$(cat "$SL_CFG/settings.json")" "café ✓"
+ck "  the file keeps its mode 640" "" eq "$(sl_snap "$SL_CFG" | sed -n 's/^settings.json \([0-7]*\) .*/\1/p')" 640
+ck "  one backup was made" "" eq "$(sl_backups)" 1
+bak=$(find "$SL_CFG" -maxdepth 1 -name 'settings.json.bak.*')
+ck "  the backup is the old file byte for byte" "" eq "$(cat "$bak")" "$NOSL"
+ck "  the backup keeps the mode 640" "" eq "$(sl_snap "$SL_CFG" | sed -n "s/^${bak##*/} \([0-7]*\) .*/\1/p")" 640
+sl_bak_name() { [[ "${1##*/}" =~ ^settings\.json\.bak\.[0-9]{14}$ ]]; }
+ck "  the backup name is settings.json.bak.<14 digits>" "${bak##*/}" sl_bak_name "$bak"
+ck "  no temp file is left" "" eq "$(find "$SL_CFG" -name '*.tmp*' | wc -l | tr -d ' ')" 0
+
+# --- backups never overwrite, even in the same second -------------------------
+sl_new backups
+sl_settings "$NOSL"
+now=$(date +%Y%m%d%H%M%S)
+for s in "$now" "$((now + 1))" "$((now + 2))"; do printf 'sentinel\n' > "$SL_CFG/settings.json.bak.$s"; done
+sl_run bash
+sl_run bash --uninstall
+ck "two changes make two more backups (5 in all)" "$(ls "$SL_CFG")" eq "$(sl_backups)" 5
+ck "  the existing backup names keep their contents" "" eq \
+  "$(cat "$SL_CFG/settings.json.bak.$now" "$SL_CFG/settings.json.bak.$((now + 1))")" "$(printf 'sentinel\nsentinel')"
+ck "  settings.json is back to no statusLine" "" eq "$(sl_json "$SL_CFG/settings.json" '"statusLine" in d')" False
+
+# --- state ours, stale --------------------------------------------------------
+sl_new stale
+sl_settings "$NOSL"
+sl_run bash
+printf '# a newer plugin version\n' >> "$SL_PLUG/scripts/statusline.sh"
+ck "ours stale: --status says ours, stale" "$SL_OUT" sl_status_is ours stale
+settings_sum=$(cksum < "$SL_CFG/settings.json"); nb=$(sl_backups)
+sl_run bash
+ck "  install refreshes and exits 0" "rc=$SL_RC $SL_OUT" eq "$SL_RC:$(has "$SL_OUT" "wrote: $SL_CFG/gu-wtf/statusline.sh" && echo y)" "0:y"
+ck "  the copy matches the new source" "" cmp -s "$SL_PLUG/scripts/statusline.sh" "$SL_CFG/gu-wtf/statusline.sh"
+ck "  settings.json is untouched and no backup made" "" eq "$(cksum < "$SL_CFG/settings.json"):$(sl_backups)" "$settings_sum:$nb"
+ck "  --status says current again" "$SL_OUT" sl_status_is ours current
+printf '{"name":"gu-wtf","version":"9.9.10"}\n' > "$SL_PLUG/.claude-plugin/plugin.json"
+ck "a new plugin version alone makes the files stale" "$SL_OUT" sl_status_is ours stale
+sl_run bash
+ck "  and install writes the new VERSION" "" eq "$(cat "$SL_CFG/gu-wtf/VERSION")" "9.9.10"
+printf '{"name":"gu-wtf","version":"9.9.9"}\n' > "$SL_PLUG/.claude-plugin/plugin.json"
+rm -f "$SL_CFG/gu-wtf/hook-json.sh"
+ck "a missing copy counts as stale" "$SL_OUT" sl_status_is ours stale
+
+# --- state other: refused -----------------------------------------------------
+for sh in $BASHES; do
+  sl_new "other-${sh##*/}"
+  sl_settings "$ORIG"
+  ck "other: --status says other, missing ($sh)" "$SL_OUT" sl_status_is other missing
+  ck "  and shows the existing command" "$SL_OUT" has "$SL_OUT" 'command: printf "old-line\n"'
+  before=$(sl_snap "$SL_CFG")
+  sl_run "$sh"
+  ck "install over another statusLine is refused, exit 3 ($sh)" "rc=$SL_RC" eq "$SL_RC" 3
+  ck "  it shows the existing statusLine" "$SL_OUT" has "$SL_OUT" '"padding": 2'
+  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu-wtf:statusline && echo y)" y
+  ck "  it prints no other key of settings.json" "$SL_OUT" eq "$(has "$SL_OUT" zeta && echo leaked)" ""
+  ck "  nothing is written, not even the folder" "" eq "$(sl_snap "$SL_CFG")" "$before"
+done
+
+# --- invalid settings.json ----------------------------------------------------
+sl_bad() { # NAME CONTENT REASON_FRAGMENT
+  local sh mode
+  for sh in $BASHES; do
+    for mode in --status "" --compose --replace --uninstall --preview; do
+      # Every mode under bash; install and --status under the other shells too.
+      [ "$sh" = bash ] || [ -z "$mode" ] || [ "$mode" = --status ] || continue
+      sl_new "bad-$1"
+      printf '%s' "$2" > "$SL_CFG/settings.json"
+      before=$(sl_snap "$SL_CFG")
+      # shellcheck disable=SC2086
+      sl_run "$sh" $mode
+      ck "$1 settings.json refused by '${mode:-install}', exit 1 ($sh)" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 1
+      ck "  says statusline-install: $SL_CFG/settings.json$3" "$SL_ERR" has "$SL_ERR" "statusline-install: $SL_CFG/settings.json$3"
+      ck "  and leaves everything as it was" "" eq "$(sl_snap "$SL_CFG")" "$before"
+    done
+  done
+}
+sl_bad invalid "$(printf '{\n  "a": 1,\n  ,\n}\n')" ":3: invalid JSON"
+sl_bad array '[{"statusLine": 1}]' ":1: not a JSON object"
+sl_bad nan '{"a": NaN}' ": not valid JSON: NaN"
+sl_bad duplicate '{"a": 1, "a": 2}' ': duplicate key "a"'
+sl_bad empty '' ":1: invalid JSON"
+
+# --- --compose ----------------------------------------------------------------
+sl_new compose
+sl_settings "$ORIG"
+sl_run bash --compose
+ck "--compose over another statusLine exits 0" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+printf '%s' "$ORIG_SL" > "$SL/orig-sl.json"
+ck "  previous-statusline.json holds the old object" "" eq \
+  "$(sl_json "$SL_CFG/gu-wtf/previous-statusline.json" 'd == json.load(open(sys.argv[1].replace("cfg-compose/gu-wtf/previous-statusline.json", "orig-sl.json")))')" True
+ck "  the command is the compose wrapper" "" eq "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"]["command"]')" "$SL_CFG/gu-wtf/statusline-compose.sh"
+ck "  padding from the old object is kept" "" eq "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"].get("padding")')" 2
+ck "  the other keys and their order are kept" "" eq "$(sl_json "$SL_CFG/settings.json" 'list(d)')" "['zeta', 'statusLine', 'alpha', 'num']"
+ck "  --status says ours, current" "$SL_OUT" sl_status_is ours current
+for sh in $BASHES; do
+  out=$(printf '{"a":1}' | "$sh" "$SL_CFG/gu-wtf/statusline-compose.sh"); rc=$?
+  ck "  the wrapper prints the old line, then ours ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:old-line | [ours:7]"
+done
+before=$(sl_snap "$SL_CFG")
+sl_run bash --compose
+ck "  rerun of --compose is a no-op" "$SL_OUT" eq "$SL_RC:$(sl_snap "$SL_CFG")" "0:$before"
+sl_run bash
+ck "  a plain install on a composed line is a no-op too" "$SL_OUT" eq "$SL_RC:$(sl_snap "$SL_CFG")" "0:$before"
+rm -f "$SL_CFG/gu-wtf/statusline-compose.sh"
+ck "  a missing wrapper makes the files stale" "$SL_OUT" sl_status_is ours stale
+sl_run bash
+ck "  and install rewrites it" "" test -x "$SL_CFG/gu-wtf/statusline-compose.sh"
+ck "  --status says current again" "$SL_OUT" sl_status_is ours current
+nb=$(sl_backups)
+sl_run bash --uninstall
+ck "--uninstall of compose exits 0" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+ck "  restores the old statusLine object" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"] == json.load(open(sys.argv[1].replace("cfg-compose/settings.json", "orig-sl.json")))')" True
+ck "  in its old place among the keys" "" eq "$(sl_json "$SL_CFG/settings.json" 'list(d)')" "['zeta', 'statusLine', 'alpha', 'num']"
+printf '%s' "$ORIG" > "$SL/orig.json"
+ck "  settings.json equals the original as JSON" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'json.dumps(d)')" "$(sl_json "$SL/orig.json" 'json.dumps(d)')"
+ck "  removes the folder" "" test ! -e "$SL_CFG/gu-wtf"
+ck "  keeps the backups and adds one" "" eq "$(sl_backups)" "$((nb + 1))"
+ck "  --status says other, missing" "$SL_OUT" sl_status_is other missing
+
+# The wrapper with awkward previous commands. COMMAND EXPECTED_OUTPUT
+compose_case() {
+  local sh out rc t0 t1 cmd_json
+  sl_new compose-case
+  cmd_json=$(HJ_T="$1" "$SL_PY" -I -c 'import json, os; print(json.dumps(os.environ["HJ_T"]))')
+  sl_settings "{\"statusLine\": {\"type\": \"command\", \"command\": $cmd_json}}"
+  sl_run bash --compose
+  for sh in $BASHES; do
+    t0=$(date +%s)
+    out=$(printf '{"model":{"display_name":"Opus"}}' | "$sh" "$SL_CFG/gu-wtf/statusline-compose.sh" 2>&1); rc=$?
+    t1=$(date +%s)
+    ck "  wrapper over $(printf '%q' "$1") prints '$2' ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$2"
+    ck "    within 4 seconds" "$((t1 - t0)) s" eval "[ $((t1 - t0)) -le 4 ]"
+  done
+}
+echo "statusline-install: the compose wrapper"
+compose_case 'echo boom >&2; exit 3' '[ours:33]'
+compose_case 'true' '[ours:33]'
+compose_case 'printf "   \n"' '[ours:33]'
+compose_case 'printf "one\ntwo\nthree\n"' 'one | [ours:33]'
+compose_case 'wc -c | tr -d " "' '33 | [ours:33]'
+compose_case 'printf "%600s" x | tr " " y' "$(printf '%500s' '' | tr ' ' y) | [ours:33]"
+compose_case "printf 'it'\''s \$HOME-free\n'" "it's \$HOME-free | [ours:33]"
+compose_case 'sleep 6.173; echo late' '[ours:33]'
+compose_case 'echo early; sleep 6.173 & echo two' 'early | [ours:33]'
+sleep 1
+left=$(pgrep -f '^sleep 6\.173$' | wc -l | tr -d ' ')
+ck "  a slow previous command leaves no process behind" "$left left" eq "$left" 0
+
+# --- --replace and its --uninstall ---------------------------------------------
+sl_new replace
+sl_settings "$ORIG"
+sl_run bash --replace
+ck "--replace exits 0" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+ck "  statusLine is ours, plain, without the old padding" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"]')" "{'type': 'command', 'command': '$SL_CFG/gu-wtf/statusline.sh'}"
+ck "  the old object is saved" "" eq \
+  "$(sl_json "$SL_CFG/gu-wtf/previous-statusline.json" 'json.dumps(d)')" "$(sl_json "$SL/orig-sl.json" 'json.dumps(d)')"
+ck "  no compose wrapper" "" test ! -e "$SL_CFG/gu-wtf/statusline-compose.sh"
+ck "  --status says ours, current" "$SL_OUT" sl_status_is ours current
+sl_run bash --uninstall
+ck "--uninstall of replace restores the old object" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'json.dumps(d)')" "$(sl_json "$SL/orig.json" 'json.dumps(d)')"
+ck "  and removes the folder" "" test ! -e "$SL_CFG/gu-wtf"
+
+# compose, then replace, then uninstall: still the original.
+sl_new compose-replace
+sl_settings "$ORIG"
+sl_run bash --compose
+sl_run bash --replace
+ck "--replace on a composed line switches to plain" "$SL_OUT" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"]["command"]'):$([ -e "$SL_CFG/gu-wtf/statusline-compose.sh" ] && echo wrapper)" "$SL_CFG/gu-wtf/statusline.sh:"
+sl_run bash --uninstall
+ck "  and --uninstall still restores the original" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'json.dumps(d)')" "$(sl_json "$SL/orig.json" 'json.dumps(d)')"
+
+# A statusLine that is not an object with a command: compose refuses, replace works.
+sl_new odd
+sl_settings '{"statusLine": "not an object"}'
+before=$(sl_snap "$SL_CFG")
+sl_run bash --compose
+ck "--compose on a statusLine without a command exits 1" "rc=$SL_RC $SL_ERR" eq "$SL_RC:$(has "$SL_ERR" "--replace" && echo y)" "1:y"
+ck "  and writes nothing" "" eq "$(sl_snap "$SL_CFG")" "$before"
+sl_run bash --replace
+sl_run bash --uninstall
+ck "  --replace then --uninstall restores it" "" eq "$(sl_json "$SL_CFG/settings.json" 'd["statusLine"]')" "not an object"
+
+# A different saved statusLine is never overwritten.
+sl_new saved-differs
+sl_settings "$ORIG"
+mkdir -p "$SL_CFG/gu-wtf"; printf '{"type":"command","command":"other"}\n' > "$SL_CFG/gu-wtf/previous-statusline.json"
+before=$(sl_snap "$SL_CFG")
+sl_run bash --replace
+ck "--replace refuses to overwrite a different saved statusLine, exit 1" "rc=$SL_RC $SL_ERR" eq "$SL_RC:$(has "$SL_ERR" "different saved statusLine" && echo y)" "1:y"
+ck "  and settings.json and the saved file are untouched" "" eq \
+  "$(sl_snap "$SL_CFG" | grep -E '^(settings.json|gu-wtf/previous-statusline.json) ')" "$(printf '%s\n' "$before" | grep -E '^(settings.json|gu-wtf/previous-statusline.json) ')"
+
+# --- --uninstall of a plain install, and of nothing ----------------------------
+sl_new uninstall-plain
+sl_settings "$NOSL"
+sl_run bash
+sl_run bash --uninstall
+ck "--uninstall of a plain install removes the key" "" eq "$(sl_json "$SL_CFG/settings.json" 'list(d)')" "['zeta', 'alpha', 'num']"
+ck "  removes the folder and keeps both backups" "" eq "$([ -e "$SL_CFG/gu-wtf" ] && echo folder):$(sl_backups)" ":2"
+before=$(sl_snap "$SL_CFG")
+sl_run bash --uninstall
+ck "  a second --uninstall (state none) is a no-op, exit 0" "$SL_OUT" eq "$SL_RC:$(sl_snap "$SL_CFG")" "0:$before"
+sl_new uninstall-other
+sl_settings "$ORIG"
+before=$(sl_snap "$SL_CFG")
+sl_run bash --uninstall
+ck "--uninstall on another line changes nothing, exit 0" "$SL_OUT" eq "$SL_RC:$(sl_snap "$SL_CFG")" "0:$before"
+ck "  and says so" "$SL_OUT" has "$SL_OUT" "not the gu-wtf line"
+
+# A stop between the settings change and the folder removal: rerun cleans up.
+sl_new uninstall-resume
+sl_settings "$ORIG"
+sl_run bash --replace
+cp -R "$SL_CFG/gu-wtf" "$SL/kept-folder"
+sl_run bash --uninstall
+cp -R "$SL/kept-folder" "$SL_CFG/gu-wtf"; rm -rf "$SL/kept-folder"
+sl_run bash --uninstall
+ck "a rerun of a stopped --uninstall removes the left folder" "$SL_OUT" eq "$SL_RC:$([ -e "$SL_CFG/gu-wtf" ] && echo left)" "0:"
+ck "  and settings.json keeps the restored line" "" eq \
+  "$(sl_json "$SL_CFG/settings.json" 'json.dumps(d)')" "$(sl_json "$SL/orig.json" 'json.dumps(d)')"
+
+# A stop between the file copy and the settings change: rerun finishes.
+sl_new install-resume
+sl_settings "$NOSL"
+mkdir -p "$SL_CFG/gu-wtf"; cp "$SL_PLUG/scripts/statusline.sh" "$SL_CFG/gu-wtf/"
+ck "files without the setting: --status says none, stale" "$SL_OUT" sl_status_is none stale
+sl_run bash
+ck "  install finishes the job" "$SL_OUT" sl_status_is ours current
+
+# --- -n and --preview write nothing, in every mode and state ------------------
+sl_dry() { # STATE_NAME SETUP_ARGS_FOR_A_REAL_RUN... -- the settings content comes from $DRY_SETTINGS
+  local name="$1" flag mode sh; shift
+  for sh in $BASHES; do
+    for flag in -n --dry-run --preview; do
+      # -n runs under every bash; the long spelling and --preview under one.
+      [ "$flag" = "-n" ] || [ "$sh" = bash ] || continue
+      for mode in "" --compose --replace --uninstall; do
+        sl_new "dry-$name"
+        [ -n "$DRY_SETTINGS" ] && sl_settings "$DRY_SETTINGS"
+        if [ "${1-}" = install ]; then sl_run bash; elif [ "$#" -gt 0 ]; then sl_run bash "$@"; fi
+        before=$(sl_snap "$SL_CFG")
+        # shellcheck disable=SC2086
+        sl_run "$sh" $flag $mode
+        ck "$flag ${mode:-install} on $name writes nothing ($sh, rc=$SL_RC)" "$SL_ERR" eq "$(sl_snap "$SL_CFG")" "$before"
+        if [ "$flag" = "--preview" ]; then
+          ck "  --preview exits 0" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+        fi
+      done
+    done
+  done
+}
+DRY_SETTINGS=""; sl_dry none-absent
+DRY_SETTINGS="$NOSL"; sl_dry none-keys
+DRY_SETTINGS="$ORIG"; sl_dry other
+DRY_SETTINGS="$NOSL"; sl_dry ours-plain install
+DRY_SETTINGS="$ORIG"; sl_dry ours-compose --compose
+sl_new dry-out
+sl_settings "$ORIG"
+sl_run bash -n --compose
+ck "-n --compose prints the settings diff" "$SL_OUT" eq "$(has "$SL_OUT" "-    \"command\": \"printf" && has "$SL_OUT" "+    \"command\": \"$SL_CFG/gu-wtf/statusline-compose.sh\"" && echo y)" y
+ck "  and every file it would write" "$SL_OUT" eq "$(has "$SL_OUT" "would write: $SL_CFG/gu-wtf/statusline.sh" && has "$SL_OUT" "would write: $SL_CFG/gu-wtf/previous-statusline.json" && has "$SL_OUT" "would write: $SL_CFG/gu-wtf/statusline-compose.sh" && has "$SL_OUT" "would back up: $SL_CFG/settings.json" && echo y)" y
+sl_run bash -n
+ck "-n on another line exits 3 like the real run" "rc=$SL_RC" eq "$SL_RC" 3
+sl_run bash --preview
+ck "--preview on another line describes the refusal, exit 0" "$SL_OUT" eq "$SL_RC:$(has "$SL_OUT" "--compose" && echo y)" "0:y"
+
+# --- symlink invocation -------------------------------------------------------
+ln -s "$SLI" "$SL/bin/statusline-install"
+ln -s "$SL/bin/statusline-install" "$SL/bin/second-link"
+sl_new symlink
+SL_OUT=$(HOME="$SL_LOCKED" CLAUDE_CONFIG_DIR="$SL_CFG" "$SL/bin/second-link" 2>&1); SL_RC=$?
+ck "run through two symlinks, install works" "rc=$SL_RC $SL_OUT" eq "$SL_RC" 0
+ck "  and copies the files next to the real script" "" cmp -s "$SL_PLUG/scripts/statusline.sh" "$SL_CFG/gu-wtf/statusline.sh"
+ck "  --status says ours, current" "$SL_OUT" sl_status_is ours current
+
+# settings.json that is a symlink: the target is rewritten and the link stays.
+sl_new settings-link
+mkdir -p "$SL/dotfiles"; printf '%s\n' "$NOSL" > "$SL/dotfiles/settings.json"
+ln -s "$SL/dotfiles/settings.json" "$SL_CFG/settings.json"
+sl_run bash
+ck "a symlinked settings.json stays a link" "" test -L "$SL_CFG/settings.json"
+ck "  and its target gets the statusLine" "" eq "$(sl_json "$SL/dotfiles/settings.json" '"statusLine" in d')" True
+
+# A config folder with a space and a quote: the command is shell-quoted.
+SL_CFG="$SL/cfg with 'quote"; rm -rf "$SL_CFG"; mkdir -p "$SL_CFG"
+sl_run bash
+ck "a config folder with a space and a quote installs" "rc=$SL_RC $SL_ERR" eq "$SL_RC" 0
+q=$(sl_json "$SL_CFG/settings.json" 'd["statusLine"]["command"]')
+out=$(printf '{"a":1}' | sh -c "$q" 2>&1)
+ck "  the command runs in a shell as written" "'$q' -> '$out'" eq "$out" "[ours:7]"
+ck "  --status still says ours" "$SL_OUT" sl_status_is ours current
+
+# --- config folder and python3 ------------------------------------------------
+sl_new defaults
+mkdir -p "$SL/userdir/.claude"
+SL_OUT=$(env -u CLAUDE_CONFIG_DIR HOME="$SL/userdir" bash "$SLI" --status 2>&1); SL_RC=$?
+ck "without CLAUDE_CONFIG_DIR the folder is \$HOME/.claude" "$SL_OUT" eq "$SL_RC:$(has "$SL_OUT" "settings: $SL/userdir/.claude/settings.json" && echo y)" "0:y"
+SL_OUT=$(env CLAUDE_CONFIG_DIR= HOME="$SL/userdir" bash "$SLI" --status 2>&1); SL_RC=$?
+ck "an empty CLAUDE_CONFIG_DIR also means \$HOME/.claude" "$SL_OUT" has "$SL_OUT" "settings: $SL/userdir/.claude/settings.json"
+SL_OUT=$(env -u CLAUDE_CONFIG_DIR HOME="$SL_LOCKED" bash "$SLI" --status 2>&1); SL_RC=$?
+ck "an unreadable \$HOME/.claude fails with exit 1, not silently" "rc=$SL_RC $SL_OUT" eq "$SL_RC:$(has "$SL_OUT" "statusline-install:" && echo y)" "1:y"
+SL_OUT=$(cd "$SL" && HOME="$SL_LOCKED" CLAUDE_CONFIG_DIR=relative bash "$SLI" 2>&1); SL_RC=$?
+ck "a relative CLAUDE_CONFIG_DIR is refused, exit 1" "rc=$SL_RC $SL_OUT" eq "$SL_RC:$([ -e "$SL/relative" ] && echo made)" "1:"
+sl_new nopython
+sl_settings "$NOSL"
+before=$(sl_snap "$SL_CFG")
+for mode in "" --status --compose --uninstall -n; do
+  # shellcheck disable=SC2086
+  SL_OUT=$(GU_WTF_PYTHON_CANDIDATES="" HOME="$SL_LOCKED" CLAUDE_CONFIG_DIR="$SL_CFG" bash "$SLI" $mode 2>&1); SL_RC=$?
+  ck "no usable python3: '${mode:-install}' exits 1 with a clear message" "rc=$SL_RC $SL_OUT" eq "$SL_RC:$(has "$SL_OUT" "no usable python3" && echo y)" "1:y"
+  ck "  and writes nothing" "" eq "$(sl_snap "$SL_CFG")" "$before"
+done
+sl_new nosource
+mv "$SL_PLUG/scripts/statusline.sh" "$SL/moved"
+sl_run bash
+ck "a missing source statusline.sh exits 1 and writes nothing" "rc=$SL_RC $SL_ERR" eq "$SL_RC:$(ls -A "$SL_CFG")" "1:"
+mv "$SL/moved" "$SL_PLUG/scripts/statusline.sh"
+ck "the locked user folder was never written" "" eq "$(chmod 700 "$SL_LOCKED"; ls -A "$SL_LOCKED"; chmod 000 "$SL_LOCKED")" ""
+chmod 700 "$SL_LOCKED"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" = 0 ]
