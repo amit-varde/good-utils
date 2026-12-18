@@ -152,7 +152,7 @@ The full rules are in CONVENTIONS.md, linked above.
 | `bootstrap.sh` | Installs everything from a checkout: `setup.sh`, then the `gu` command and the tools on your PATH |
 | `setup.sh`, `setup.yaml` | Installs the marketplace and the plugin at user scope, and offers to upgrade it; `setup.yaml` holds the leftover plugins to remove and bootstrap's settings |
 | `.github/workflows/release.yml` | Publishes a pushed `v*` tag: the GitHub release and the Homebrew tap's pull request |
-| `tests/`, `scripts/` | Tests and the scripts CI runs |
+| `tests/`, `scripts/` | Tests and the scripts CI runs; [docs/tests.md](docs/tests.md) lists the shell tests |
 | `docs/` | Installing, releasing and provenance notes; [docs/wtf.md](docs/wtf.md) is the guide to the session skills |
 
 ## Contributing

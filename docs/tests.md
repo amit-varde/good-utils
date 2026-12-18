@@ -1,0 +1,17 @@
+# Tests
+
+[← README](../README.md)
+
+Every `tests/test-*.sh` is a self-contained check that builds throwaway repositories under one temporary
+directory, touches nothing outside it, and exits 0 when every check passed and 1 when one failed. CI runs them on
+ubuntu and macOS. The tests for the Python commands are in [gu dev and gu pins](dev.md#tests), and the session skills'
+suite is `tests/test-gu-wtf.sh` (see [the guide](wtf.md#development-and-release)).
+
+| Test | Covers |
+|---|---|
+| `tests/test-bootstrap.sh` | `bootstrap.sh` with a fake `setup.sh`, fake `python3` and a throwaway prefix: prerequisites, links, uninstall, flags and exit codes |
+| `tests/test-gu-br.sh` | `gu br` against a throwaway repo and a local bare origin: list, switch, create, delete, and every refusal |
+| `tests/test-gu-push.sh` | `gu push` against a throwaway repo and a local bare origin: the commit, the push and every refusal |
+| `tests/test-gu-update-to.sh` | `gu update --to`: switching branches, then fast-forwarding, in two clones with different default branches |
+| `tests/test-gu-worktree.sh` | `gu worktree`: add, list, remove, cleanup and the lock hook |
+| `tests/test-update-plan.sh` | The update plan owns the bucket's depth, and a submodule path may contain a space |
