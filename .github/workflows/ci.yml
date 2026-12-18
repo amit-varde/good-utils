@@ -228,7 +228,10 @@ jobs:
         run: ./tests/test-cli-manifest.sh
 
       # The release.yaml reader, its YAML subset, the tag filter and the
-      # release-notes rule behind `gu release` and create_release.sh.
+      # release-notes rule behind `gu release` and create_release.sh. These take
+      # about a second each. The three slow release tests (create_release.sh,
+      # its backends, and publish-release.sh) are their own jobs at the end of
+      # this file, so they run at the same time instead of one after the other.
       - name: release config, YAML subset, tags and notes
         run: |
           ./tests/test-release-conf.sh
@@ -236,13 +239,6 @@ jobs:
           ./tests/test-release-tag.sh
           ./tests/test-release-notes.sh
           ./tests/test-release-libs.sh
-          ./tests/test-release-backends.sh
-          ./tests/test-create-release.sh
-
-      # What release.yml runs on a tag, against a fake GitHub: no tag is pushed
-      # anywhere. It fails each gh call in turn and runs the job again.
-      - name: a tag is published once, and a re-run finishes it
-        run: ./tests/test-publish-release.sh
 
       # The docs name only skills that exist, list every skill, and match the
       # install commands to the marketplace and plugin names.
@@ -354,3 +350,65 @@ jobs:
 
       - name: audit, install, test and uninstall the formula
         run: ./scripts/test-formula.sh --allow-upgrades
+
+  # ---- The three slow release tests, one job each ---------------------------
+  # Run as steps of one job they took the sum of their times (27 minutes on the
+  # macOS runner); as jobs they take the longest one. Each check starts a
+  # create_release.sh run, and the secret scan gate has no off switch, so every
+  # run pays for the scan. The job names are required checks: gh/branchset_rules.yaml
+  # lists them, and tests/test-gh-ruleset.sh fails when a name there is no job here.
+  # The release tests that run a real lint gate need shellcheck: the Ubuntu image
+  # has it, the macOS image does not.
+
+  release-create:
+    name: release create (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: create_release.sh gates, tags and refusals
+        run: ./tests/test-create-release.sh
+
+  release-backends:
+    name: release backends (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: the release backends (git_local, git_homebrew, gh)
+        run: ./tests/test-release-backends.sh
+
+  # What release.yml runs on a tag, against a fake GitHub: no tag is pushed
+  # anywhere. It fails each gh call in turn and runs the job again.
+  release-publish:
+    name: release publish (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: a tag is published once, and a re-run finishes it
+        run: ./tests/test-publish-release.sh
