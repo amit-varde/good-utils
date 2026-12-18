@@ -1,0 +1,18 @@
+# -----------------------------------------------------------------------------
+# File:        setup.yaml
+# DESCRIPTION: What setup.sh reads that is data and not logic. The subset of
+#   YAML is the one lib/yaml-subset.bash accepts, with lists; any other line
+#   stops setup.sh with "setup.yaml:<line>: what is wrong".
+#
+#   legacy_plugins   Plugin ids, without @marketplace, that this repository once
+#                    shipped and no longer does. setup.sh offers to uninstall one
+#                    that is installed from this marketplace (the same question
+#                    as the upgrades), and --uninstall removes it too. A name may
+#                    not also be a plugin the marketplace lists.
+#                    gu-wtf: its skills moved into the gu plugin (/gu:start and
+#                    the rest); the plugin was merged to main on 2026-12-18 and
+#                    never released.
+# -----------------------------------------------------------------------------
+
+legacy_plugins:
+  - gu-wtf
