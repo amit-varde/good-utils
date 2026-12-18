@@ -1319,10 +1319,18 @@ fi
 
 echo "skills: claude plugin validate"
 if command -v claude >/dev/null 2>&1; then
-  vout=$(cd "$REPO" && claude plugin validate plugins/gu-wtf 2>&1)
-  for s in $SKILLS; do
-    ck "claude plugin validate lists skill gu-wtf:$s" "" has "$vout" "skills: gu-wtf:$s"
-  done
+  vout=$(cd "$REPO" && claude plugin validate plugins/gu-wtf 2>&1); vrc=$?
+  ck "claude plugin validate exits 0" "rc=$vrc" eq "$vrc" "0"
+  # The CLI pinned in CI (2.1.181) does not print the "Provides:" list that newer CLIs
+  # print, so the per-skill lines are required only when the list is there.
+  case $vout in
+    *"Provides:"*)
+      for s in $SKILLS; do
+        ck "claude plugin validate lists skill gu-wtf:$s" "" has "$vout" "skills: gu-wtf:$s"
+      done
+      ;;
+    *) echo "  skip skill list (this claude CLI prints no Provides: list)" ;;
+  esac
 elif [ -n "${CI:-}" ]; then
   ck "claude CLI is on PATH in CI" "validate cannot be skipped when CI is set" false
 else
@@ -2594,7 +2602,7 @@ sl_count() { wc -l < "$slt/cnt/count" | tr -d ' '; }
 sl_bar() { # FILLED WIDTH: the bar the contract describes
   local i=1 s=""
   while [ "$i" -le "$2" ]; do
-    if [ "$i" -le "$1" ]; then s="$s▓"; else s="$s░"; fi
+    if [ "$i" -le "$1" ]; then s="${s}▓"; else s="${s}░"; fi
     i=$((i + 1))
   done
   printf '%s' "$s"
