@@ -429,6 +429,7 @@ load_setup() {
   while IFS=$'\t' read -r k v; do
     [ -n "$k" ] || continue
     case "$k" in
+      link_prefix|min_python) ;;   # bootstrap.sh's; setup.sh has no use for them
       legacy_plugins\[\])
         [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "$SETUP_FILE: legacy_plugins has a bad plugin name: $v"
         for p in "${PNAMES[@]}"; do

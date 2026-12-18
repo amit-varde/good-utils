@@ -12,7 +12,16 @@
 #                    gu-wtf: its skills moved into the gu plugin (/gu:start and
 #                    the rest); the plugin was merged to main on 2026-12-18 and
 #                    never released.
+#   link_prefix      Read by bootstrap.sh, not by setup.sh: the folder whose
+#                    bin/ gets the links to gu and the tools. A leading ~/
+#                    becomes $HOME/. install.sh uses the same default.
+#   min_python       Read by bootstrap.sh: the oldest python3 its prerequisite
+#                    check accepts, as major.minor.
 # -----------------------------------------------------------------------------
 
 legacy_plugins:
   - gu-wtf
+
+link_prefix: ~/.local
+
+min_python: 3.11

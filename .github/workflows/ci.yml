@@ -249,6 +249,12 @@ jobs:
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
 
+      # bootstrap.sh against a fake setup.sh, a fake python3 and a throwaway prefix:
+      # the prerequisite report, the links (only when no gu is on PATH), the list
+      # written before them, a second run that changes nothing, and --uninstall.
+      - name: bootstrap.sh checks, runs setup.sh, links and unlinks
+        run: ./tests/test-bootstrap.sh
+
       # gu dev and gu pins run plugins/gu/libexec/py on Python 3.11+ with pyyaml.
       # 3.11 is the oldest Python they accept, so it is the one tested.
       - uses: actions/setup-python@v5
