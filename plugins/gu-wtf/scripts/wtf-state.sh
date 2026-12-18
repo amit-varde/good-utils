@@ -86,7 +86,9 @@ _wtf_state_worktree_paths() {
   local line
   git "$@" worktree list --porcelain 2>/dev/null | while IFS= read -r line; do
     case $line in
-      "worktree "*) printf '%s\n' "${line#worktree }" ;;
+      # A reader that stops early (head -n 1) closes the pipe: stop quietly, not with
+      # a "write error: Broken pipe" line from printf.
+      "worktree "*) printf '%s\n' "${line#worktree }" 2>/dev/null || break ;;
     esac
   done
 }
