@@ -1,12 +1,12 @@
 ---
 name: close
-description: "Close a child or spawned session safely - refuse while it is working or waiting for input, stop and list what would be lost when it has uncommitted or unpushed unmerged work, otherwise archive the session and, after one question, remove its worktree and delete its branch. Use for /gu-wtf:close, close that session, archive the child, clean up a finished session."
+description: "Close a child or spawned session safely - refuse while it is working or waiting for input, stop and list what would be lost when it has uncommitted or unpushed unmerged work, otherwise archive the session and, after one question, remove its worktree and delete its branch. Use for /gu:close, close that session, archive the child, clean up a finished session."
 argument-hint: "[session name]"
 ---
 
 # Close a session
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. Closing is what the user asked for, either by typing this skill or by saying yes in `/gu-wtf:start` to closing its children; each
+Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. Closing is what the user asked for, either by typing this skill or by saying yes in `/gu:start` to closing its children; each
 destructive step below still has its own question. Nothing is removed that git or GitHub cannot show is safe.
 
 ## 1. Find the session

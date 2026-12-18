@@ -1,11 +1,11 @@
 ---
 name: statusline
-description: "Install, refresh, compose or remove the gu-wtf status line (model, session cost, context bar, elapsed time, 5-hour limit) in the user's Claude Code settings. Shows the change first, asks once, keeps an existing status line (composed after it, or saved and restorable) and backs up settings.json before every change. Use for /gu-wtf:statusline, install the status line, show the session cost in the status line, remove the gu-wtf status line."
+description: "Install, refresh, compose or remove the gu status line (model, session cost, context bar, elapsed time, 5-hour limit) in the user's Claude Code settings. Shows the change first, asks once, keeps an existing status line (composed after it, or saved and restorable) and backs up settings.json before every change. Use for /gu:statusline, install the status line, show the session cost in the status line, remove the gu status line."
 argument-hint: "[status|uninstall]"
 disable-model-invocation: true
 ---
 
-# Statusline: install or change the gu-wtf status line
+# Statusline: install or change the gu status line
 
 Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. The user typed this skill, so looking at the state needs no further yes;
 changing `settings.json` always needs the answer to the question below. This skill starts no session.
@@ -22,7 +22,7 @@ plain words and stop. Argument `uninstall`: go to step 5.
 
 ## 2. State none
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh" --preview` and show the diff and the files it would write.
-Then ask once (AskUserQuestion): `Install the gu-wtf status line?`
+Then ask once (AskUserQuestion): `Install the gu status line?`
 - `Install (Recommended)`: writes `settings.json` (only its `statusLine` key) and the folder `gu-wtf/` beside it,
   after a timestamped backup of `settings.json`.
 - `Not now`: nothing changes.
@@ -32,7 +32,7 @@ On yes run `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh"` and go to ste
 ## 3. State ours
 - `files: current`: say the status line is installed and up to date, and change nothing. Offer to remove it
   (step 5) only when the user asked for that.
-- `files: stale` (a plugin update left an older copy): ask once, `Refresh the gu-wtf status line?`:
+- `files: stale` (a plugin update left an older copy): ask once, `Refresh the gu status line?`:
   `Refresh (Recommended)` (copies the new files from this plugin version over the old ones; the installer backs up
   `settings.json` before any change to it) · `Not now`. On yes run `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh"` (add
   `--compose` when `command:` ends in `statusline-compose.sh`) and go to step 6.
@@ -52,7 +52,7 @@ to step 6.
 
 ## 5. Uninstall
 Only for the argument `uninstall` or an explicit ask. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh" --uninstall --preview`,
-show it, and ask once: `Remove the gu-wtf status line?` with `Remove (Recommended)` (puts your saved status line back,
+show it, and ask once: `Remove the gu status line?` with `Remove (Recommended)` (puts your saved status line back,
 or removes the key when none was saved, then removes the `gu-wtf/` folder) · `Keep it`. On yes run
 `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh" --uninstall` and go to step 6.
 
@@ -70,4 +70,4 @@ After a change tell the user:
 - It stays blank until the workspace is trusted, and `disableAllHooks` or `allowManagedHooksOnly` in their settings
   limits which status lines run.
 - The backup of `settings.json` is the `settings.json.bak.<timestamp>` file the installer printed.
-- To undo: `/gu-wtf:statusline uninstall`, or run `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh" --uninstall`.
+- To undo: `/gu:statusline uninstall`, or run `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh" --uninstall`.

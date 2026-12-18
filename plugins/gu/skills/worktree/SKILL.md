@@ -26,8 +26,8 @@ inside the new worktree. A repo locked before linked-worktree support keeps its 
 does not cover linked worktrees yet and suggest `/gu:unlock` then `/gu:lock`. `gu worktree --add` warns about this too.
 
 **New session.** When the worktree is for a NEW Claude Code session, named after the task, with the session, the worktree
-and the branch sharing one name, suggest `/gu-wtf:start` if the gu-wtf plugin is installed (`claude plugin list` shows
-`gu-wtf@gu`). Otherwise continue with the steps below.
+and the branch sharing one name, suggest `/gu:start`: it asks for that one name and makes the worktree itself.
+Otherwise continue with the steps below.
 
 **Name.** Ask before creating anything. This question is the exception to "Don't add Other": four choices,
 recommended first, last is `Write in`. Each description is the full path (`<repo>/.claude/worktrees/<name>`).

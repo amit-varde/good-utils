@@ -1,13 +1,13 @@
 ---
 name: spawn
-description: "Start an independent session in its own worktree, cut from the default branch, in this repo or in another repo the user names. The name comes from naming.sh and is shared by the session, the worktree and the branch. Use for /gu-wtf:spawn, spawn a session, start a separate session for this task, hand this off to a new session."
+description: "Start an independent session in its own worktree, cut from the default branch, in this repo or in another repo the user names. The name comes from naming.sh and is shared by the session, the worktree and the branch. Use for /gu:spawn, spawn a session, start a separate session for this task, hand this off to a new session."
 argument-hint: "<title of the new session's task> [repo]"
 ---
 
 # Spawn: an independent session
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. Starting the session is what the user asked for, either by typing this skill or by saying yes to the question in `/gu-wtf:start`.
-Unlike `/gu-wtf:ask`, the new session does not see this branch: it starts from the default branch.
+Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. Starting the session is what the user asked for, either by typing this skill or by saying yes to the question in `/gu:start`.
+Unlike `/gu:ask`, the new session does not see this branch: it starts from the default branch.
 
 ## 1. Where
 `"${CLAUDE_PLUGIN_ROOT}/scripts/wtf-state.sh" cwd-kind`.
@@ -24,7 +24,7 @@ Exit 1 prints the collision: show it and ask for another title.
 
 ## 3. Brief
 The new session has not seen this conversation. Write the task, the repo and files, what done looks like, the check to
-run and the decisions so far (the plan, when `/gu-wtf:start` handed off to this skill). Ask it to commit on its own
+run and the decisions so far (the plan, when `/gu:start` handed off to this skill). Ask it to commit on its own
 branch and never push, unless the user said otherwise. Append the MODE GUARD paragraph verbatim as the last paragraph
 of the brief.
 
@@ -42,6 +42,6 @@ enabled the same thing is `spawn "<title>"`. Add the brief to paste.
 
 ## 5. Report
 `get_session` on the new session: its real branch and worktree path (the app adds a prefix and a suffix). It is independent:
-nothing merges back automatically. `/gu-wtf:close <name>` archives it later.
+nothing merges back automatically. `/gu:close <name>` archives it later.
 
 MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app's approval card is a second gate, not a replacement for that question.

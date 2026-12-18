@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/scripts/naming.sh
-# DESCRIPTION: The one definition of a gu-wtf name. A session, its worktree and
+# DESCRIPTION: The one definition of a session name. A session, its worktree and
 #   its branch share one name, and this file is the only place that decides what
 #   a name is and how a free-text title becomes one. Nothing else in the plugin
 #   slugs by hand: hooks, scripts and skills all call this.

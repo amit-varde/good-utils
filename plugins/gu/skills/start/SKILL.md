@@ -1,12 +1,12 @@
 ---
 name: start
-description: "Start a Claude Code session the gu-wtf way - ask for one name for the session, its worktree and its branch, plan in rounds of questions, then build in the right place for where the session started (a worktree for a repo, a short-lived branch for a home repo, a hand-off for a work folder), fanning independent steps out to child sessions. Use at the start of every session, when a SessionStart message says to run it, and for /gu-wtf:start, /gu-wtf:plan, new session, name this session, plan then build."
+description: "Start a Claude Code session by naming it first - ask for one name for the session, its worktree and its branch, plan in rounds of questions, then build in the right place for where the session started (a worktree for a repo, a short-lived branch for a home repo, a hand-off for a work folder), fanning independent steps out to child sessions. Use at the start of every session, when a SessionStart message says to run it, and for /gu:start, /gu:plan, new session, name this session, plan then build."
 argument-hint: "[task words]"
 ---
 
 # Start a session
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. `/gu-wtf:plan` is an alias of this skill. Stay in plan mode until the
+Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. `/gu:plan` is an alias of this skill. Stay in plan mode until the
 user says a start phrase (step 5). Never compose a slug by hand: `naming.sh` does it every time.
 
 ## 1. Where am I
@@ -72,7 +72,7 @@ b. **home**: never a worktree. `git status --porcelain` must be empty and `git b
    say which is wrong. Then `git fetch` the remote, `git merge --ff-only origin/<default>` (skip it when it is not a
    fast-forward, and say so), and `git switch -c <name>`. Local only; push later through the user's PR flow.
 c. **work**: AskUserQuestion which repo (the git repos under the work folder, up to 4, recommended first), then
-   run the `gu-wtf:spawn` skill with `<name>` and that repo. That skill writes the child's brief from this plan.
+   run the `gu:spawn` skill with `<name>` and that repo. That skill writes the child's brief from this plan.
    Do not build in the work folder.
 d. **worktree**: build here.
 
@@ -82,7 +82,7 @@ style; add the attribution trailer your instructions require.
 ## 7. Fan out (a worktree only, after step 6)
 When two or more plan steps are independent (they share no files and no results), at most `max_fan_out`
 (`${CLAUDE_PLUGIN_ROOT}/config/wtf.yaml`, 4 as shipped; group the rest into the parent), and the desktop session
-tools are available (otherwise build every step here, and say `/gu-wtf:ask` can start one child by command):
+tools are available (otherwise build every step here, and say `/gu:ask` can start one child by command):
 
 1. Commit the parent's work (`git status --porcelain` must be empty afterwards). Do not push.
 2. For each child `n` (from 1) and its step label, `"${CLAUDE_PLUGIN_ROOT}/scripts/naming.sh" slug "building <n> <step>"`,
@@ -103,6 +103,6 @@ tools are available (otherwise build every step here, and say `/gu-wtf:ask` can 
    inside the files it owned. Then ask once: `Merge every child (Recommended)` · `Merge some` · `Stop`. Merge each with
    `git merge <child-branch>` from the parent (a real merge, not a squash, so `close` can see it as merged). A conflict
    stops the merge: show it and ask.
-7. Run the plan's final check. Then run the `gu-wtf:close` skill for each child; it asks its own questions before it removes anything.
+7. Run the plan's final check. Then run the `gu:close` skill for each child; it asks its own questions before it removes anything.
 
 MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app's approval card is a second gate, not a replacement for that question.

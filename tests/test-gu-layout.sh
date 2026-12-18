@@ -47,8 +47,7 @@ echo "no trace of the old layout"
 hits=$(grep -rIl -e '\.claude/skills' -e 'skills/gu-common' "$PLUGIN" 2>/dev/null | tr '\n' ' ')
 check "nothing under plugins/gu names ~/.claude/skills" "$([ -z "$hits" ]; echo $?)" "$hits"
 # A slash after >, ) or } is inside a path such as <gitdir>/gu-lock, not a command.
-# /gu-wtf:<skill> is the gu-wtf plugin's own command, so it is removed before the line is judged.
-hits=$(grep -rIn '' "$PLUGIN/skills" "$PLUGIN/libexec/CONVENTIONS.md" 2>/dev/null | sed -E 's#/gu-wtf:[a-z][a-z-]*##g' | grep -E '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' | head -3 | tr '\n' ' ')
+hits=$(grep -rIn '' "$PLUGIN/skills" "$PLUGIN/libexec/CONVENTIONS.md" 2>/dev/null | grep -E '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' | head -3 | tr '\n' ' ')
 check "skills use /gu:name, not /gu-name" "$([ -z "$hits" ]; echo $?)" "$hits"
 # The reverse slip: renaming the command also renamed the lock folder, and the lock
 # stopped locking. Only lock.sh, which cleans those up, may spell a path with gu:.

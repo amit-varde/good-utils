@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/hooks/worktree-remove.sh
-# DESCRIPTION: WorktreeRemove hook. Removes a linked worktree that gu-wtf (or
+# DESCRIPTION: WorktreeRemove hook. Removes a linked worktree that the session skills (or
 #   Claude Code) created under <main checkout>/<worktrees_dir>/, and nothing
 #   else:
 #     - A worktree_path that does not match */<worktrees_dir>/* is refused, and
@@ -40,12 +40,12 @@ exec 3>&1 1>&2
 export GIT_TERMINAL_PROMPT=0
 
 _wr_die() {
-  printf 'gu-wtf: %s\n' "$1" >&2
+  printf 'gu: %s\n' "$1" >&2
   exit 1
 }
 
 _wr_note() {
-  printf 'gu-wtf: %s\n' "$1" >&2
+  printf 'gu: %s\n' "$1" >&2
 }
 
 # _wr_dir: the physical folder of this script.
@@ -71,7 +71,7 @@ _wr_main() {
   rc=$?
   case $rc in
     0) ;;
-    3) _wr_die "no usable python3, so the hook input cannot be read and nothing is removed (fail closed). Install python3, or uninstall the plugin (claude plugin uninstall gu-wtf@gu) to get Claude Code's own worktree removal back." ;;
+    3) _wr_die "no usable python3, so the hook input cannot be read and nothing is removed (fail closed). Install python3, or disable the plugin (claude plugin disable gu@gu) to get Claude Code's own worktree removal back." ;;
     *) _wr_die "the hook input has no \"worktree_path\" (it must be a JSON object with a string worktree_path)" ;;
   esac
 

@@ -17,7 +17,7 @@ In Claude Code:
 
 ```text
 /plugin marketplace add amit-varde/good-utils
-/plugin install gu-wtf@gu
+/plugin install gu@gu
 ```
 
 Or from a checkout of this repository, which installs the marketplace and every plugin in it at user scope
@@ -29,14 +29,14 @@ and offers to upgrade what is already installed:
 
 `./setup.sh --statusline` also installs the [status line](#status-line), or refreshes a stale copy of it.
 
-Skills run as `/gu-wtf:start`, `/gu-wtf:close` and so on. While the plugin is enabled, `spawn` and
+Skills run as `/gu:start`, `/gu:close` and so on. While the plugin is enabled, `spawn` and
 `wt-new` are on the PATH of Claude's Bash tool.
 
-Requirements: `git`, bash 3.2 or newer, and `python3` for the hooks and the status line (no `jq`). `gh` is used by `/gu-wtf:close`
+Requirements: `git`, bash 3.2 or newer, and `python3` for the hooks and the status line (no `jq`). `gh` is used by `/gu:close`
 to see whether a branch's pull request was merged. Claude Code only: claude.ai and Cowork do not install a
 plugin that has a `bin/` directory.
 
-To remove it, run `claude plugin uninstall gu-wtf@gu` or `./setup.sh --uninstall`. Claude Code then goes back
+To remove it, run `claude plugin uninstall gu@gu` or `./setup.sh --uninstall`. Claude Code then goes back
 to its own worktree behaviour. The status line is not part of that removal; see
 [Uninstall and rollback](#uninstall-and-rollback).
 
@@ -46,8 +46,8 @@ Where the session starts decides where the build happens.
 
 ```mermaid
 flowchart TD
-  A["Session starts"] --> B["SessionStart hook reports the kind of folder and says: run /gu-wtf:start first"]
-  B --> C["/gu-wtf:start, or its alias /gu-wtf:plan"]
+  A["Session starts"] --> B["SessionStart hook reports the kind of folder and says: run /gu:start first"]
+  B --> C["/gu:start, or its alias /gu:plan"]
   C --> D["Ask: What would you like to name this claude session?"]
   D --> E["naming.sh makes the name from the answer, then set the session title"]
   E --> F{"Kind of folder"}
@@ -61,7 +61,7 @@ flowchart TD
   J -->|"yes"| K{"Kind of folder"}
   K -->|"main"| L["EnterWorktree: the hook creates .claude/worktrees/NAME on branch NAME"]
   K -->|"home"| M["Short-lived branch NAME in place, no worktree"]
-  K -->|"work"| N["Ask which repo, hand off with /gu-wtf:spawn"]
+  K -->|"work"| N["Ask which repo, hand off with /gu:spawn"]
   K -->|"worktree"| O["Build here"]
   L --> P{"Two or more independent steps?"}
   O --> P
@@ -75,7 +75,7 @@ The kinds of folder:
 |---|---|---|
 | `main` | the main checkout of a repo | a new worktree `.claude/worktrees/<name>` on branch `<name>` |
 | `home` | the main checkout of a home repo (it holds a file named in `home_markers`) | the same checkout, on a short-lived branch `<name>`; a home repo never gets a worktree |
-| `work` | the work folder itself (`work_root`, `~/work` as shipped), not a repo | a hand-off: you pick the repo and `/gu-wtf:spawn` starts a session there |
+| `work` | the work folder itself (`work_root`, `~/work` as shipped), not a repo | a hand-off: you pick the repo and `/gu:spawn` starts a session there |
 | `worktree` | a linked worktree | that worktree; its branch is renamed to the name, locally |
 | `none` | a folder that is neither the work folder nor a repo | nowhere until you say where; the skill never guesses |
 
@@ -84,7 +84,7 @@ The start phrases that end planning are `start building`, `build it`, `go build`
 
 ## Skills
 
-Each skill is a slash command of the same name, such as `/gu-wtf:ask`.
+Each skill is a slash command of the same name, such as `/gu:ask`.
 
 | Skill | Use it when | What it does |
 |---|---|---|
@@ -93,7 +93,7 @@ Each skill is a slash command of the same name, such as `/gu-wtf:ask`.
 | `ask` | A side task needs the work this session has already committed | Starts a child session cut from this session's branch tip, in its own worktree and branch, with a brief. The child commits on its own branch and never pushes. |
 | `spawn` | A separate task that does not need this session's work, here or in another repo | Starts an independent session in its own worktree, cut from the default branch. Nothing merges back by itself. |
 | `close` | A child or spawned session is finished | Refuses while it is working or waiting for input; stops and lists what would be lost when it has uncommitted or unpushed unmerged work; otherwise archives it and, after one question, removes its worktree and deletes its branch. |
-| `statusline` | You want the model, session cost, context use and time in Claude Code's status line | Only you start it (`/gu-wtf:statusline`); Claude never runs it on its own. Shows what it would change, asks, then installs the [status line](#status-line). When you already have a status line it offers to compose with it, replace it or keep it. It starts no session. |
+| `statusline` | You want the model, session cost, context use and time in Claude Code's status line | Only you start it (`/gu:statusline`); Claude never runs it on its own. Shows what it would change, asks, then installs the [status line](#status-line). When you already have a status line it offers to compose with it, replace it or keep it. It starts no session. |
 
 `ask` and `spawn` start sessions with the desktop app's session tools. Without them (a plain `claude` in a
 terminal) the skill prints the command to run instead: `claude --worktree <name> --name <name>`, with
@@ -112,7 +112,7 @@ the PATH.
 | `scripts/wtf-conf.sh` | The one reader of `wtf.yaml`: `get KEY`, `list KEY`, `files`, `work-root`, `check`. |
 | `scripts/hook-json.sh` | Finds a working `python3` and reads and builds the JSON the hooks and the status line receive and print. `fields PATH...` prints the value at each dotted path of a JSON object, one line each, with one python3 start. |
 | `scripts/statusline.sh` | The status line itself: reads the session JSON Claude Code sends on stdin and prints one line. Always exits 0. |
-| `scripts/statusline-install.sh` | The one implementation that installs, refreshes and removes the status line in your user settings: `--status`, `--preview`, `--compose`, `--replace`, `--uninstall`, `-n`/`--dry-run`. `/gu-wtf:statusline` and `setup.sh --statusline` both call it. |
+| `scripts/statusline-install.sh` | The one implementation that installs, refreshes and removes the status line in your user settings: `--status`, `--preview`, `--compose`, `--replace`, `--uninstall`, `-n`/`--dry-run`. `/gu:statusline` and `setup.sh --statusline` both call it. |
 
 `close-check` exits 0 when the branch is clean and either merged or pushed with nothing ahead, 1 when it is not
 safe to close, and 2 for an unknown branch. With `--into <ref>`, "merged" also counts a branch whose tip is
@@ -144,22 +144,22 @@ never shows an error for it.
 
 Two ways, both calling `scripts/statusline-install.sh`:
 
-- **The skill.** `/gu-wtf:statusline` runs `statusline-install.sh --status`, shows `--preview` (the change as a
+- **The skill.** `/gu:statusline` runs `statusline-install.sh --status`, shows `--preview` (the change as a
   diff, nothing written), asks, and installs. It is the way to go when you already have a status line.
 - **The setup script.** `./setup.sh --statusline` installs the status line, or refreshes a stale copy, in the
   same single question as the plugin upgrades. It never replaces an existing `statusLine`: it shows it and says to
-  run `/gu-wtf:statusline`. `./setup.sh --uninstall --statusline` removes it; `-n` prints the plan and writes
+  run `/gu:statusline`. `./setup.sh --uninstall --statusline` removes it; `-n` prints the plan and writes
   nothing.
 
 ```mermaid
 flowchart TD
-  A["/gu-wtf:statusline or setup.sh --statusline"] --> B["statusline-install.sh --status"]
+  A["/gu:statusline or setup.sh --statusline"] --> B["statusline-install.sh --status"]
   B --> C{"statusLine in settings.json"}
   C -->|"none"| D["install: copy files, set statusLine"]
   C -->|"ours, files equal"| E["current: say so, change nothing"]
   C -->|"ours, files differ"| F["stale: refresh the copied files"]
   C -->|"other"| G{"which entry point"}
-  G -->|"setup.sh"| H["refuse: show it, point at /gu-wtf:statusline"]
+  G -->|"setup.sh"| H["refuse: show it, point at /gu:statusline"]
   G -->|"skill"| I["AskUserQuestion: compose, replace or keep"]
   I -->|"compose"| J["install with --compose"]
   I -->|"replace"| K["install with --replace"]
@@ -184,7 +184,7 @@ installer therefore copies two scripts out of the plugin:
 
 The files are copied first and `settings.json` is changed last, each through a temporary file and a rename, so a
 file is either old or new. A plugin update leaves the copies in `<config dir>/gu-wtf/` as they were: `--status`
-then reports `files: stale`, and `./setup.sh --statusline` or `/gu-wtf:statusline` refreshes them.
+then reports `files: stale`, and `./setup.sh --statusline` or `/gu:statusline` refreshes them.
 
 ### Compose, replace or keep
 
@@ -202,10 +202,10 @@ installer stores your command and never runs it; Claude Code runs it through the
 
 ### Uninstall and rollback
 
-`/gu-wtf:statusline uninstall`, `statusline-install.sh --uninstall` or `./setup.sh --uninstall --statusline` puts the saved `statusLine` back,
+`/gu:statusline uninstall`, `statusline-install.sh --uninstall` or `./setup.sh --uninstall --statusline` puts the saved `statusLine` back,
 or removes the key when none was saved, and removes `<config dir>/gu-wtf/`. It leaves a `statusLine` that is not
 ours alone. The backups stay. To roll back by hand, copy the newest `settings.json.bak.<timestamp>` over
-`settings.json` and delete `<config dir>/gu-wtf/`. `claude plugin uninstall gu-wtf@gu` does not remove the status
+`settings.json` and delete `<config dir>/gu-wtf/`. `claude plugin uninstall gu@gu` does not remove the status
 line, because the copies live outside the plugin.
 
 ### Things to know about Claude Code's status line
@@ -226,7 +226,7 @@ command, up to the 2 second limit.
 | What goes wrong | State left behind | Recovery |
 |---|---|---|
 | `settings.json` is not a valid JSON object | Nothing: the installer prints `file:line: reason` and stops | Fix the file, run again |
-| A status line that is not ours exists, and you ran `setup.sh --statusline` | Nothing (exit status 3) | Run `/gu-wtf:statusline` and choose |
+| A status line that is not ours exists, and you ran `setup.sh --statusline` | Nothing (exit status 3) | Run `/gu:statusline` and choose |
 | The installer is stopped after copying the files | Unused files in `<config dir>/gu-wtf/`, the old `settings.json` | Run the same command again |
 | The installer is stopped during `--uninstall` after the settings change | The folder `<config dir>/gu-wtf/` | Run `--uninstall` again |
 | A different saved status line is already in `previous-statusline.json` | Nothing | The installer stops with a message; look at the file, then remove or keep it |
@@ -240,7 +240,7 @@ Declared in `hooks/hooks.json`. They need `python3` and no `jq`.
 
 | Hook | Does | When it fails |
 |---|---|---|
-| `SessionStart` (startup only) | Adds a message to the session: "run /gu-wtf:start first", the kind of folder and, for a worktree of a home repo, a warning. Read-only. | Always exits 0. Unreadable input gives kind `none`. Without `python3` it prints a plain-text message instead. |
+| `SessionStart` (startup only) | Adds a message to the session: "run /gu:start first", the kind of folder and, for a worktree of a home repo, a warning. Read-only. | Always exits 0. Unreadable input gives kind `none`. Without `python3` it prints a plain-text message instead. |
 | `WorktreeCreate` | Checks the name with `naming.sh`, then creates `.claude/worktrees/<name>` on branch `<name>` from `origin/HEAD`, reusing an existing worktree or branch where there is one, and tells git to ignore `.claude/worktrees/`. Prints only the path on stdout. | Exits 1 and Claude Code aborts creation. A bad name is refused with the reason and the slug. A half-made entry is pruned on the next run, so a rerun finishes the job. |
 | `WorktreeRemove` | Removes a worktree under `.claude/worktrees/` with `git worktree remove`, never `--force`, and never touches the branch. | A dirty worktree makes git refuse, so the directory stays and nothing is lost. |
 
@@ -299,10 +299,10 @@ fail when a skill does not end with it.
 |---|---|
 | Start a session in a repo's main checkout, answer the name question with `Fix login redirect`, say `start building` | Session title and branch `fix-login-redirect`; worktree `.claude/worktrees/fix-login-redirect` |
 | Start a session in a home repo | A branch `<name>` in the same checkout, after the skill checks the tree is clean and on the default branch; no worktree |
-| Start a session in the work folder | The skill asks which repo and hands off to `/gu-wtf:spawn` |
-| `/gu-wtf:ask add the retry tests` | A child session `add-the-retry-tests`, cut from this branch's tip; it commits and never pushes |
-| `/gu-wtf:spawn update the docs` | An independent session `update-the-docs`, cut from the default branch |
-| `/gu-wtf:close building-1-parser` | Refused while the child works; otherwise checked, archived and, after one question, removed |
+| Start a session in the work folder | The skill asks which repo and hands off to `/gu:spawn` |
+| `/gu:ask add the retry tests` | A child session `add-the-retry-tests`, cut from this branch's tip; it commits and never pushes |
+| `/gu:spawn update the docs` | An independent session `update-the-docs`, cut from the default branch |
+| `/gu:close building-1-parser` | Refused while the child works; otherwise checked, archived and, after one question, removed |
 | `spawn Fix login redirect -n` | Prints `claude --worktree fix-login-redirect --name fix-login-redirect` and runs nothing |
 | `claude --worktree "Bad Name"` | Refused with the reason, and `suggested: bad-name` |
 | `scripts/naming.sh slug "Fix #12: add spaces"` | `fix-12-add-spaces` |
@@ -345,7 +345,7 @@ Rules for a change:
 
 Compatibility: the `WorktreeCreate` hook relies on Claude Code accepting a linked worktree that a hook creates
 under the repo's own `.claude/worktrees/`. That is not confirmed for every Claude Code version. If
-`claude --worktree <name>` aborts after you install the plugin, run `claude plugin disable gu-wtf@gu`, which
+`claude --worktree <name>` aborts after you install the plugin, run `claude plugin disable gu@gu`, which
 restores Claude Code's own behaviour, and report the version.
 
 ## Release

@@ -48,7 +48,7 @@
 #                                   `claude plugin ... list` calls still run)
 #              --uninstall          uninstall the plugins, then remove the
 #                                   marketplace (the marketplace stays with --only)
-#              --statusline         also install the gu-wtf status line, or
+#              --statusline         also install the gu status line, or
 #                                   refresh a stale copy, through this checkout's
 #                                   plugins/gu/scripts/statusline-install.sh,
 #                                   as one more item of the one question. With
@@ -97,7 +97,7 @@
 #   settings.json (config dir: $CLAUDE_CONFIG_DIR, else ~/.claude; a timestamped
 #   backup of settings.json comes first) and is run in the caller's environment.
 #   It is asked first with --status. A statusLine that is not ours (installer
-#   exit 3) is shown and left alone: setup.sh points at /gu-wtf:statusline,
+#   exit 3) is shown and left alone: setup.sh points at /gu:statusline,
 #   says so in its last line, and the exit status stays 0. An installer failure
 #   counts like a failed claude call: the run continues, the exit status is 1.
 #   A stop leaves the installer's own recoverable state (its header); rerun.
@@ -110,7 +110,7 @@ MARKETPLACE_FILE=".claude-plugin/marketplace.json"
 SCOPE="user"
 CLAUDE_DOCS_URL="https://code.claude.com/docs"
 STATUSLINE_INSTALLER="plugins/gu/scripts/statusline-install.sh"   # under the checkout
-STATUSLINE_SKILL="/gu-wtf:statusline"
+STATUSLINE_SKILL="/gu:statusline"
 
 # --- state of this run -------------------------------------------------------
 ROOT=""             # physical path of the folder holding setup.sh
@@ -144,7 +144,7 @@ SL_RC=0
 SL_STATE=""         # from the installer's --status: none, ours or other
 SL_FILES=""         # current, stale or missing
 SL_COMMAND=""       # the existing statusLine command (for "other")
-SL_PENDING=""       # "Install the gu-wtf status line" or "Refresh ...", else empty
+SL_PENDING=""       # "Install the gu status line" or "Refresh ...", else empty
 SL_OTHER=0          # an existing statusLine that is not ours was left alone
 SL_CHANGED=0        # the installer installed or refreshed the status line
 
@@ -168,7 +168,7 @@ usage: setup.sh [--from checkout|github] [--only PLUGIN]... [options]
   -n, --dry-run         print every command that changes something, run none
                         (the status line installer is only asked --status)
   --uninstall           uninstall the plugins and remove the marketplace
-  --statusline          also install the gu-wtf status line (or refresh a stale
+  --statusline          also install the gu status line (or refresh a stale
                         copy) through plugins/gu/scripts/statusline-install.sh,
                         as one more item of the one question; an existing status
                         line that is not ours is shown and left alone. With
@@ -576,13 +576,13 @@ sl_prepare() {
       say "  run $STATUSLINE_SKILL to integrate it (compose or replace)" ;;
     none)
       note "status line: not installed"
-      [ "$NO_UPGRADE" -eq 1 ] || SL_PENDING="Install the gu-wtf status line" ;;
+      [ "$NO_UPGRADE" -eq 1 ] || SL_PENDING="Install the gu status line" ;;
     *)
       if [ "$SL_FILES" = current ]; then
         say "status line: up to date"
       else
         note "status line: installed, files $SL_FILES"
-        [ "$NO_UPGRADE" -eq 1 ] || SL_PENDING="Refresh the gu-wtf status line"
+        [ "$NO_UPGRADE" -eq 1 ] || SL_PENDING="Refresh the gu status line"
       fi ;;
   esac
 }

@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/config/wtf.yaml
-# DESCRIPTION: Shipped defaults for the gu-wtf plugin. Read by
+# DESCRIPTION: Shipped defaults for the session skills and hooks. Read by
 #   scripts/wtf-conf.sh, which accepts a strict YAML subset only: "key: value"
 #   (bare, 'single' or "double" quoted), "key:" followed by "  - item" lines,
 #   blank lines and # comments. Anything else stops with file:line.

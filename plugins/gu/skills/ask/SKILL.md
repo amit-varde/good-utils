@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Start a child session cut from this session's branch tip, for a side task that needs the work this session has already committed. The child gets its own worktree and branch named by naming.sh, commits on its own branch and never pushes. Use for /gu-wtf:ask, ask a child session, fork this session, branch off a helper session."
+description: "Start a child session cut from this session's branch tip, for a side task that needs the work this session has already committed. The child gets its own worktree and branch named by naming.sh, commits on its own branch and never pushes. Use for /gu:ask, ask a child session, fork this session, branch off a helper session."
 argument-hint: "<title of the child's task>"
 disable-model-invocation: true
 ---
@@ -43,6 +43,6 @@ command cuts the worktree from the default branch, not from this branch: the fir
 ## 5. Report
 Call `get_session` on the child and give its real branch and worktree path (the app adds a prefix and a suffix to the
 requested name). Say how it ends: it commits and reports, the parent merges its branch (`git merge <branch>`) after
-asking, then `/gu-wtf:close <name>` archives it.
+asking, then `/gu:close <name>` archives it.
 
 MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app's approval card is a second gate, not a replacement for that question.

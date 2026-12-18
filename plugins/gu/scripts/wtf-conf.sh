@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/scripts/wtf-conf.sh
-# DESCRIPTION: The one reader of the gu-wtf configuration (config/wtf.yaml). A
+# DESCRIPTION: The one reader of the session configuration (config/wtf.yaml). A
 #   plugin install copies the plugin folder alone, so the plugin carries its own
 #   reader of a strict YAML subset instead of using a library from the repo.
 #

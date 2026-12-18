@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/scripts/spawn
 # DESCRIPTION: Start a Claude Code session in its own worktree from a free-text
-#   title. The title is slugged by naming.sh (the one definition of a gu-wtf
+#   title. The title is slugged by naming.sh (the one definition of a session
 #   name) and the session, worktree and branch all get that slug:
 #     claude --worktree <slug> --name <slug> [claude options...]
 #   Also installed as wt-new (scripts/wt-new, bin/spawn and bin/wt-new are

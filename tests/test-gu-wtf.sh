@@ -1343,7 +1343,7 @@ fi
 echo "skills: plan is an alias"
 plan="$SK/plan/SKILL.md"
 ck "plan says it is an alias" "" grep -qi 'alias' "$plan"
-ck "plan names /gu-wtf:start" "" grep -q '/gu-wtf:start' "$plan"
+ck "plan names /gu:start" "" grep -q '/gu:start' "$plan"
 ck "plan has no alias field in frontmatter" "" test -z "$(fm_get "$plan" alias)"
 
 echo "skills: mode guard"
@@ -1729,7 +1729,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   # fresh install through the single question
   ss_reset
   su_run yes -- --statusline; ck "$p fresh, answer yes: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$p fresh, answer yes: offers Install the gu-wtf status line" "$OUT" ss_in "Install the gu-wtf status line"
+  ck "$p fresh, answer yes: offers Install the gu status line" "$OUT" ss_in "Install the gu status line"
   ck "$p fresh, answer yes: installer ran, statusLine is ours" "$(ss_settings)" ss_ours
   ck "$p fresh, answer yes: files copied" "" test -f "$SS_CFG/gu-wtf/statusline.sh"
   ck "$p fresh, answer yes: says it appears on the next refresh" "$OUT" ss_in "appears on its next refresh"
@@ -1757,13 +1757,13 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   # stale copy: refreshed through the same question
   ss_reset; su_run -- --statusline -f
   printf '# changed\n' >> "$SS_CFG/gu-wtf/statusline.sh"
-  su_run no -- --statusline; ck "$p stale, answer no: offers Refresh the gu-wtf status line" "$OUT" ss_in "Refresh the gu-wtf status line"
+  su_run no -- --statusline; ck "$p stale, answer no: offers Refresh the gu status line" "$OUT" ss_in "Refresh the gu status line"
   ck "$p stale, answer no: file still differs" "" eq "$(cmp -s "$CK/plugins/gu/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo same)" ""
   su_run yes -- --statusline; ck "$p stale, answer yes: refreshed" "rc=$RC $OUT" eq "$RC$(cmp -s "$CK/plugins/gu/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo y)" 0y
 
   # one question when a plugin upgrade and the status line are both pending
   ss_reset; su_cat 0.2.0 0.2.0
-  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@gu --scope user' && has "$OUT" 'Install the gu-wtf status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
+  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@gu --scope user' && has "$OUT" 'Install the gu status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
   ck "$p combined, answer no: nothing run" "$(su_muts)" eq "$(su_count 'plugin update')$(ss_files)" 00
   su_run -- --statusline; ck "$p combined, no terminal: only reports, runs nothing" "rc=$RC" eq "$RC$(su_count 'plugin update')$(ss_files)" 000
   su_run yes -- --statusline; ck "$p combined, answer yes: both plugin updates and the status line" "rc=$RC $OUT" eq "$RC$(su_count 'plugin update')$(ss_ours && echo y)" 02y
@@ -1773,7 +1773,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"; before=$(ss_sum)
   su_run yes -- --statusline -f; ck "$p other: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$p other: shows the existing command" "$OUT" ss_in "echo hi"
-  ck "$p other: points at /gu-wtf:statusline to compose or replace" "$OUT" ss_in "run /gu-wtf:statusline to integrate it (compose or replace)"
+  ck "$p other: points at /gu:statusline to compose or replace" "$OUT" ss_in "run /gu:statusline to integrate it (compose or replace)"
   ck "$p other: the last line says it was left alone" "$OUT" eq "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c 'left alone')" 1
   ck "$p other: nothing in the config dir changed (checksums), no backup, no folder" "" eq "$(ss_sum)" "$before"
   if [ "$full" = 1 ]; then
@@ -1790,7 +1790,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   if [ "$full" = 1 ]; then
     su_run -- --statusline -n -f; ck "$p -n -f: still writes nothing, prints the command" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'statusline-install.sh -n' && echo y)" 0yy
     ss_reset; su_run -- --statusline -f; printf '# changed\n' >> "$SS_CFG/gu-wtf/statusline.sh"; before=$(ss_sum)
-    su_run -- --statusline -n; ck "$p -n, stale: offers the refresh, writes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'Refresh the gu-wtf status line' && echo y)" 0yy
+    su_run -- --statusline -n; ck "$p -n, stale: offers the refresh, writes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'Refresh the gu status line' && echo y)" 0yy
   fi
 
   # --uninstall: the status line goes only with --statusline, and the saved line comes back
@@ -1861,11 +1861,11 @@ doc_names() { # DIR_GLOB_BASE: print the basenames under it, one per line
   for d in "$1"/*; do [ -e "$d" ] && basename "$d"; done
 }
 
-# Every skill by name, as /gu-wtf:<skill>.
+# Every skill by name, as /gu:<skill>.
 skills=$(printf '%s\n' $SKILLS)
 miss=""
-for s in $skills; do grep -qF "/gu-wtf:$s" "$PREADME" || miss="$miss $s"; done
-ck "the plugin README names every skill (/gu-wtf:<skill>)" "missing:$miss" test -z "$miss"
+for s in $skills; do grep -qF "/gu:$s" "$PREADME" || miss="$miss $s"; done
+ck "the plugin README names every skill (/gu:<skill>)" "missing:$miss" test -z "$miss"
 ck "the plugin README lists six skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 6
 
 # Every script, by basename.
@@ -1889,7 +1889,7 @@ ck "the plugin README gives the config lookup chain and the mode guard" "missing
 # Install lines.
 ck "the plugin README gives the marketplace and install commands" "" \
   test -n "$(grep -F '/plugin marketplace add amit-varde/good-utils' "$PREADME")" -a \
-       -n "$(grep -F '/plugin install gu-wtf@gu' "$PREADME")"
+       -n "$(grep -F '/plugin install gu@gu' "$PREADME")"
 ck "the plugin README mentions setup.sh" "" grep -qF 'setup.sh' "$PREADME"
 
 # Mermaid and sections.
@@ -1903,7 +1903,7 @@ ck "the guide has a mermaid block" "" grep -q '^```mermaid$' "$GUIDE"
 ck "the guide has a Failure modes and recovery section" "" grep -q '^## Failure modes and recovery$' "$GUIDE"
 ck "the guide has a Security section" "" grep -q '^## Security$' "$GUIDE"
 ck "the guide has a FAQ" "" grep -q '^## FAQ$' "$GUIDE"
-ck "the guide names every skill" "$skills" sh -c 'for s in $1; do grep -qF "/gu-wtf:$s" "$2" || exit 1; done' _ "$skills" "$GUIDE"
+ck "the guide names every skill" "$skills" sh -c 'for s in $1; do grep -qF "/gu:$s" "$2" || exit 1; done' _ "$skills" "$GUIDE"
 
 # Every mermaid fence closes (an odd count of fences is a broken file).
 for f in $DOCS3; do
@@ -1912,7 +1912,7 @@ for f in $DOCS3; do
 done
 
 # The root README.
-ck "the root README installs gu-wtf@gu" "" grep -qF '/plugin install gu-wtf@gu' "$RREADME"
+ck "the root README installs gu@gu" "" grep -qF '/plugin install gu@gu' "$RREADME"
 ck "the root README mentions setup.sh and --upgrade" "" sh -c 'grep -qF "setup.sh" "$1" && grep -qF -e "--upgrade" "$1"' _ "$RREADME"
 ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu/README-wtf.md" "$1" && grep -qF "docs/plugins/gu-wtf-plugin.md" "$1"' _ "$RREADME"
 miss=""
@@ -2044,7 +2044,7 @@ hk_ss() {
   hk_run session-start.sh "$sh" "{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"$cwd\"}" ${1+"$@"}
   ctx=$(hk_ctx "$hso")
   ck "SessionStart kind $kind: exit 0, valid JSON ($sh)" "rc=$hrc so=$hso se=$hse" eq "$hrc:$([ -n "$ctx" ] && echo json)" "0:json"
-  ck "  tells Claude to run /gu-wtf:start first" "$ctx" has "$ctx" "run /gu-wtf:start"
+  ck "  tells Claude to run /gu:start first" "$ctx" has "$ctx" "run /gu:start"
   ck "  says Folder kind: $kind" "$ctx" has "$ctx" "Folder kind: $kind."
   ck "  prints one line" "$hso" eq "$(printf '%s\n' "$hso" | wc -l | tr -d ' ')" 1
 }
@@ -2079,7 +2079,7 @@ for hk_in in "not json at all" "" "   " "[]" '"a string"' "42" '{"cwd":' "{'cwd'
 done
 hk_run session-start.sh /bin/bash "$(printf '\377\376\000garbage')"
 ck "SessionStart on binary garbage under /bin/bash: exit 0" "rc=$hrc so=$hso" eq "$hrc" 0
-ck "  prints context" "$hso" has "$hso" "run /gu-wtf:start"
+ck "  prints context" "$hso" has "$hso" "run /gu:start"
 # A JSON object without cwd uses the folder the hook runs in.
 hk_run session-start.sh bash '{"hook_event_name":"SessionStart"}'
 hk_c=$(hk_ctx "$hso")
@@ -2092,7 +2092,7 @@ HK_RUNDIR="$hk/neutral"
 hk_run session-start.sh bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
 ck "SessionStart without python3: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
 ck "  prints plain text, not JSON" "$hso" eq "${hso#\{}" "$hso"
-ck "  the plain text tells Claude to run /gu-wtf:start" "$hso" has "$hso" "run /gu-wtf:start"
+ck "  the plain text tells Claude to run /gu:start" "$hso" has "$hso" "run /gu:start"
 ck "  and names a folder kind" "$hso" has "$hso" "Folder kind:"
 HK_RUNDIR="$hk/km"
 hk_run session-start.sh /bin/bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
@@ -3016,7 +3016,7 @@ for sh in $BASHES; do
   sl_run "$sh"
   ck "install over another statusLine is refused, exit 3 ($sh)" "rc=$SL_RC" eq "$SL_RC" 3
   ck "  it shows the existing statusLine" "$SL_OUT" has "$SL_OUT" '"padding": 2'
-  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu-wtf:statusline && echo y)" y
+  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu:statusline && echo y)" y
   ck "  it prints no other key of settings.json" "$SL_OUT" eq "$(has "$SL_OUT" zeta && echo leaked)" ""
   ck "  nothing is written, not even the folder" "" eq "$(sl_snap "$SL_CFG")" "$before"
 done
@@ -3176,7 +3176,7 @@ sl_settings "$ORIG"
 before=$(sl_snap "$SL_CFG")
 sl_run bash --uninstall
 ck "--uninstall on another line changes nothing, exit 0" "$SL_OUT" eq "$SL_RC:$(sl_snap "$SL_CFG")" "0:$before"
-ck "  and says so" "$SL_OUT" has "$SL_OUT" "not the gu-wtf line"
+ck "  and says so" "$SL_OUT" has "$SL_OUT" "not the gu line"
 
 # A stop between the settings change and the folder removal: rerun cleans up.
 sl_new uninstall-resume
@@ -3301,7 +3301,7 @@ ck "statusline: description is not empty" "" test -n "$sl_desc"
 sl_wtu=$(sl_get when_to_use)
 sl_total=$(( ${#sl_desc} + ${#sl_wtu} ))
 ck "statusline: description under 1536 characters" "$sl_total" test "$sl_total" -lt 1536
-ck "statusline: description names /gu-wtf:statusline" "" has "$sl_desc" "/gu-wtf:statusline"
+ck "statusline: description names /gu:statusline" "" has "$sl_desc" "/gu:statusline"
 ck "statusline: user-driven (disable-model-invocation: true)" "" eq "$(sl_get disable-model-invocation)" "true"
 ck "statusline: has an argument-hint" "" test -n "$(sl_get argument-hint)"
 for w in Compose Replace Keep "state none" "state ours" "state other"; do
@@ -3342,7 +3342,7 @@ SDOCS3="$SPREADME $SGUIDE $SRREADME"
 # --- the plugin README -------------------------------------------------------
 ck "the plugin README has a Status line section" "" grep -q '^## Status line$' "$SPREADME"
 miss=""
-for w in 'statusline.sh' 'statusline-install.sh' '/gu-wtf:statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
+for w in 'statusline.sh' 'statusline-install.sh' '/gu:statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
          'statusline_bar_width' 'previous-statusline.json' 'statusline-compose.sh' 'settings.json.bak.<timestamp>' \
          'CLAUDE_CONFIG_DIR' 'disableAllHooks' 'allowManagedHooksOnly' '300 ms' 'workspace trust' '5h limit'; do
   grep -qF -- "$w" "$SPREADME" || miss="$miss [$w]"
@@ -3369,7 +3369,7 @@ done
 ck "the status line flowchart has nodes A to L" "missing:$miss" test -z "$miss"
 miss=""
 for lbl in 'statusline-install.sh --status' 'install: copy files, set statusLine' 'current: say so, change nothing' \
-           'stale: refresh the copied files' 'refuse: show it, point at /gu-wtf:statusline' \
+           'stale: refresh the copied files' 'refuse: show it, point at /gu:statusline' \
            'AskUserQuestion: compose, replace or keep' 'install with --compose' 'install with --replace' 'change nothing'; do
   printf '%s\n' "$sl_block" | grep -F -- "$lbl" >/dev/null || miss="$miss [$lbl]"
 done
@@ -3382,7 +3382,7 @@ ck "the status line flowchart has eleven edges" "" eq "$(printf '%s\n' "$sl_bloc
 # --- the guide ---------------------------------------------------------------
 ck "the guide has a status line chapter" "" grep -q '^## The status line$' "$SGUIDE"
 miss=""
-for w in 'statusline-install.sh' '/gu-wtf:statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
+for w in 'statusline-install.sh' '/gu:statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
          'allowManagedHooksOnly' '300 ms' 'previous-statusline.json' 'first line'; do
   grep -qF -- "$w" "$SGUIDE" || miss="$miss [$w]"
 done
@@ -3397,7 +3397,7 @@ ck "the guide says the docs list no way for a plugin to set statusLine" "" grep 
 ck "the guide counts eight settings keys" "" grep -qF 'lists the eight keys' "$SGUIDE"
 
 # --- the root README ---------------------------------------------------------
-ck "the root README names /gu-wtf:statusline" "" grep -qF '/gu-wtf:statusline' "$SRREADME"
+ck "the root README names /gu:statusline" "" grep -qF '/gu:statusline' "$SRREADME"
 ck "the root README skills table has a statusline row" "" grep -q '^| `statusline` |' "$SRREADME"
 ck "the root README mentions setup.sh --statusline" "" sh -c 'grep -qF -e "--statusline" "$1"' _ "$SRREADME"
 
@@ -3434,9 +3434,8 @@ ck "no document holds the banned phrase (status line)" "" sh -c '! grep -qF "$1"
 ck "no document holds a personal path (status line)" "" sh -c '! grep -qE "/Users/[A-Za-z]|/home/[a-z]" "$@"' _ $SDOCS3
 ck "no document holds an email address (status line)" "" sh -c '! grep -qE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "$@"' _ $SDOCS3
 # The /gu-<name> guard of tests/test-gu-docs.sh, applied to the three files.
-sl_old=$(for f in $SDOCS3; do sed -E 's#/gu-wtf:[a-z][a-z-]*##g' "$f" | grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]'; done | head -3 | tr '\n' ' ')
-ck "no document uses the old /gu-<name> spelling or a /gu-wtf:<placeholder>" "$sl_old" test -z "$sl_old"
-ck "no /gu-wtf:<skill> placeholder is written" "" sh -c '! grep -qF "/gu-wtf:<" "$@"' _ $SDOCS3
+sl_old=$(for f in $SDOCS3; do grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
+ck "no document uses the old /gu-<name> spelling" "$sl_old" test -z "$sl_old"
 
 echo
 echo "passed: $pass   failed: $fail"

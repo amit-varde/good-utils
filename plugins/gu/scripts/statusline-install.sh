@@ -2,8 +2,8 @@
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/scripts/statusline-install.sh
 # DESCRIPTION: The one implementation that installs, refreshes and removes the
-#   gu-wtf status line in the user's Claude Code settings. Both entry points
-#   call it: the /gu-wtf:statusline skill and `setup.sh --statusline`.
+#   gu status line in the user's Claude Code settings. Both entry points
+#   call it: the /gu:statusline skill and `setup.sh --statusline`.
 #
 #   A plugin's install folder changes with every version, so the statusLine
 #   command cannot point into it. This script copies statusline.sh and
@@ -132,7 +132,7 @@ usage_err() { printf '%s: %s\nTry: statusline-install.sh --help\n' "$SL_ME" "$*"
 
 usage() {
   printf '%s\n' \
-    "Install, refresh or remove the gu-wtf status line in Claude Code's user settings." \
+    "Install, refresh or remove the gu status line in Claude Code's user settings." \
     "" \
     "usage: statusline-install.sh [-n|--dry-run] [--preview] [--compose|--replace|--uninstall]" \
     "       statusline-install.sh --status" \
@@ -455,13 +455,13 @@ _sl_compose_text() {
   local prev="$1"
   printf '%s\n' \
     '#!/usr/bin/env bash' \
-    '# statusline-compose.sh: written by gu-wtf statusline-install.sh --compose.' \
+    '# statusline-compose.sh: written by statusline-install.sh --compose.' \
     '# Do not edit: --compose rewrites it and --uninstall removes it.' \
     '# Runs the status line command you had before (saved, as it was, in' \
     '# previous-statusline.json next to this file) with the same stdin and' \
     '# environment, keeps its first output line, and prints' \
-    '# "<that line> | <gu-wtf line>". When that command fails, prints nothing or' \
-    '# runs too long, only the gu-wtf line is printed. Always exits 0.' \
+    '# "<that line> | <gu line>". When that command fails, prints nothing or' \
+    '# runs too long, only the gu line is printed. Always exits 0.' \
     '# A slow command is stopped with its whole process group (set -m), so it' \
     '# leaves nothing running; a killed wrapper leaves it at most WAIT seconds.'
   printf 'GU_SL_DIR=%q\n' "$SL_DIR"
@@ -738,11 +738,11 @@ remove_folder() {
 refuse_other() {
   say "statusLine: another status line is set in $SETTINGS:"
   py show "$SETTINGS" || exit 1
-  say "Nothing was changed. To keep it and add the gu-wtf line after it, run:"
+  say "Nothing was changed. To keep it and add the gu line after it, run:"
   say "  $0 --compose"
-  say "To save it (restorable with --uninstall) and use the gu-wtf line instead, run:"
+  say "To save it (restorable with --uninstall) and use the gu line instead, run:"
   say "  $0 --replace"
-  say "Or run /gu-wtf:statusline in Claude Code, which asks which you want."
+  say "Or run /gu:statusline in Claude Code, which asks which you want."
   if [ "$PREVIEW" -eq 1 ]; then exit 0; fi
   exit 3
 }
@@ -772,7 +772,7 @@ do_install() { # the mode: install, compose or replace
         return 0
       fi
       if [ "$mode" = "compose" ] && [ "$ST_KIND" = "plain" ]; then
-        say "statusLine: already the gu-wtf line, so there is no other line to compose with"
+        say "statusLine: already the gu line, so there is no other line to compose with"
       fi
       if [ "$FILES" = "current" ]; then
         say "statusLine: current ($SL_DIR, version $VERSION); nothing to change"
@@ -817,7 +817,7 @@ do_uninstall() {
       ;;
     none|other)
       if [ "$ST_STATE" = "other" ]; then
-        say "statusLine: not the gu-wtf line; settings.json is left alone"
+        say "statusLine: not the gu line; settings.json is left alone"
       else
         say "statusLine: none set; settings.json is left alone"
       fi

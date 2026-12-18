@@ -22,19 +22,17 @@ In Claude Code:
 ```text
 /plugin marketplace add amit-varde/good-utils
 /plugin install gu@gu
-/plugin install gu-wtf@gu
 ```
 
 The plugin is named `gu` (shown as "good-utils"), so every skill runs as `/gu:<name>`, for example
 `/gu:status`. While the plugin is enabled, the `gu` command is on the PATH of Claude's Bash tool.
-`gu-wtf` is optional; its skills run as `/gu-wtf:start`, `/gu-wtf:close` and so on.
+The session skills (`/gu:start`, `/gu:close` and so on) are part of the same plugin.
 
 From a checkout, to try a change before it is merged:
 
 ```bash
 claude plugin marketplace add ./
 claude plugin install gu@gu
-claude plugin install gu-wtf@gu
 ```
 
 Or let [setup.sh](setup.sh) do it: it installs the marketplace and every plugin in it at user scope, and
@@ -100,7 +98,7 @@ The [plugin README](plugins/gu/README-wtf.md) and the
 | `ask` | Starts a child session cut from this branch's tip; it commits and never pushes |
 | `spawn` | Starts an independent session in its own worktree, from the default branch |
 | `close` | Archives a finished session and, after one question, removes its worktree and branch |
-| `statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu-wtf:statusline`) |
+| `statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu:statusline`) |
 
 ## Safety
 
