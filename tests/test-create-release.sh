@@ -1124,6 +1124,59 @@ printf '2|feat: a feature|\n' > "$T/gh/prs"
 out="$(rel $FAST --allow-push)"; rc=$?
 check "a json file without exactly one version line is refused" '[ "$rc" -ne 0 ] && contains "$out" "needs exactly one" && [ -z "$(remote_tags)" ]'
 
+echo "release.version_json_extra: more JSON files, bumped in the same commit"
+# The fixture drops the shipped list (see tests/fixtures/release-harness.bash),
+# so every check above ran with the key absent, as releases did before it.
+check "the fixture's release.yaml has no version_json_extra list" \
+      '! grep -E "^[[:space:]]*version_json_extra:" "$WORK/release.yaml" >/dev/null && ! grep -F -- "- plugins/gu-wtf/" "$WORK/release.yaml" >/dev/null'
+SECOND="plugins/second/.claude-plugin/plugin.json"
+# set_extra VERSION: a second plugin's JSON at VERSION, listed under the key.
+set_extra() {
+  mkdir -p "$WORK/${SECOND%/*}"
+  printf '{\n  "name": "second",\n  "version": "%s",\n  "description": "a second plugin"\n}\n' "$1" > "$WORK/$SECOND"
+  printf '  version_json_extra:\n    - %s\n' "$SECOND" >> "$WORK/release.yaml"
+}
+fresh || exit 1; green
+set_versions 0.0.9
+set_extra 0.0.9
+push_here "three version files at 0.0.9"; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+out="$(rel $FAST -n)"; rc=$?
+check "a dry run names the extra file too" \
+      '[ "$rc" -eq 0 ] && contains "$out" "write 0.1.0 into: plugins/gu/VERSION plugins/gu/.claude-plugin/plugin.json $SECOND"'
+out="$(rel $FAST --allow-push)"; rc=$?
+check "the release succeeds"            '[ "$rc" -eq 0 ] && [ "$(remote_tags)" = "v0.1.0 " ]'
+check "both JSON files hold the new version" \
+      'origin_file release/v0.1.0 plugins/gu/.claude-plugin/plugin.json | grep "\"version\": \"0.1.0\"" >/dev/null && origin_file release/v0.1.0 "$SECOND" | grep "\"version\": \"0.1.0\"" >/dev/null'
+check "and VERSION"                     '[ "$(origin_file release/v0.1.0 plugins/gu/VERSION)" = 0.1.0 ]'
+check "only the version line of the extra file changed" \
+      '[ "$(git --git-dir="$BARE" diff --numstat release/v0.1.0^ release/v0.1.0 -- "$SECOND" | cut -f1,2)" = "$(printf "1\t1")" ]'
+check "all of it in the one changelog commit" \
+      '[ "$(git --git-dir="$BARE" rev-list --count release/v0.1.0^..release/v0.1.0)" = 1 ] && [ "$(git --git-dir="$BARE" diff --name-only release/v0.1.0^ release/v0.1.0 | LC_ALL=C sort | tr "\n" " ")" = "CHANGELOG.md plugins/gu/.claude-plugin/plugin.json plugins/gu/VERSION $SECOND " ]'
+
+echo "a bad release.version_json_extra stops the release before anything is created"
+fresh || exit 1
+printf '  version_json_extra:\n    - plugins/second/NOT-THERE.json\n' >> "$WORK/release.yaml"
+push_here "an extra version file that does not exist"; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+out="$(rel $FAST --allow-push)"; rc=$?
+check "a missing extra file is refused, naming the key and the file" \
+      '[ "$rc" -ne 0 ] && contains "$out" "release.version_json_extra names plugins/second/NOT-THERE.json, which is not a file"'
+check "nothing was tagged"              '[ -z "$(remote_tags)" ] && [ -z "$(local_tags)" ]'
+fresh || exit 1
+printf '  version_json_extra:\n    - plugins/../../outside.json\n' >> "$WORK/release.yaml"
+push_here "an extra version file outside the repo"; green
+out="$(rel $FAST --allow-push)"; rc=$?
+check "a path with .. is refused at once" \
+      '[ "$rc" -ne 0 ] && contains "$out" "release.version_json_extra: \"plugins/../../outside.json\" is not allowed" && ! contains "$out" "Secret and PII scan"'
+fresh || exit 1
+printf '  version_json_extra:\n    - plugins/gu/VERSION\n' >> "$WORK/release.yaml"
+push_here "an extra json file with no version line"; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+out="$(rel $FAST --allow-push)"; rc=$?
+check "an extra file without exactly one version line is refused" \
+      '[ "$rc" -ne 0 ] && contains "$out" "release.version_json_extra needs exactly one" && [ -z "$(remote_tags)" ]'
+
 echo "the repo comes from origin or the settings, never a copy"
 fresh || exit 1; green
 printf '2|feat: a feature|\n' > "$T/gh/prs"

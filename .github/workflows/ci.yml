@@ -265,11 +265,12 @@ jobs:
           python -m pytest -q tests/py
           GU_PYTHON="$(command -v python)" ./tests/test-gu-dev.sh
 
-  # A marketplace install copies plugins/gu alone into a cache. This job does what
-  # a user does, on a runner that has never seen the plugin: validate the manifests
-  # with the claude CLI, add this checkout as a marketplace, install gu@gu into a
-  # throwaway HOME, and run the installed copy. A file gu reaches outside
-  # plugins/gu passes every other job and breaks only here.
+  # A marketplace install copies one plugin folder (plugins/gu or plugins/gu-wtf)
+  # alone into a cache. This job does what a user does, on a runner that has never
+  # seen the plugins: validate the manifests with the claude CLI, add this checkout
+  # as a marketplace, install gu@gu and gu-wtf@gu into a throwaway HOME, and run the
+  # installed copies. A file a plugin reaches outside its own folder passes every
+  # other job and breaks only here.
   plugin:
     name: plugin install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -294,8 +295,15 @@ jobs:
           npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
           claude --version
 
-      # CI is set by the runner, so a missing claude CLI fails this test instead of
-      # skipping it.
+      # The gu-wtf tests run here, and not in the tests job, because they also run
+      # `claude plugin validate` on the plugin and this is the job that has the claude
+      # CLI at the pinned version. CI is set by the runner, so a missing claude CLI
+      # fails the test instead of skipping it.
+      - name: gu-wtf naming, config, state, spawn, skills and manifests
+        run: ./tests/test-gu-wtf.sh
+
+      # The same CI rule applies. The test installs gu@gu and gu-wtf@gu, from this
+      # checkout and from a git clone of it, and runs the installed copies.
       - name: validate, install on a clean HOME, run the installed copy
         run: ./tests/test-plugin-install.sh
 
