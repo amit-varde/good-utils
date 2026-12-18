@@ -1679,6 +1679,163 @@ ck "setup.sh: is executable" "" test -x "$REPO/setup.sh"
 ck "setup.sh: the header names USAGE, EXIT, STATE and FAILURE MODES" "" eq "$(head -90 "$REPO/setup.sh" | grep -cE '^# (USAGE|EXIT|STATE|FAILURE MODES):')" 4
 ck "setup.sh: no short flag but -f, -n and -h" "" eq "$(grep -oE "^      -[A-Za-z]\\|" "$REPO/setup.sh" | sort -u | tr -d ' \n')" "-f|-h|-n|"
 
+echo "setup.sh --statusline"
+
+# Reuses the helpers of the "setup.sh" section above it (su_reset, su_have, su_inst,
+# su_cat, su_run, su_muts, su_nomut, su_called, su_count, $SU, $CK, $FAKE, $LOG,
+# $SU_HOME, $BASHES) and adds only ss_* names. The fixture checkout gets the REAL
+# installer and its sources; CLAUDE_CONFIG_DIR (exported, so su_run passes it on)
+# points at a folder under $T, so no real settings.json is ever opened.
+SS_CFG="$SU/cfg-statusline"
+SS_OTHER='{"keep":1,"statusLine":{"type":"command","command":"echo hi"}}'
+ss_reset() { # fresh fixture checkout with the installer, empty config dir, plugins current
+  su_reset 0.1.0 0.1.0
+  mkdir -p "$CK/plugins/gu-wtf/scripts"
+  cp "$PLUGIN/scripts/"{statusline-install.sh,statusline.sh,hook-json.sh,naming.sh,wtf-conf.sh} "$CK/plugins/gu-wtf/scripts/"
+  chmod +x "$CK/plugins/gu-wtf/scripts/"*.sh
+  chmod -R u+rwx "$SS_CFG" 2>/dev/null; rm -rf "$SS_CFG"; mkdir -p "$SS_CFG"
+  export CLAUDE_CONFIG_DIR="$SS_CFG"
+  su_have checkout; su_inst 0.1.0 0.1.0
+}
+ss_sum() { (cd "$SS_CFG" && { find . | LC_ALL=C sort; find . -type f -exec cksum {} + | LC_ALL=C sort; }); }
+ss_files() { find "$SS_CFG" -type f | wc -l | tr -d ' '; }
+ss_settings() { cat "$SS_CFG/settings.json" 2>/dev/null; }
+ss_ours() { has "$(ss_settings)" "gu-wtf/statusline.sh"; }
+ss_in() { has "$OUT" "$1"; }
+SS_INST="$REPO/plugins/gu-wtf/scripts/statusline-install.sh"
+
+ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
+  local full="$1" before p="$SH" real
+  echo "  [$SH]"
+
+  # no flag: behaves as before; the installer is not called and nothing is mentioned
+  ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"; before=$(ss_sum)
+  su_run -- --upgrade; ck "$p no flag: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$p no flag: config dir untouched" "" eq "$(ss_sum)" "$before"
+  ck "$p no flag: says nothing about a status line" "$OUT" eq "$(has "$OUT" "tatus line" && echo y)" ""
+  ck "$p no flag: the real ~/.claude (HOME) is never created" "" test ! -e "$SU_HOME/.claude"
+
+  # fresh install through the single question
+  ss_reset
+  su_run yes -- --statusline; ck "$p fresh, answer yes: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$p fresh, answer yes: offers Install the gu-wtf status line" "$OUT" ss_in "Install the gu-wtf status line"
+  ck "$p fresh, answer yes: installer ran, statusLine is ours" "$(ss_settings)" ss_ours
+  ck "$p fresh, answer yes: files copied" "" test -f "$SS_CFG/gu-wtf/statusline.sh"
+  ck "$p fresh, answer yes: says it appears on the next refresh" "$OUT" ss_in "appears on its next refresh"
+  ck "$p fresh, answer yes: no plugin call was needed" "$(su_muts)" su_nomut
+  ck "$p fresh, answer yes: no restart message for the status line alone" "$OUT" eq "${OUT#*Restart your Claude}" "$OUT"
+  before=$(ss_sum)
+  su_run -- --statusline; ck "$p rerun: exit 0, up to date" "rc=$RC $OUT" eq "$RC$(has "$OUT" 'status line: up to date' && echo y)" 0y
+  ck "$p rerun: nothing written" "" eq "$(ss_sum)" "$before"
+  su_run yes -- --statusline --no-upgrade; ck "$p rerun --no-upgrade: exit 0" "rc=$RC" eq "$RC" 0
+
+  ss_reset
+  su_run no -- --statusline; ck "$p fresh, answer no: exit 0, left as it is" "rc=$RC $OUT" eq "$RC$(has "$OUT" 'Status line left as it is.' && echo y)" 0y
+  ck "$p fresh, answer no: nothing written" "" eq "$(ss_files)" 0
+  if [ "$full" = 1 ]; then
+    su_run -- --statusline; ck "$p fresh, no terminal and no flag: exit 0" "rc=$RC $OUT" eq "$RC" 0
+    ck "$p fresh, no terminal and no flag: prints the exact installer command" "$OUT" ss_in "$(cd "$CK" && pwd -P)/plugins/gu-wtf/scripts/statusline-install.sh"
+    ck "$p fresh, no terminal and no flag: says why, writes nothing" "$OUT" eq "$(has "$OUT" 'no terminal' && echo y)$(ss_files)" y0
+    su_run no -- --statusline --upgrade; ck "$p fresh, --upgrade beats answer no" "$(ss_settings)" ss_ours
+    ss_reset; su_run no -- --statusline -f; ck "$p fresh, -f installs" "$(ss_settings)" ss_ours
+    ss_reset; su_run yes -- --statusline --no-upgrade
+    ck "$p fresh, --no-upgrade: silent, nothing written, exit 0" "rc=$RC $OUT" eq "$RC$(ss_files)$(has "$OUT" 'tatus line' && echo y)" 00
+    ss_reset; su_run yes -- --statusline --upgrade --no-upgrade; ck "$p --upgrade with --no-upgrade: exit 2" "rc=$RC" eq "$RC" 2
+  fi
+
+  # stale copy: refreshed through the same question
+  ss_reset; su_run -- --statusline -f
+  printf '# changed\n' >> "$SS_CFG/gu-wtf/statusline.sh"
+  su_run no -- --statusline; ck "$p stale, answer no: offers Refresh the gu-wtf status line" "$OUT" ss_in "Refresh the gu-wtf status line"
+  ck "$p stale, answer no: file still differs" "" eq "$(cmp -s "$CK/plugins/gu-wtf/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo same)" ""
+  su_run yes -- --statusline; ck "$p stale, answer yes: refreshed" "rc=$RC $OUT" eq "$RC$(cmp -s "$CK/plugins/gu-wtf/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo y)" 0y
+
+  # one question when a plugin upgrade and the status line are both pending
+  ss_reset; su_cat 0.2.0 0.2.0
+  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@gu --scope user' && has "$OUT" 'Install the gu-wtf status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
+  ck "$p combined, answer no: nothing run" "$(su_muts)" eq "$(su_count 'plugin update')$(ss_files)" 00
+  su_run -- --statusline; ck "$p combined, no terminal: only reports, runs nothing" "rc=$RC" eq "$RC$(su_count 'plugin update')$(ss_files)" 000
+  su_run yes -- --statusline; ck "$p combined, answer yes: both plugin updates and the status line" "rc=$RC $OUT" eq "$RC$(su_count 'plugin update')$(ss_ours && echo y)" 02y
+  ck "$p combined, answer yes: restart message and refresh message" "$OUT" eq "$(has "$OUT" 'Restart your Claude Code' && has "$OUT" 'appears on its next refresh' && echo y)" y
+
+  # an existing statusLine that is not ours: shown, never changed, exit 0
+  ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"; before=$(ss_sum)
+  su_run yes -- --statusline -f; ck "$p other: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$p other: shows the existing command" "$OUT" ss_in "echo hi"
+  ck "$p other: points at /gu-wtf:statusline to compose or replace" "$OUT" ss_in "run /gu-wtf:statusline to integrate it (compose or replace)"
+  ck "$p other: the last line says it was left alone" "$OUT" eq "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c 'left alone')" 1
+  ck "$p other: nothing in the config dir changed (checksums), no backup, no folder" "" eq "$(ss_sum)" "$before"
+  if [ "$full" = 1 ]; then
+    su_run -- --statusline --upgrade; ck "$p other, --upgrade: still untouched" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)" 0y
+    su_run -- --statusline -n; ck "$p other, -n: untouched" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)" 0y
+    su_run -- --statusline --no-upgrade; ck "$p other, --no-upgrade: untouched, still reported" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'left alone' && echo y)" 0yy
+  fi
+
+  # -n: only --status runs; the installer command is printed with -n
+  ss_reset; before=$(ss_sum)
+  su_run -- --statusline -n; ck "$p -n: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$p -n: prints the installer command with -n" "$OUT" ss_in "statusline-install.sh -n"
+  ck "$p -n: writes nothing" "" eq "$(ss_sum)" "$before"
+  if [ "$full" = 1 ]; then
+    su_run -- --statusline -n -f; ck "$p -n -f: still writes nothing, prints the command" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'statusline-install.sh -n' && echo y)" 0yy
+    ss_reset; su_run -- --statusline -f; printf '# changed\n' >> "$SS_CFG/gu-wtf/statusline.sh"; before=$(ss_sum)
+    su_run -- --statusline -n; ck "$p -n, stale: offers the refresh, writes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'Refresh the gu-wtf status line' && echo y)" 0yy
+  fi
+
+  # --uninstall: the status line goes only with --statusline, and the saved line comes back
+  ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"
+  bash "$CK/plugins/gu-wtf/scripts/statusline-install.sh" --replace >/dev/null 2>&1
+  ck "$p (fixture) the installer replaced the other line with ours" "$(ss_settings)" ss_ours
+  before=$(ss_sum)
+  su_run -- --uninstall; ck "$p --uninstall alone: exit 0, plugins removed" "rc=$RC $OUT" eq "$RC$(su_count 'plugin uninstall')" 02
+  ck "$p --uninstall alone: the status line is left as it is" "" eq "$(ss_sum)" "$before"
+  su_run -- --uninstall --statusline -n; ck "$p --uninstall --statusline -n: prints, changes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'statusline-install.sh --uninstall -n' && echo y)" 0yy
+  ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"
+  bash "$CK/plugins/gu-wtf/scripts/statusline-install.sh" --replace >/dev/null 2>&1
+  su_run -- --uninstall --statusline; ck "$p --uninstall --statusline: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$p --uninstall --statusline: plugins and marketplace removed first" "$(su_muts)" eq "$(su_count 'plugin uninstall')$(su_count 'marketplace remove')" 21
+  ck "$p --uninstall --statusline: the saved statusLine is back" "$(ss_settings)" has "$(ss_settings)" '"command": "echo hi"'
+  ck "$p --uninstall --statusline: our folder is gone" "" test ! -e "$SS_CFG/gu-wtf"
+  if [ "$full" = 1 ]; then
+    ss_reset; su_run -- --statusline -f; su_run -- --uninstall --statusline
+    ck "$p --uninstall --statusline after a fresh install: ours removed" "rc=$RC" eq "$RC$(ss_ours && echo y)$([ -e "$SS_CFG/gu-wtf" ] && echo y)" 0
+    ss_reset; su_run -- --uninstall --statusline; ck "$p --uninstall --statusline with none: not installed, exit 0" "rc=$RC $OUT" eq "$RC$(has "$OUT" 'status line: not installed' && echo y)" 0y
+    ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"; before=$(ss_sum)
+    su_run -- --uninstall --statusline; ck "$p --uninstall --statusline with another line: left alone, exit 0" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'left alone' && echo y)" 0yy
+  fi
+
+  if [ "$full" = 1 ]; then
+    # an installer failure counts like a failed claude call: the rest still runs, exit 1
+    ss_reset; su_cat 0.2.0 0.2.0; printf '{bad json\n' > "$SS_CFG/settings.json"; before=$(ss_sum)
+    su_run -- --statusline --upgrade; ck "$p installer --status fails (invalid settings.json): exit 1" "rc=$RC $OUT" eq "$RC" 1
+    ck "$p installer --status fails: the plugin updates still ran" "$(su_muts)" eq "$(su_count 'plugin update')" 2
+    ck "$p installer --status fails: settings.json untouched, failure counted" "$OUT" eq "$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" '1 call(s) failed' && echo y)" yy
+    ss_reset; su_cat 0.2.0 0.2.0; chmod 555 "$SS_CFG"
+    su_run -- --statusline --upgrade; ck "$p installer install fails (config dir read-only): exit 1" "rc=$RC $OUT" eq "$RC" 1
+    ck "$p installer install fails: plugin updates ran first, failure printed" "$OUT" eq "$(su_count 'plugin update')$(has "$OUT" 'FAILED (exit 1)' && echo y)" 2y
+    chmod 755 "$SS_CFG"
+    # --from github without the installer in the checkout
+    ss_reset; rm -rf "$CK/plugins/gu-wtf/scripts"; su_have github
+    su_run -- --from github --statusline --no-upgrade; ck "$p --from github, no installer in the checkout: exit 1" "rc=$RC $OUT" eq "$RC$(has "$OUT" 'only available from a checkout' && echo y)" 1y
+    ck "$p --from github, no installer: no config dir write" "" eq "$(ss_files)" 0
+    # usage and help
+    ss_reset
+    su_run -- --statusline=1; ck "$p --statusline=1: exit 2" "rc=$RC" eq "$RC" 2
+    su_run -- --statusline stray; ck "$p --statusline with a stray word: exit 2" "rc=$RC" eq "$RC" 2
+    su_run -- --uninstall --statusline --upgrade; ck "$p --uninstall --statusline --upgrade: exit 2" "rc=$RC" eq "$RC" 2
+    su_run -- --help; ck "$p --help: documents --statusline and that --uninstall alone leaves it" "rc=$RC" eq "$RC$(has "$OUT" '--statusline' && has "$OUT" '--uninstall alone does not' && echo y)" 0y
+  fi
+}
+
+first=1
+for SH in $BASHES; do
+  ss_cases "$first"
+  first=0
+done
+unset CLAUDE_CONFIG_DIR
+ck "setup.sh header: names --statusline in USAGE, OPTIONS and FAILURE MODES" "" test "$(head -100 "$REPO/setup.sh" | grep -c -- '--statusline')" -ge 3
+chmod -R u+rwx "$SS_CFG" 2>/dev/null
+
 echo "docs"
 PREADME="$PLUGIN/README.md"
 GUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"

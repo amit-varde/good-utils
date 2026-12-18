@@ -35,6 +35,7 @@
 #
 # USAGE:       setup.sh [--from checkout|github] [--only <plugin>]... [options]
 #              setup.sh --uninstall [--from checkout|github] [--only <plugin>]...
+#              setup.sh --statusline [options]   |   setup.sh --uninstall --statusline
 #              setup.sh -h | --help
 #
 # OPTIONS:     --upgrade            take every offered upgrade without asking
@@ -47,6 +48,12 @@
 #                                   `claude plugin ... list` calls still run)
 #              --uninstall          uninstall the plugins, then remove the
 #                                   marketplace (the marketplace stays with --only)
+#              --statusline         also install the gu-wtf status line, or
+#                                   refresh a stale copy, through this checkout's
+#                                   plugins/gu-wtf/scripts/statusline-install.sh,
+#                                   as one more item of the one question. With
+#                                   --uninstall it also removes it; --uninstall
+#                                   alone never touches the status line.
 #              --only <plugin>      limit the plugins; repeatable; a name from the
 #                                   marketplace's plugin list
 #              --from checkout      marketplace source is this checkout (default)
@@ -65,15 +72,17 @@
 #              one counts only if `python3 -I -c "import json"` works).
 #
 # EXIT:        0 every action succeeded or there was nothing to do
-#              1 not done: a claude call failed (the rest still ran), the
-#                marketplace is added from a different source, claude, python3
-#                or marketplace.json is missing or unreadable, or root
+#              1 not done: a claude or installer call failed (the rest still
+#                ran), the marketplace is added from a different source, claude,
+#                python3 or marketplace.json is missing or unreadable, root, or
+#                --statusline without the installer in this checkout
 #              2 usage error
 #
 # STATE:       Changed only through `claude plugin ...`, in the invoking user's
 #              ~/.claude (user scope): the `gu` marketplace entry and the
-#              installed plugins. This script keeps no state, no lock and no
-#              temp file. --uninstall is the way back.
+#              installed plugins (--statusline: and the installer's files, see
+#              FAILURE MODES). This script keeps no state, no lock and no temp
+#              file. --uninstall is the way back.
 #
 # FAILURE MODES: Each action is its own `claude` call, so a stop between two
 #   leaves a valid partial install and running the script again resumes where it
@@ -84,6 +93,14 @@
 #   failure: whatever succeeded stays installed. Refuses to run as root, because
 #   user scope belongs to the invoking user. Restart Claude Code sessions after
 #   a change: running sessions do not pick up installs or updates.
+#   --statusline: the installer alone writes <config dir>/gu-wtf/ and
+#   settings.json (config dir: $CLAUDE_CONFIG_DIR, else ~/.claude; a timestamped
+#   backup of settings.json comes first) and is run in the caller's environment.
+#   It is asked first with --status. A statusLine that is not ours (installer
+#   exit 3) is shown and left alone: setup.sh points at /gu-wtf:statusline,
+#   says so in its last line, and the exit status stays 0. An installer failure
+#   counts like a failed claude call: the run continues, the exit status is 1.
+#   A stop leaves the installer's own recoverable state (its header); rerun.
 # -----------------------------------------------------------------------------
 set -uo pipefail
 
@@ -92,6 +109,8 @@ GITHUB_SLUG="amit-varde/good-utils"   # same repository as install.sh
 MARKETPLACE_FILE=".claude-plugin/marketplace.json"
 SCOPE="user"
 CLAUDE_DOCS_URL="https://code.claude.com/docs"
+STATUSLINE_INSTALLER="plugins/gu-wtf/scripts/statusline-install.sh"   # under the checkout
+STATUSLINE_SKILL="/gu-wtf:statusline"
 
 # --- state of this run -------------------------------------------------------
 ROOT=""             # physical path of the folder holding setup.sh
@@ -118,6 +137,16 @@ TO_INSTALL=()       # plugin names missing at user scope
 PL_NAME=()          # pending plugin updates: name, note
 PL_NOTE=()
 MP_PENDING=0        # a marketplace update is on offer
+STATUSLINE=0        # --statusline given
+SL_INST=""          # the installer's path
+SL_OUT=""           # output and exit status of the last installer call
+SL_RC=0
+SL_STATE=""         # from the installer's --status: none, ours or other
+SL_FILES=""         # current, stale or missing
+SL_COMMAND=""       # the existing statusLine command (for "other")
+SL_PENDING=""       # "Install the gu-wtf status line" or "Refresh ...", else empty
+SL_OTHER=0          # an existing statusLine that is not ours was left alone
+SL_CHANGED=0        # the installer installed or refreshed the status line
 
 say()       { printf '%s\n' "$*"; }
 note()      { [ "$NO_UPGRADE" -eq 1 ] || printf '%s\n' "$*"; }
@@ -131,12 +160,19 @@ to upgrade what is already installed.
 
 usage: setup.sh [--from checkout|github] [--only PLUGIN]... [options]
        setup.sh --uninstall [--from checkout|github] [--only PLUGIN]...
+       setup.sh --statusline [options]  |  setup.sh --uninstall --statusline
 
   --upgrade             take every offered upgrade without asking
   --no-upgrade          never offer an upgrade
   -f, --force-defaults  the recommended answers: install what is missing, upgrade
-  -n, --dry-run         print every claude command that changes something, run none
+  -n, --dry-run         print every command that changes something, run none
+                        (the status line installer is only asked --status)
   --uninstall           uninstall the plugins and remove the marketplace
+  --statusline          also install the gu-wtf status line (or refresh a stale
+                        copy) through plugins/gu-wtf/scripts/statusline-install.sh,
+                        as one more item of the one question; an existing status
+                        line that is not ours is shown and left alone. With
+                        --uninstall it also removes it; --uninstall alone does not
   --only PLUGIN         limit to this plugin; repeatable
   --from checkout       the marketplace source is this checkout (default)
   --from github         the marketplace source is the GitHub repository
@@ -292,6 +328,7 @@ parse_args() {
       -f|--force-defaults) FORCE=1 ;;
       -n|--dry-run)     DRY=1 ;;
       --uninstall)      UNINSTALL=1 ;;
+      --statusline)     STATUSLINE=1 ;;
       --only|--only=*|--from|--from=*)
         opt="${1%%=*}"
         case "$1" in
@@ -475,25 +512,138 @@ decide() {
   ANSWER=report
 }
 
+# --- the status line: every change is the installer's, never this script's ---
+# sl_find: set SL_INST; when the installer is not in this checkout, count a failure.
+sl_find() {
+  SL_INST="$ROOT/$STATUSLINE_INSTALLER"
+  [ -f "$SL_INST" ] && return 0
+  FAILS=$((FAILS + 1))
+  printf 'status line: the installer is only available from a checkout, and this one lacks it: %s\n' "$SL_INST" >&2
+  return 1
+}
+
+# sl_run ARGS...: one installer call in the caller's environment (CLAUDE_CONFIG_DIR
+# passes through); sets SL_OUT (stdout and stderr) and SL_RC.
+sl_run() {
+  SL_OUT=$("$BASH" "$SL_INST" "$@" 2>&1 </dev/null); SL_RC=$?
+}
+
+# sl_show: the installer's output, indented, on stdout.
+sl_show() { [ -z "$SL_OUT" ] || printf '%s\n' "$SL_OUT" | sed 's/^/    /'; }
+
+# sl_fail ARGS...: report a failed installer call, count it.
+sl_fail() {
+  FAILS=$((FAILS + 1))
+  printf '  FAILED (exit %s): %s %s\n' "$SL_RC" "$SL_INST" "$*" >&2
+  printf '%s\n' "$SL_OUT" | sed 's/^/    /' >&2
+}
+
+# sl_read_status: ask the installer for the state (SL_STATE, SL_FILES,
+# SL_COMMAND). Returns 1, with the failure counted, when it cannot say.
+sl_read_status() {
+  local line
+  SL_STATE=""; SL_FILES=""; SL_COMMAND=""
+  sl_run --status
+  if [ "$SL_RC" -ne 0 ]; then sl_fail --status; return 1; fi
+  while IFS= read -r line; do
+    case "$line" in
+      "state: "*)   SL_STATE="${line#state: }" ;;
+      "files: "*)   SL_FILES="${line#files: }" ;;
+      "command: "*) SL_COMMAND="${line#command: }" ;;
+    esac
+  done <<EOF
+$SL_OUT
+EOF
+  case "$SL_STATE:$SL_FILES" in
+    none:current|none:stale|none:missing|ours:current|ours:stale|ours:missing|other:current|other:stale|other:missing) return 0 ;;
+  esac
+  SL_RC=0
+  sl_fail --status "(unreadable state: ${SL_STATE:-none}, ${SL_FILES:-none})"
+  return 1
+}
+
+# sl_prepare: with --statusline on an install run, read the state, say what it
+# is, and set SL_PENDING for the one question. --no-upgrade keeps the pending
+# item silent; an existing statusLine that is not ours is reported either way.
+sl_prepare() {
+  SL_PENDING=""
+  [ "$STATUSLINE" -eq 1 ] || return 0
+  sl_find && sl_read_status || return 0
+  case "$SL_STATE" in
+    other)
+      SL_OTHER=1
+      say "status line: another status line is set (${SL_COMMAND:-no command string}); left alone"
+      say "  run $STATUSLINE_SKILL to integrate it (compose or replace)" ;;
+    none)
+      note "status line: not installed"
+      [ "$NO_UPGRADE" -eq 1 ] || SL_PENDING="Install the gu-wtf status line" ;;
+    *)
+      if [ "$SL_FILES" = current ]; then
+        say "status line: up to date"
+      else
+        note "status line: installed, files $SL_FILES"
+        [ "$NO_UPGRADE" -eq 1 ] || SL_PENDING="Refresh the gu-wtf status line"
+      fi ;;
+  esac
+}
+
+# sl_dry_line: what a dry run shows for the status line: the installer's own -n.
+sl_dry_line() { printf '  [dry-run] %s -n\n' "$SL_INST"; }
+
+# sl_install: the installer, after a yes (a dry run only prints it).
+sl_install() {
+  [ -n "$SL_PENDING" ] || return 0
+  if [ "$DRY" -eq 1 ]; then sl_dry_line; return 0; fi
+  printf '  %s\n' "$SL_INST"
+  sl_run
+  case "$SL_RC" in
+    0) SL_CHANGED=1; sl_show ;;
+    3) SL_OTHER=1; sl_show   # another status line appeared since --status
+       say "  run $STATUSLINE_SKILL to integrate it (compose or replace)" ;;
+    *) sl_fail ;;
+  esac
+}
+
+# sl_uninstall: --uninstall --statusline. The state is read first; a status line
+# that is not ours, with no folder of ours left, is not touched.
+sl_uninstall() {
+  sl_find && sl_read_status || return 0
+  if [ "$SL_STATE" != ours ] && [ "$SL_FILES" = missing ]; then
+    if [ "$SL_STATE" = other ]; then say "status line: another status line is set; left alone"
+    else say "status line: not installed"; fi
+    return 0
+  fi
+  if [ "$DRY" -eq 1 ]; then printf '  [dry-run] %s --uninstall -n\n' "$SL_INST"; return 0; fi
+  printf '  %s --uninstall\n' "$SL_INST"
+  sl_run --uninstall
+  if [ "$SL_RC" -eq 0 ]; then SL_CHANGED=1; sl_show; else sl_fail --uninstall; fi
+}
+
 show_pending() {
   local i
-  say "Upgrades available:"
+  if [ "$MP_PENDING" -eq 1 ] || [ "${#PL_NAME[@]}" -gt 0 ]; then
+    say "Upgrades available:"
+  else
+    say "Pending:"
+  fi
   [ "$MP_PENDING" -eq 0 ] || say "  claude plugin marketplace update $MP_NAME    (refresh the catalog, then check versions again)"
   for ((i = 0; i < ${#PL_NAME[@]}; i++)); do
     say "  claude plugin update ${PL_NAME[i]}@$MP_NAME --scope $SCOPE    (${PL_NOTE[i]})"
   done
+  [ -z "$SL_PENDING" ] || say "  $SL_INST    ($SL_PENDING)"
 }
 
 # offer_upgrades: the one question, then the upgrades.
 offer_upgrades() {
   local answer i
   [ "$NO_UPGRADE" -eq 0 ] || return 0
-  [ "$MP_PENDING" -eq 1 ] || [ "${#PL_NAME[@]}" -gt 0 ] || return 0
+  [ "$MP_PENDING" -eq 1 ] || [ "${#PL_NAME[@]}" -gt 0 ] || [ -n "$SL_PENDING" ] || return 0
   show_pending
   if [ "$DRY" -eq 1 ]; then
     if [ "$UPGRADE" -eq 1 ] || [ "$FORCE" -eq 1 ]; then answer=yes; else answer=ask; fi
     if [ "$answer" = ask ]; then
       say "  [dry-run] these would be offered in one question; nothing is asked or run."
+      [ -z "$SL_PENDING" ] || sl_dry_line
       return 0
     fi
   else
@@ -501,7 +651,10 @@ offer_upgrades() {
     answer="$ANSWER"
   fi
   case "$answer" in
-    no) say "Upgrades left as they are."; return 0 ;;
+    no)
+      if [ "$MP_PENDING" -eq 1 ] || [ "${#PL_NAME[@]}" -gt 0 ]; then say "Upgrades left as they are."
+      else say "Status line left as it is."; fi
+      return 0 ;;
     report)
       say "Not run: there is no terminal to ask on. Run the commands above, or run setup.sh --upgrade."
       return 0 ;;
@@ -517,6 +670,7 @@ offer_upgrades() {
   for ((i = 0; i < ${#PL_NAME[@]}; i++)); do
     run_claude plugin update "${PL_NAME[i]}@$MP_NAME" --scope "$SCOPE" && CHANGED=1
   done
+  sl_install
 }
 
 main_install() {
@@ -527,6 +681,8 @@ main_install() {
     local src="$ROOT"; [ "$FROM" = github ] && src="$GITHUB_SLUG"
     if ! run_claude plugin marketplace add "$src" --scope "$SCOPE"; then
       say "The marketplace was not added, so no plugin was touched."
+      sl_prepare
+      offer_upgrades
       return
     fi
     CHANGED=1
@@ -548,6 +704,7 @@ main_install() {
   for ((i = 0; i < ${#TO_INSTALL[@]}; i++)); do
     run_claude plugin install "${TO_INSTALL[i]}@$MP_NAME" --scope "$SCOPE" && CHANGED=1
   done
+  sl_prepare
   offer_upgrades
 }
 
@@ -574,6 +731,7 @@ main_uninstall() {
   else
     run_claude plugin marketplace remove "$MP_NAME" && CHANGED=1
   fi
+  [ "$STATUSLINE" -eq 0 ] || sl_uninstall
 }
 
 main() {
@@ -590,8 +748,14 @@ main() {
   if [ "$DRY" -eq 0 ] && [ "$CHANGED" -eq 1 ]; then
     say "Restart your Claude Code sessions (or run /reload-plugins) to apply the changes."
   fi
+  if [ "$DRY" -eq 0 ] && [ "$SL_CHANGED" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
+    say "The status line appears on its next refresh."
+  fi
+  if [ "$SL_OTHER" -eq 1 ]; then
+    say "setup.sh: the existing status line was left alone; run $STATUSLINE_SKILL to integrate it."
+  fi
   if [ "$FAILS" -gt 0 ]; then
-    say "setup.sh: $FAILS claude call(s) failed; the rest ran. Fix the cause and run setup.sh again."
+    say "setup.sh: $FAILS call(s) failed; the rest ran. Fix the cause and run setup.sh again."
     exit 1
   fi
   exit 0
