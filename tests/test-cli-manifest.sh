@@ -154,7 +154,10 @@ check "every listed path is a tracked file" '[ -z "$bad" ]' "$bad"
 dups="$(printf '%s\n' "$LIST" | sort | uniq -d)"
 check "no path is listed twice" '[ -z "$dups" ]' "$dups"
 bad=""
+# spawn and wt-new are links to plugins/gu/scripts/spawn, which needs scripts/ and config/
+# beside it; the tarball has neither, so they stay out (packaging/manifest-cli.yaml says so).
 for f in $(git ls-files bin tools gh plugins/gu/bin plugins/gu/libexec) LICENSE NOTICE README.md plugins/gu/VERSION; do
+  case $f in plugins/gu/bin/spawn|plugins/gu/bin/wt-new) continue ;; esac
   in_list "$f" "$LIST" || bad="$bad$f$NL"
 done
 check "every file of the shipped directories is listed" '[ -z "$bad" ]' "$bad"

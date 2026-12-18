@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # File:        tests/test-gu-wtf.sh
-# DESCRIPTION: The gu-wtf plugin (plugins/gu-wtf): the naming rule, the hooks,
+# DESCRIPTION: The session skills of the gu plugin (plugins/gu): the naming rule, the hooks,
 #   the state script, the manifests, the skills and spawn. One section per part,
 #   each added with the part it covers. No network: every repository it makes is
 #   a throwaway under one temp directory.
@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PLUGIN="$REPO/plugins/gu-wtf"
+PLUGIN="$REPO/plugins/gu"
 NAMING="$PLUGIN/scripts/naming.sh"
 T="$(mktemp -d "${TMPDIR:-/tmp}/gu-wtf-test.XXXXXX")" || { echo "cannot create a temp dir" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -124,20 +124,22 @@ echo "manifests"
 PJ="$PLUGIN/.claude-plugin/plugin.json"
 MJ="$REPO/.claude-plugin/marketplace.json"
 json_value() { sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" | head -1; }
-ck "plugin.json is named gu-wtf" "$(json_value "$PJ" name)" eq "$(json_value "$PJ" name)" "gu-wtf"
+ck "plugin.json is named gu" "$(json_value "$PJ" name)" eq "$(json_value "$PJ" name)" "gu"
 for field in version description license; do
   ck "plugin.json has a $field" "" test -n "$(json_value "$PJ" "$field")"
 done
-ck "the marketplace lists gu-wtf from ./plugins/gu-wtf" "" has "$(tr -d '\n ' < "$MJ")" '"name":"gu-wtf","source":"./plugins/gu-wtf"'
-ck "the marketplace still lists gu" "" has "$(tr -d '\n ' < "$MJ")" '"name":"gu","source":"./plugins/gu"'
-gu_version=$(tr -d '[:space:]' < "$REPO/plugins/gu/VERSION")
-ck "gu-wtf is in lock-step with gu (plugin.json version equals plugins/gu/VERSION)" "gu-wtf $(json_value "$PJ" version), gu $gu_version" eq "$(json_value "$PJ" version)" "$gu_version"
+ck "plugin.json says the session skills are in the plugin" "" has "$(json_value "$PJ" description)" "session skills"
+mj_flat=$(tr -d '\n ' < "$MJ")
+ck "the marketplace lists gu from ./plugins/gu" "" has "$mj_flat" '"name":"gu","source":"./plugins/gu"'
+ck "the marketplace lists exactly one plugin" "$(grep -c '"source"' "$MJ")" eq "$(grep -c '"source"' "$MJ")" 1
+ck "plugins/ holds only the gu plugin" "$(ls "$REPO/plugins" | tr '\n' ' ')" eq "$(ls "$REPO/plugins" | tr '\n' ' ')" "gu "
+ck "release.yaml lists no extra version file (one plugin, one version)" "" sh -c '! grep -Eq "^[[:space:]]*version_json_extra:" "$1"' _ "$REPO/release.yaml"
 if command -v claude >/dev/null 2>&1; then
   # --strict would also fail on the one warning bin/ always raises (claude.ai refuses a
   # plugin with files in bin/; Claude Code loads it, and the gu plugin has the same bin/).
   # So: validate without --strict, and allow exactly that one warning and no other.
-  out=$(cd "$REPO" && claude plugin validate plugins/gu-wtf 2>&1); rc=$?
-  ck "claude plugin validate passes for plugins/gu-wtf" "$(printf '%s' "$out" | tail -3)" eq "$rc" 0
+  out=$(cd "$REPO" && claude plugin validate plugins/gu 2>&1); rc=$?
+  ck "claude plugin validate passes for plugins/gu" "$(printf '%s' "$out" | tail -3)" eq "$rc" 0
   want=0; case $out in *"refuses a plugin with files in its bin/"*) want=1 ;; esac
   got=$(printf '%s\n' "$out" | sed -n 's/.*Found \([0-9][0-9]*\) warning.*/\1/p' | head -1)
   ck "the only validation warning is the bin/ one" "warnings: ${got:-0}, bin warning: $want" eq "${got:-0}" "$want"
@@ -236,7 +238,7 @@ for l in scripts/wt-new bin/spawn bin/wt-new; do
   ck "$l target is relative ($target)" "" not_starts_with "$target" /
   real=$(cd "$(dirname "$PLUGIN/$l")" && cd "$(dirname "$target")" && pwd -P)/$(basename "$target")
   ck "$l resolves to scripts/spawn" "$real" eq "$real" "$(cd "$PLUGIN" && pwd -P)/scripts/spawn"
-  ck "$l resolves inside plugins/gu-wtf" "$real" has "$real" "/plugins/gu-wtf/"
+  ck "$l resolves inside plugins/gu" "$real" has "$real" "/plugins/gu/"
   ck "$l points at an executable file" "" test -x "$PLUGIN/$l" -a -f "$PLUGIN/$l"
 done
 ck "scripts/wt-new links to spawn (same directory)" "" eq "$(readlink "$PLUGIN/scripts/wt-new")" spawn
@@ -605,7 +607,7 @@ conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
 # Shipped defaults, under each shell.
 for sh in $BASHES; do
   for kv in work_root=$cf/hm/work worktrees_dir=.claude/worktrees default_remote=origin \
-            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 statusline_bar_width=10; do
+            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 session_start_hint=on statusline_bar_width=10; do
     k=${kv%%=*}; want=${kv#*=}
     out=$(cenv HOME="$cf/hm" "$sh" "$CONF" get "$k" 2>&1); rc=$?
     ck "shipped default $k is $want ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$want"
@@ -618,7 +620,7 @@ conf_out -- files
 ck "files with nothing set lists only the shipped config" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$(cd -P "$PLUGIN/scripts/../config" && pwd)/wtf.yaml" "0:$conf_o"
 conf_out -- check
 ck "check passes on the shipped config" "rc=$conf_rc $conf_e" eq "$conf_rc" 0
-ck "the shipped config has exactly the eight keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 8
+ck "the shipped config has exactly the nine keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 9
 
 # GU_WTF_CONFIG overrides one key and leaves the rest.
 printf 'max_fan_out: 2\n' > "$cf/over.yaml"
@@ -1239,6 +1241,8 @@ ck "refs, config, HEAD and the index are unchanged" "" eq "$before_sum" "$(sum_o
 echo "skills"
 SK="$PLUGIN/skills"
 SKILLS="start plan ask spawn close statusline"
+# plugins/gu holds the other skills too; the session checks cover these six files only.
+SKFILES=""; for s in $SKILLS; do SKFILES="$SKFILES $SK/$s/SKILL.md"; done
 GUARD_FILE="$PLUGIN/config/mode-guard.txt"
 GUARD_TEXT='MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app'"'"'s approval card is a second gate, not a replacement for that question.'
 
@@ -1319,14 +1323,14 @@ fi
 
 echo "skills: claude plugin validate"
 if command -v claude >/dev/null 2>&1; then
-  vout=$(cd "$REPO" && claude plugin validate plugins/gu-wtf 2>&1); vrc=$?
+  vout=$(cd "$REPO" && claude plugin validate plugins/gu 2>&1); vrc=$?
   ck "claude plugin validate exits 0" "rc=$vrc" eq "$vrc" "0"
   # The CLI pinned in CI (2.1.181) does not print the "Provides:" list that newer CLIs
   # print, so the per-skill lines are required only when the list is there.
   case $vout in
     *"Provides:"*)
       for s in $SKILLS; do
-        ck "claude plugin validate lists skill gu-wtf:$s" "" has "$vout" "skills: gu-wtf:$s"
+        ck "claude plugin validate lists skill gu-wtf:$s" "" has "$vout" "skills: gu:$s"
       done
       ;;
     *) echo "  skip skill list (this claude CLI prints no Provides: list)" ;;
@@ -1340,7 +1344,7 @@ fi
 echo "skills: plan is an alias"
 plan="$SK/plan/SKILL.md"
 ck "plan says it is an alias" "" grep -qi 'alias' "$plan"
-ck "plan names /gu-wtf:start" "" grep -q '/gu-wtf:start' "$plan"
+ck "plan names /gu:start" "" grep -q '/gu:start' "$plan"
 ck "plan has no alias field in frontmatter" "" test -z "$(fm_get "$plan" alias)"
 
 echo "skills: mode guard"
@@ -1358,14 +1362,19 @@ for s in $SKILLS; do
   hits=$(strip_guard "$SK/$s/SKILL.md" | grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' || true)
   ck "$s: no elevated permission mode outside the guard text" "$hits" test -z "$hits"
 done
-ck "plugin CONVENTIONS.md has no elevated permission mode" "" \
-  test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$PLUGIN/CONVENTIONS.md" || true)"
+# The session skills' rules are the last section of libexec/CONVENTIONS.md.
+SESSION_CONV="$T/session-conventions.md"
+awk '/^## Session skills$/ { f = 1 } f' "$PLUGIN/libexec/CONVENTIONS.md" > "$SESSION_CONV"
+ck "CONVENTIONS.md has a Session skills section" "" test -s "$SESSION_CONV"
+ck "every session skill but plan points at that section" "" eq "$(grep -lF 'Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`' $SKFILES | wc -l | tr -d ' ')" 5
+ck "the Session skills section has no elevated permission mode" "" \
+  test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$SESSION_CONV" || true)"
 
 echo "skills: scripts the skills name"
 for s in $SKILLS; do
   names=$(grep -oE 'scripts/[A-Za-z0-9._-]+' "$SK/$s/SKILL.md" | sed 's#^scripts/##' | sort -u)
   for n in $names; do
-    ck "$s: scripts/$n exists" "plugins/gu-wtf/scripts/$n (written in parallel; may not exist yet)" test -f "$PLUGIN/scripts/$n"
+    ck "$s: scripts/$n exists" "plugins/gu/scripts/$n" test -f "$PLUGIN/scripts/$n"
   done
 done
 for sub in fork-check close-check cwd-kind; do
@@ -1377,7 +1386,7 @@ bad_nm=$(grep -rhoE 'naming\.sh" [a-z-]+' "$SK" | sed 's/.*" //' | sort -u | gre
 ck "skills call only the documented naming.sh subcommands" "$bad_nm" test -z "$bad_nm"
 
 echo "skills: quoting of \${CLAUDE_PLUGIN_ROOT} in commands"
-for f in "$SK"/*/SKILL.md "$PLUGIN/CONVENTIONS.md"; do
+for f in $SKFILES "$SESSION_CONV"; do
   rel="${f#$PLUGIN/}"
   total=$(grep -o '\${CLAUDE_PLUGIN_ROOT}/scripts/' "$f" | wc -l | tr -d ' ')
   good=$(grep -oE '"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9._-]+"' "$f" | wc -l | tr -d ' ')
@@ -1388,29 +1397,36 @@ echo "skills: wording and hygiene"
 for s in $SKILLS; do
   ck "$s: never contains the legacy start phrase" "" test -z "$(grep -il 'move out' "$SK/$s/SKILL.md" || true)"
 done
-ck "no skill or plugin doc contains the legacy start phrase" "" test -z "$(grep -rli 'move out' "$SK" "$PLUGIN/CONVENTIONS.md" || true)"
+ck "no skill or plugin doc contains the legacy start phrase" "" test -z "$(grep -rli 'move out' "$SK" "$SESSION_CONV" || true)"
 ck "start accepts the legacy phrase from a config file, never inline" "" grep -q 'legacy-start-phrase.txt' "$SK/start/SKILL.md"
 ck "start never asks whether to leave plan mode" "" grep -q 'Never ask whether to leave plan mode' "$SK/start/SKILL.md"
 for ph in "start building" "build it" "go build" "exit plan mode" "go ahead"; do
   ck "start lists the start phrase '$ph'" "" grep -qF "\`$ph\`" "$SK/start/SKILL.md"
 done
 ck "start asks the exact name question" "" grep -qF 'What would you like to name this claude session?' "$SK/start/SKILL.md"
+# Home repos may use a worktree or a branch in place (step 5b): the skill asks, the docs agree.
+ck "start asks where a home repo builds" "" grep -qF 'Where should this session build?' "$SK/start/SKILL.md"
+ck "start offers both a worktree and a branch in place for a home repo" "" \
+  sh -c 'grep -qF "Branch in place" "$1" && grep -qF "\`Worktree\`" "$1"' _ "$SK/start/SKILL.md"
+ck "start says a branch in place needs a clean tree on the default branch" "" grep -qF 'A branch in place' "$SK/start/SKILL.md"
+ck "no skill, hook, config or doc says a home repo never gets a worktree" "" \
+  test -z "$(grep -niE 'never (gets )?a worktree|not worktrees|home repos use short-lived' "$SK/start/SKILL.md" "$PLUGIN/hooks/session-start.sh" "$PLUGIN/config/wtf.yaml" "$PLUGIN/README.md" "$REPO/docs/wtf.md" || true)"
 ck "start and ask cut children from the parent's branch tip (source_branch)" "" \
   sh -c 'grep -q "source_branch: <the parent" "$1" && grep -q "source_branch: <the parent" "$2"' sh "$SK/start/SKILL.md" "$SK/ask/SKILL.md"
 ck "spawn uses no source_branch" "" grep -qF 'NO `source_branch`' "$SK/spawn/SKILL.md"
 ck "close removes a worktree without --force" "" grep -qF 'never `--force`' "$SK/close/SKILL.md"
 ck "close names gh pr list --head with headRefOid" "" grep -qF -- '--json number,state,mergedAt,headRefOid' "$SK/close/SKILL.md"
 ck "close takes branch and path from get_session" "" grep -q 'get_session' "$SK/close/SKILL.md"
-pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' "$PLUGIN/skills" "$PLUGIN/CONVENTIONS.md" "$PLUGIN/config/mode-guard.txt" || true)
+pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' $SKFILES "$SESSION_CONV" "$PLUGIN/config/mode-guard.txt" || true)
 ck "no personal path or email in the skills, CONVENTIONS.md or mode-guard.txt" "$pers" test -z "$pers"
 
 echo "setup.sh"
 
 # --- fixtures: a fake `claude` on PATH, and a fixture checkout --------------
 # The fake keeps its state in $FAKE (marketplace record, installed plugins) and
-# logs every call's argv. `plugin list --available` gives gu a version and gu-wtf
-# none, as the real CLI does for relative-path sources, so setup.sh must read
-# the other one from the plugin.json under the marketplace.
+# logs every call's argv. `plugin list --available` gives gu no version, as the
+# real CLI does for relative-path sources, so setup.sh must read it from the
+# plugin.json under the marketplace. setup.yaml lists gu-wtf as a legacy plugin.
 SU="$T/setup"
 SU_BIN="$SU/bin"; SU_HOME="$SU/home"; FAKE="$SU/fake"; CK="$SU/checkout"
 LOG="$FAKE/log"
@@ -1439,12 +1455,16 @@ case "$1 ${2:-}" in
     case "$3" in /*) echo "directory|$3" > "$F/mp" ;; *) echo "github|$3" > "$F/mp" ;; esac
     echo "added"; exit 0 ;;
   "marketplace update") failing marketplace-update; echo "updated"; exit 0 ;;
-  "marketplace remove") failing marketplace-remove; rm -f "$F/mp"; echo "removed"; exit 0 ;;
+  "marketplace remove")
+    failing marketplace-remove; rm -f "$F/mp"
+    # The real CLI may or may not drop the plugins of a removed marketplace; FAKE_RM_KEEPS=1 keeps them.
+    [ -n "${FAKE_RM_KEEPS:-}" ] || : > "$F/plugins"
+    echo "removed"; exit 0 ;;
 esac
 case "$1" in
   list)
     if [ "${2:-}" = "--available" ]; then
-      printf '{"installed":[],"available":[{"pluginId":"gu@gu","name":"gu","marketplaceName":"gu","version":"%s","source":"./plugins/gu"},{"pluginId":"gu-wtf@gu","name":"gu-wtf","marketplaceName":"gu","source":"./plugins/gu-wtf"},{"pluginId":"gu@elsewhere","name":"gu","version":"9.9.9"}]}\n' "$(ckver gu)"
+      printf '{"installed":[],"available":[{"pluginId":"gu@gu","name":"gu","marketplaceName":"gu","source":"./plugins/gu"},{"pluginId":"gu@elsewhere","name":"gu","version":"9.9.9"}]}\n'
       exit 0
     fi
     printf '[{"id":"cc-plugin-x@builtin","version":"unknown","scope":"user"}'
@@ -1470,25 +1490,23 @@ exit 64
 FAKEEOF
 chmod +x "$SU_BIN/claude"
 
-# su_reset CAT_GU CAT_WTF: a fresh fixture checkout and empty fake state. The
-# checkout holds a copy of setup.sh, a marketplace.json and the two plugin.json.
+# su_reset CAT_GU: a fresh fixture checkout and empty fake state. The checkout
+# holds a copy of setup.sh, setup.yaml and the YAML parser, a marketplace.json
+# listing gu, and its plugin.json.
 su_reset() {
-  rm -rf "$FAKE" "$CK"; mkdir -p "$FAKE" "$CK/.claude-plugin" "$CK/plugins/gu/.claude-plugin" "$CK/plugins/gu-wtf/.claude-plugin"
+  rm -rf "$FAKE" "$CK"; mkdir -p "$FAKE" "$CK/.claude-plugin" "$CK/plugins/gu/.claude-plugin" "$CK/lib"
   cp "$REPO/setup.sh" "$CK/setup.sh"; chmod +x "$CK/setup.sh"
+  cp "$REPO/setup.yaml" "$CK/setup.yaml"; cp "$REPO/lib/yaml-subset.bash" "$CK/lib/yaml-subset.bash"
   cat > "$CK/.claude-plugin/marketplace.json" <<'MPEOF'
 {"name":"gu","owner":{"name":"Test Owner"},"plugins":[
- {"name":"gu","source":"./plugins/gu","description":"first"},
- {"name":"gu-wtf","source":"./plugins/gu-wtf","description":"second"}]}
+ {"name":"gu","source":"./plugins/gu","description":"first"}]}
 MPEOF
-  su_cat "$1" "$2"
+  su_cat "$1"
   ln -s "$CK" "$FAKE/checkout"
   : > "$LOG"
 }
-# su_cat GU WTF: set the versions the catalog (the plugin.json files) holds.
-su_cat() {
-  printf '{"name":"gu","version":"%s"}\n' "$1"     > "$CK/plugins/gu/.claude-plugin/plugin.json"
-  printf '{"name":"gu-wtf","version":"%s"}\n' "$2" > "$CK/plugins/gu-wtf/.claude-plugin/plugin.json"
-}
+# su_cat GU: set the version the catalog (plugin.json) holds.
+su_cat() { printf '{"name":"gu","version":"%s"}\n' "$1" > "$CK/plugins/gu/.claude-plugin/plugin.json"; }
 # su_have SOURCE: the marketplace is already added: checkout, github, or a path/slug as "kind|detail".
 su_have() {
   case "$1" in
@@ -1497,11 +1515,12 @@ su_have() {
     *)        echo "$1" > "$FAKE/mp" ;;
   esac
 }
-# su_inst GU WTF: both plugins are installed at these versions (empty = absent).
+# su_inst GU [LEGACY]: gu is installed at this version (empty = absent), and the
+# legacy gu-wtf too when a second version is given.
 su_inst() {
   : > "$FAKE/plugins"
   [ -z "$1" ] || echo "gu@gu $1" >> "$FAKE/plugins"
-  [ -z "$2" ] || echo "gu-wtf@gu $2" >> "$FAKE/plugins"
+  [ -z "${2:-}" ] || echo "gu-wtf@gu $2" >> "$FAKE/plugins"
 }
 # su_run [ANSWER] -- ARGS: run the fixture's setup.sh under $SH; set OUT (stdout and stderr) and RC.
 su_run() {
@@ -1509,7 +1528,7 @@ su_run() {
   if [ "$1" != "--" ]; then answer="$1"; shift; fi
   shift
   : > "$LOG"
-  OUT=$(env HOME="$SU_HOME" PATH="$SU_BIN:$PATH" FAKE_DIR="$FAKE" FAKE_FAIL="${FAIL:-}" \
+  OUT=$(env HOME="$SU_HOME" PATH="$SU_BIN:$PATH" FAKE_DIR="$FAKE" FAKE_FAIL="${FAIL:-}" FAKE_RM_KEEPS="${RM_KEEPS:-}" \
         ${answer:+GU_SETUP_ANSWER="$answer"} GU_SETUP_UID="${UID_FAKE:-}" \
         "$SH" "$CK/setup.sh" "$@" 2>&1 </dev/null); RC=$?
 }
@@ -1525,26 +1544,24 @@ for SH in $BASHES; do
   echo "  [$SH]"
 
   # fresh machine: marketplace added from the checkout, every listed plugin installed
-  su_reset 0.1.0 0.1.0; FAIL=""; UID_FAKE=""
+  su_reset 0.1.0; FAIL=""; UID_FAKE=""
   su_run -- ; ck "$P fresh: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P fresh: marketplace added from the checkout, user scope" "$(cat "$LOG")" su_called "plugin marketplace add $(cd "$CK" && pwd -P) --scope user"
   ck "$P fresh: gu installed at user scope" "$(cat "$LOG")" su_called "plugin install gu@gu --scope user"
-  ck "$P fresh: gu-wtf installed at user scope" "$(cat "$LOG")" su_called "plugin install gu-wtf@gu --scope user"
   ck "$P fresh: tells the user to restart" "$OUT" has "$OUT" "Restart your Claude Code sessions"
-  ck "$P fresh: both plugins are in the fake state" "$(cat "$FAKE/plugins")" eq "$(su_version gu@gu)-$(su_version gu-wtf@gu)" "0.1.0-0.1.0"
+  ck "$P fresh: gu is in the fake state at the catalog version" "$(cat "$FAKE/plugins")" eq "$(su_version gu@gu)" "0.1.0"
 
   # rerun with equal versions: up to date, no mutating call
   su_run -- ; ck "$P rerun: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P rerun: says up to date for both" "$OUT" has "$OUT" "gu@gu: installed 0.1.0, up to date"
-  ck "$P rerun: gu-wtf (version only in plugin.json) is up to date too" "$OUT" has "$OUT" "gu-wtf@gu: installed 0.1.0, up to date"
+  ck "$P rerun: says up to date" "$OUT" has "$OUT" "gu@gu: installed 0.1.0, up to date"
   ck "$P rerun: no mutating call" "$(su_muts)" su_nomut
   ck "$P rerun: says git pull for a checkout source" "$OUT" has "$OUT" "run git pull in "
   ck "$P rerun: does not run marketplace update for a checkout" "$(su_muts)" eq "$(su_count 'marketplace update')" 0
   ck "$P rerun: no restart message when nothing changed" "$OUT" eq "${OUT#*Restart your Claude Code sessions}" "$OUT"
-  ck "$P rerun: a project-scope gu-wtf entry is not read as installed" "$OUT" has "$OUT" "gu-wtf@gu: installed 0.1.0"
+  ck "$P rerun: a project-scope gu-wtf entry is not read as installed" "$OUT" eq "${OUT#*gu-wtf@gu}" "$OUT"
 
   # an older installed version: offered; yes upgrades, no leaves, no terminal reports only
-  su_cat 0.2.0 0.1.0
+  su_cat 0.2.0
   su_run no --; ck "$P older, answer no: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P older, answer no: names the pending command" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
   ck "$P older, answer no: nothing changed" "$(su_muts)" su_nomut
@@ -1559,39 +1576,103 @@ for SH in $BASHES; do
   ck "$P older, answer yes: restart message" "$OUT" has "$OUT" "Restart your Claude Code sessions"
 
   # --upgrade asks nothing; --no-upgrade stays silent
-  su_cat 0.3.0 0.3.0
-  su_run no -- --upgrade; ck "$P --upgrade: upgrades both without asking (even with answer no)" "$(su_muts)" eq "$(su_muts | sort | tr '\n' ' ')" "plugin update gu-wtf@gu --scope user plugin update gu@gu --scope user "
-  su_cat 0.4.0 0.4.0
+  su_cat 0.3.0
+  su_run no -- --upgrade; ck "$P --upgrade: upgrades gu without asking (even with answer no)" "$(su_muts)" eq "$(su_muts | sort | tr '\n' ' ')" "plugin update gu@gu --scope user "
+  su_cat 0.4.0
   su_run yes -- --no-upgrade; ck "$P --no-upgrade: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P --no-upgrade: runs nothing" "$(su_muts)" su_nomut
   ck "$P --no-upgrade: never mentions an upgrade" "$OUT" eq "${OUT#*pgrade}" "$OUT"
   ck "$P --no-upgrade: says no git pull hint either" "$OUT" eq "${OUT#*git pull}" "$OUT"
-  su_cat 0.5.0 0.5.0
-  su_run -- -f; ck "$P -f upgrades like --upgrade" "$(su_muts)" eq "$(su_count 'plugin update')" 2
+  su_cat 0.5.0
+  su_run -- -f; ck "$P -f upgrades like --upgrade" "$(su_muts)" eq "$(su_count 'plugin update')" 1
   ck "$P --upgrade and --no-upgrade together: exit 2" "" eq "$(su_run -- --upgrade --no-upgrade; echo $RC)" 2
 
   # installed NEWER than the catalog: reported as differs, never upgraded
-  su_inst 9.0.0 0.5.0; su_cat 0.5.0 0.5.0
+  su_inst 9.0.0; su_cat 0.5.0
   su_run -- --upgrade; ck "$P newer installed: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P newer installed: reported as differs" "$OUT" has "$OUT" "gu@gu: installed 9.0.0, catalog 0.5.0: differs"
   ck "$P newer installed: not updated, even with --upgrade" "$(su_muts)" su_nomut
   ck "$P newer installed: version untouched" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 9.0.0
 
   # a version that cannot be ordered (not plain dotted integers) is offered
-  su_inst 0.5.0-rc1 0.5.0
+  su_inst 0.5.0-rc1
   su_run -- ; ck "$P unorderable version: offered" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
 
   # a marketplace from a different source: report both, change nothing, exit 1
-  su_reset 0.1.0 0.1.0; su_have "github|someone/else"; su_inst 0.1.0 0.1.0
+  su_reset 0.1.0; su_have "github|someone/else"; su_inst 0.1.0
   su_run -- --upgrade; ck "$P other source: exit 1" "rc=$RC" eq "$RC" 1
   ck "$P other source: names both sources" "$OUT" has "$OUT" "someone/else"
   ck "$P other source: names this checkout" "$OUT" has "$OUT" "this checkout"
   ck "$P other source: changed nothing" "$(su_muts)" su_nomut
-  su_reset 0.1.0 0.1.0; su_have "directory|/nowhere/else"; su_run -- ; ck "$P other checkout: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  su_reset 0.1.0; su_have "directory|/nowhere/else"; su_run -- ; ck "$P other checkout: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
   su_run -- --uninstall; ck "$P other source with --uninstall: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
 
+  # the swap of a different source: both shown with the two commands, one question, then
+  # remove, add, and the plugins are read again (whatever the CLI does to them on remove)
+  CKP="$(cd "$CK" && pwd -P)"
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
+  su_run -- --replace-source; ck "$P swap, --replace-source: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P swap: shows both sources and the two commands first" "$OUT" has "$OUT" "Swapping runs:"
+  ck "$P swap: remove, then add from the checkout's full path, then install again" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin marketplace remove gu|plugin marketplace add $CKP --scope user|plugin install gu@gu --scope user|"
+  ck "$P swap: the marketplace is now the checkout" "$(cat "$FAKE/mp")" eq "$(cat "$FAKE/mp")" "directory|$CKP"
+  ck "$P swap: says to restart" "$OUT" has "$OUT" "Restart your Claude Code sessions"
+  su_reset 0.1.0; su_have github; su_inst 0.1.0; RM_KEEPS=1
+  su_run -- --replace-source; ck "$P swap, the CLI keeps the plugins: no reinstall" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin marketplace remove gu|plugin marketplace add $CKP --scope user|"
+  RM_KEEPS=""
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
+  su_run yes --; ck "$P swap, answer yes: swapped, exit 0" "rc=$RC $(cat "$FAKE/mp")" eq "$RC $(cat "$FAKE/mp")" "0 directory|$CKP"
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
+  su_run no --; ck "$P swap, answer no: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  ck "$P swap, answer no: says how to work with what is added" "$OUT" has "$OUT" "setup.sh --from github"
+  su_run --; ck "$P swap, no terminal and no answer: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  ck "$P swap, no terminal: names --replace-source" "$OUT" has "$OUT" "setup.sh --replace-source"
+  su_run -- -f --upgrade; ck "$P swap: -f and --upgrade do not answer it (exit 1, nothing changed)" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  su_run -- -n --replace-source; ck "$P swap, dry run: exit 0, nothing run" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
+  ck "$P swap, dry run: says nothing is asked or run" "$OUT" has "$OUT" "[dry-run] nothing is asked or run"
+  su_reset 0.1.0; su_have checkout; su_inst 0.1.0
+  su_run -- --from github --replace-source; ck "$P swap checkout to github: adds the GitHub repository" "$(cat "$LOG")" su_called "plugin marketplace add amit-varde/good-utils --scope user"
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
+  FAIL="marketplace-remove"; su_run -- --replace-source; FAIL=""
+  ck "$P swap, a failed remove: exit 1, no add" "rc=$RC $(su_count 'marketplace add')" eq "$RC $(su_count 'marketplace add')" "1 0"
+  ck "$P swap, a failed remove: says nothing was swapped" "$OUT" has "$OUT" "nothing was swapped"
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
+  FAIL="marketplace-add"; su_run -- --replace-source; FAIL=""
+  ck "$P swap, a failed add: exit 1" "rc=$RC" eq "$RC" 1
+  ck "$P swap, a failed add: prints the command that gets the old source back" "$OUT" has "$OUT" "claude plugin marketplace add amit-varde/good-utils --scope user"
+  su_run -- --uninstall --replace-source; ck "$P --uninstall --replace-source: exit 2" "rc=$RC" eq "$RC" 2
+
+  # setup.yaml legacy_plugins: a leftover gu-wtf is offered for removal in the one question
+  su_reset 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0
+  su_run no --; ck "$P legacy: exit 0, answer no" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P legacy: says it is no longer shipped" "$OUT" has "$OUT" "gu-wtf@gu: installed 0.1.0, no longer shipped"
+  ck "$P legacy: names the uninstall command" "$OUT" has "$OUT" "claude plugin uninstall gu-wtf@gu --scope user"
+  ck "$P legacy, answer no: left installed, nothing run" "$(su_muts)" su_nomut
+  ck "$P legacy, answer no: says so" "$OUT" has "$OUT" "Leftover plugins left installed."
+  su_run yes --; ck "$P legacy, answer yes: uninstalls only gu-wtf" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu-wtf@gu --scope user"
+  ck "$P legacy, answer yes: it is gone from the fake state" "$(cat "$FAKE/plugins")" eq "$(su_version gu-wtf@gu)" ""
+  ck "$P legacy, answer yes: gu is still installed" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 0.1.0
+  su_inst 0.1.0 0.1.0; su_run --; ck "$P legacy, no terminal: reported, nothing run" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
+  su_run -- --upgrade; ck "$P legacy, --upgrade: removed without asking" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu-wtf@gu --scope user"
+  su_inst 0.1.0 0.1.0; su_run yes -- --no-upgrade; ck "$P legacy, --no-upgrade: left installed, nothing run" "$(su_muts)" su_nomut
+  ck "$P legacy, --no-upgrade: says it is left, and why it matters" "$OUT" has "$OUT" "left installed (--no-upgrade)"
+  su_inst 0.1.0 0.1.0; su_run yes -- --only gu; ck "$P legacy, --only: not touched" "$(su_muts)" su_nomut
+  su_inst 0.1.0 0.1.0; FAIL="uninstall:gu-wtf@gu"; su_run -- --upgrade; FAIL=""; ck "$P legacy, a failed uninstall: exit 1" "rc=$RC" eq "$RC" 1
+  su_inst 0.1.0 0.1.0; su_run -- --uninstall
+  ck "$P legacy, --uninstall: gu, then gu-wtf, then the marketplace" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@gu --scope user|plugin uninstall gu-wtf@gu --scope user|plugin marketplace remove gu|"
+  su_have checkout; su_inst 0.1.0; su_run yes --; ck "$P legacy: a project-scope gu-wtf is never removed" "$(su_muts)" su_nomut
+
+  # setup.yaml is read strictly: nothing changes when it is wrong
+  su_reset 0.1.0; printf 'legacy_plugins:\n  - gu\n' > "$CK/setup.yaml"
+  su_run --; ck "$P setup.yaml names a listed plugin: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  ck "$P setup.yaml names a listed plugin: says which" "$OUT" has "$OUT" "legacy_plugins names gu"
+  printf 'bogus: 1\n' > "$CK/setup.yaml"; su_run --; ck "$P setup.yaml unknown key: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  printf 'legacy_plugins:\n  - "bad name!"\n' > "$CK/setup.yaml"; su_run --; ck "$P setup.yaml bad plugin name: exit 1" "rc=$RC" eq "$RC" 1
+  printf 'legacy_plugins: [x]\n' > "$CK/setup.yaml"; su_run --; ck "$P setup.yaml outside the YAML subset: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  rm -f "$CK/setup.yaml"; su_run --; ck "$P no setup.yaml: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  ck "$P no setup.yaml: says so" "$OUT" has "$OUT" "no setup.yaml next to setup.sh"
+
   # a GitHub source: matches --from github (also as an https git URL); offers marketplace update
-  su_reset 0.1.0 0.1.0; su_have github; su_inst 0.1.0 0.1.0
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
   su_run no -- --from github; ck "$P github: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P github: offers marketplace update" "$OUT" has "$OUT" "claude plugin marketplace update gu"
   ck "$P github: answer no runs nothing" "$(su_muts)" su_nomut
@@ -1599,42 +1680,42 @@ for SH in $BASHES; do
   su_have "git|https://github.com/amit-varde/good-utils.git"
   su_run no -- --from github; ck "$P github as a https git URL: accepted as the same source" "rc=$RC $OUT" eq "$RC" 0
   su_run -- ; ck "$P github source, checkout run: exit 1 (different source)" "rc=$RC" eq "$RC" 1
-  su_reset 0.1.0 0.1.0
+  su_reset 0.1.0
   su_run -- --from github; ck "$P --from github fresh: adds amit-varde/good-utils" "$(cat "$LOG")" su_called "plugin marketplace add amit-varde/good-utils --scope user"
   # github: a refresh changes the catalog, then only the plugins that still differ are updated
-  su_reset 0.1.0 0.1.0; su_have github; su_inst 0.1.0 0.1.0
+  su_reset 0.1.0; su_have github; su_inst 0.1.0
   su_run -- --from github --upgrade; ck "$P github --upgrade: refreshes, then finds both current" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update gu"
   ck "$P github --upgrade: says every plugin matches" "$OUT" has "$OUT" "every plugin matches the catalog"
 
   # --only
-  su_reset 0.1.0 0.1.0
-  su_run -- --only gu-wtf; ck "$P --only: installs just that plugin" "$(su_muts)" eq "$(su_muts | grep -c 'plugin install')" 1
-  ck "$P --only: it is gu-wtf" "$(cat "$LOG")" su_called "plugin install gu-wtf@gu --scope user"
-  ck "$P --only: gu was not installed" "$(cat "$LOG")" eq "$(su_count 'install gu@gu')" 0
+  su_reset 0.1.0
+  su_run -- --only gu; ck "$P --only: installs just that plugin" "$(su_muts)" eq "$(su_muts | grep -c 'plugin install')" 1
+  ck "$P --only: it is gu" "$(cat "$LOG")" su_called "plugin install gu@gu --scope user"
+  su_run -- --only gu-wtf; ck "$P --only a legacy plugin: exit 2 (it is not in the marketplace)" "rc=$RC" eq "$RC" 2
   su_run -- --only nope; ck "$P --only unknown plugin: exit 2" "rc=$RC $OUT" eq "$RC" 2
   su_run -- --only; ck "$P --only without a value: exit 2" "rc=$RC" eq "$RC" 2
-  su_run -- --only=gu --only gu-wtf; ck "$P --only twice and --only=NAME: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  su_run -- --only=gu --only gu; ck "$P --only twice and --only=NAME: exit 0" "rc=$RC $OUT" eq "$RC" 0
 
   # --uninstall
-  su_reset 0.1.0 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0
+  su_reset 0.1.0; su_have checkout; su_inst 0.1.0
   su_run -- --uninstall; ck "$P --uninstall: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P --uninstall: uninstalls both, then removes the marketplace" "$(su_muts)" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@gu --scope user|plugin uninstall gu-wtf@gu --scope user|plugin marketplace remove gu|"
+  ck "$P --uninstall: uninstalls gu, then removes the marketplace" "$(su_muts)" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@gu --scope user|plugin marketplace remove gu|"
   su_run -- --uninstall; ck "$P --uninstall again: exit 0, nothing left to do" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
-  su_have checkout; su_inst 0.1.0 0.1.0
+  su_have checkout; su_inst 0.1.0
   su_run -- --uninstall --only gu; ck "$P --uninstall --only: removes that plugin, keeps the marketplace" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu@gu --scope user"
   su_run -- --uninstall --upgrade; ck "$P --uninstall --upgrade: exit 2" "rc=$RC" eq "$RC" 2
-  su_have checkout; su_inst 0.1.0 0.1.0; FAIL="uninstall:gu@gu"
+  su_have checkout; su_inst 0.1.0; FAIL="uninstall:gu@gu"
   su_run -- --uninstall; ck "$P --uninstall with a failure: exit 1, marketplace kept" "rc=$RC $(su_muts)" eq "$RC $(su_count 'marketplace remove')" "1 0"
   FAIL=""
 
   # --dry-run: every command printed, none that changes anything run
-  su_reset 0.1.0 0.1.0
+  su_reset 0.1.0
   su_run -- -n; ck "$P dry run, fresh: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P dry run, fresh: prints marketplace add" "$OUT" has "$OUT" "claude plugin marketplace add "
-  ck "$P dry run, fresh: prints both installs" "$OUT" has "$OUT" "[dry-run] claude plugin install gu-wtf@gu --scope user"
+  ck "$P dry run, fresh: prints the install" "$OUT" has "$OUT" "[dry-run] claude plugin install gu@gu --scope user"
   ck "$P dry run, fresh: runs no mutating call" "$(su_muts)" su_nomut
   ck "$P dry run, fresh: no restart message" "$OUT" eq "${OUT#*Restart your Claude}" "$OUT"
-  su_cat 0.2.0 0.2.0; su_have checkout; su_inst 0.1.0 0.1.0
+  su_cat 0.2.0; su_have checkout; su_inst 0.1.0
   su_run -- --dry-run --upgrade; ck "$P dry run, upgrade: prints both updates" "$OUT" has "$OUT" "[dry-run] claude plugin update gu@gu --scope user"
   ck "$P dry run, upgrade: runs none" "$(su_muts)" su_nomut
   su_run -- --dry-run; ck "$P dry run, no flag: lists the upgrades and runs none" "$(su_muts)" su_nomut
@@ -1642,19 +1723,18 @@ for SH in $BASHES; do
   ck "$P dry run, uninstall: runs none" "$(su_muts)" su_nomut
 
   # one failing plugin does not stop the rest; exit 1
-  su_reset 0.1.0 0.1.0; FAIL="install:gu@gu"
+  su_reset 0.1.0; FAIL="install:gu@gu"
   su_run -- ; ck "$P a failed install: exit 1" "rc=$RC" eq "$RC" 1
-  ck "$P a failed install: the next plugin was still installed" "$(cat "$LOG")" su_called "plugin install gu-wtf@gu --scope user"
   ck "$P a failed install: prints the command and the output" "$OUT" has "$OUT" "fake: install:gu@gu failed on purpose"
-  FAIL="marketplace-add"; su_reset 0.1.0 0.1.0
+  FAIL="marketplace-add"; su_reset 0.1.0
   su_run -- ; ck "$P a failed marketplace add: exit 1" "rc=$RC" eq "$RC" 1
   ck "$P a failed marketplace add: no plugin call" "$(cat "$LOG")" eq "$(su_count 'plugin install')" 0
-  FAIL="update:gu@gu"; su_reset 0.1.0 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0; su_cat 0.2.0 0.2.0
-  su_run -- --upgrade; ck "$P a failed update: exit 1, the other plugin still updated" "rc=$RC" eq "$RC$(su_version gu-wtf@gu)" 10.2.0
+  FAIL="update:gu@gu"; su_reset 0.1.0; su_have checkout; su_inst 0.1.0; su_cat 0.2.0
+  su_run -- --upgrade; ck "$P a failed update: exit 1, the version is unchanged" "rc=$RC" eq "$RC$(su_version gu@gu)" 10.1.0
   FAIL=""
 
   # usage errors, help, root
-  su_reset 0.1.0 0.1.0
+  su_reset 0.1.0
   su_run -- --bogus;      ck "$P unknown option: exit 2" "rc=$RC" eq "$RC" 2
   su_run -- stray;        ck "$P a positional argument: exit 2" "rc=$RC" eq "$RC" 2
   su_run -- --from;       ck "$P --from without a value: exit 2" "rc=$RC" eq "$RC" 2
@@ -1674,7 +1754,7 @@ for SH in $BASHES; do
   fi
 
   # the checkout path is resolved physically, so a symlinked checkout still matches
-  su_reset 0.1.0 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0
+  su_reset 0.1.0; su_have checkout; su_inst 0.1.0
   ln -s "$CK" "$SU/checkout-link"
   OUT=$(env HOME="$SU_HOME" PATH="$SU_BIN:$PATH" FAKE_DIR="$FAKE" FAKE_FAIL="" "$SH" "$SU/checkout-link/setup.sh" 2>&1 </dev/null); RC=$?
   ck "$P run through a symlinked folder: same source, exit 0" "rc=$RC $OUT" eq "$RC" 0
@@ -1684,7 +1764,9 @@ done
 # the settings the test knows about stay in step with the files they mirror
 ck "setup.sh: GITHUB_SLUG equals install.sh REPO_SLUG" "" eq "$(sed -n 's/^GITHUB_SLUG="\([^"]*\)".*/\1/p' "$REPO/setup.sh")" "$(sed -n 's/^REPO_SLUG="\([^"]*\)".*/\1/p' "$REPO/install.sh")"
 ck "setup.sh: is executable" "" test -x "$REPO/setup.sh"
-ck "setup.sh: the header names USAGE, EXIT, STATE and FAILURE MODES" "" eq "$(head -90 "$REPO/setup.sh" | grep -cE '^# (USAGE|EXIT|STATE|FAILURE MODES):')" 4
+ck "setup.yaml: legacy_plugins lists gu-wtf" "" eq "$(grep -c '^  - gu-wtf$' "$REPO/setup.yaml")" 1
+ck "setup.yaml: no legacy plugin is in marketplace.json" "" eq "$(grep -c '"name": *"gu-wtf"' "$REPO/.claude-plugin/marketplace.json")" 0
+ck "setup.sh: the header names USAGE, EXIT, STATE and FAILURE MODES" "" eq "$(head -130 "$REPO/setup.sh" | grep -cE '^# (USAGE|EXIT|STATE|FAILURE MODES):')" 4
 ck "setup.sh: no short flag but -f, -n and -h" "" eq "$(grep -oE "^      -[A-Za-z]\\|" "$REPO/setup.sh" | sort -u | tr -d ' \n')" "-f|-h|-n|"
 
 echo "setup.sh --statusline"
@@ -1697,20 +1779,20 @@ echo "setup.sh --statusline"
 SS_CFG="$SU/cfg-statusline"
 SS_OTHER='{"keep":1,"statusLine":{"type":"command","command":"echo hi"}}'
 ss_reset() { # fresh fixture checkout with the installer, empty config dir, plugins current
-  su_reset 0.1.0 0.1.0
-  mkdir -p "$CK/plugins/gu-wtf/scripts"
-  cp "$PLUGIN/scripts/"{statusline-install.sh,statusline.sh,hook-json.sh,naming.sh,wtf-conf.sh} "$CK/plugins/gu-wtf/scripts/"
-  chmod +x "$CK/plugins/gu-wtf/scripts/"*.sh
+  su_reset 0.1.0
+  mkdir -p "$CK/plugins/gu/scripts"
+  cp "$PLUGIN/scripts/"{statusline-install.sh,statusline.sh,hook-json.sh,naming.sh,wtf-conf.sh} "$CK/plugins/gu/scripts/"
+  chmod +x "$CK/plugins/gu/scripts/"*.sh
   chmod -R u+rwx "$SS_CFG" 2>/dev/null; rm -rf "$SS_CFG"; mkdir -p "$SS_CFG"
   export CLAUDE_CONFIG_DIR="$SS_CFG"
-  su_have checkout; su_inst 0.1.0 0.1.0
+  su_have checkout; su_inst 0.1.0
 }
 ss_sum() { (cd "$SS_CFG" && { find . | LC_ALL=C sort; find . -type f -exec cksum {} + | LC_ALL=C sort; }); }
 ss_files() { find "$SS_CFG" -type f | wc -l | tr -d ' '; }
 ss_settings() { cat "$SS_CFG/settings.json" 2>/dev/null; }
 ss_ours() { has "$(ss_settings)" "gu-wtf/statusline.sh"; }
 ss_in() { has "$OUT" "$1"; }
-SS_INST="$REPO/plugins/gu-wtf/scripts/statusline-install.sh"
+SS_INST="$REPO/plugins/gu/scripts/statusline-install.sh"
 
 ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   local full="$1" before p="$SH" real
@@ -1726,7 +1808,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   # fresh install through the single question
   ss_reset
   su_run yes -- --statusline; ck "$p fresh, answer yes: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$p fresh, answer yes: offers Install the gu-wtf status line" "$OUT" ss_in "Install the gu-wtf status line"
+  ck "$p fresh, answer yes: offers Install the gu status line" "$OUT" ss_in "Install the gu status line"
   ck "$p fresh, answer yes: installer ran, statusLine is ours" "$(ss_settings)" ss_ours
   ck "$p fresh, answer yes: files copied" "" test -f "$SS_CFG/gu-wtf/statusline.sh"
   ck "$p fresh, answer yes: says it appears on the next refresh" "$OUT" ss_in "appears on its next refresh"
@@ -1742,7 +1824,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   ck "$p fresh, answer no: nothing written" "" eq "$(ss_files)" 0
   if [ "$full" = 1 ]; then
     su_run -- --statusline; ck "$p fresh, no terminal and no flag: exit 0" "rc=$RC $OUT" eq "$RC" 0
-    ck "$p fresh, no terminal and no flag: prints the exact installer command" "$OUT" ss_in "$(cd "$CK" && pwd -P)/plugins/gu-wtf/scripts/statusline-install.sh"
+    ck "$p fresh, no terminal and no flag: prints the exact installer command" "$OUT" ss_in "$(cd "$CK" && pwd -P)/plugins/gu/scripts/statusline-install.sh"
     ck "$p fresh, no terminal and no flag: says why, writes nothing" "$OUT" eq "$(has "$OUT" 'no terminal' && echo y)$(ss_files)" y0
     su_run no -- --statusline --upgrade; ck "$p fresh, --upgrade beats answer no" "$(ss_settings)" ss_ours
     ss_reset; su_run no -- --statusline -f; ck "$p fresh, -f installs" "$(ss_settings)" ss_ours
@@ -1754,23 +1836,23 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   # stale copy: refreshed through the same question
   ss_reset; su_run -- --statusline -f
   printf '# changed\n' >> "$SS_CFG/gu-wtf/statusline.sh"
-  su_run no -- --statusline; ck "$p stale, answer no: offers Refresh the gu-wtf status line" "$OUT" ss_in "Refresh the gu-wtf status line"
-  ck "$p stale, answer no: file still differs" "" eq "$(cmp -s "$CK/plugins/gu-wtf/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo same)" ""
-  su_run yes -- --statusline; ck "$p stale, answer yes: refreshed" "rc=$RC $OUT" eq "$RC$(cmp -s "$CK/plugins/gu-wtf/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo y)" 0y
+  su_run no -- --statusline; ck "$p stale, answer no: offers Refresh the gu status line" "$OUT" ss_in "Refresh the gu status line"
+  ck "$p stale, answer no: file still differs" "" eq "$(cmp -s "$CK/plugins/gu/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo same)" ""
+  su_run yes -- --statusline; ck "$p stale, answer yes: refreshed" "rc=$RC $OUT" eq "$RC$(cmp -s "$CK/plugins/gu/scripts/statusline.sh" "$SS_CFG/gu-wtf/statusline.sh" && echo y)" 0y
 
   # one question when a plugin upgrade and the status line are both pending
-  ss_reset; su_cat 0.2.0 0.2.0
-  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@gu --scope user' && has "$OUT" 'Install the gu-wtf status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
+  ss_reset; su_cat 0.2.0
+  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@gu --scope user' && has "$OUT" 'Install the gu status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
   ck "$p combined, answer no: nothing run" "$(su_muts)" eq "$(su_count 'plugin update')$(ss_files)" 00
   su_run -- --statusline; ck "$p combined, no terminal: only reports, runs nothing" "rc=$RC" eq "$RC$(su_count 'plugin update')$(ss_files)" 000
-  su_run yes -- --statusline; ck "$p combined, answer yes: both plugin updates and the status line" "rc=$RC $OUT" eq "$RC$(su_count 'plugin update')$(ss_ours && echo y)" 02y
+  su_run yes -- --statusline; ck "$p combined, answer yes: the plugin update and the status line" "rc=$RC $OUT" eq "$RC$(su_count 'plugin update')$(ss_ours && echo y)" 01y
   ck "$p combined, answer yes: restart message and refresh message" "$OUT" eq "$(has "$OUT" 'Restart your Claude Code' && has "$OUT" 'appears on its next refresh' && echo y)" y
 
   # an existing statusLine that is not ours: shown, never changed, exit 0
   ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"; before=$(ss_sum)
   su_run yes -- --statusline -f; ck "$p other: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$p other: shows the existing command" "$OUT" ss_in "echo hi"
-  ck "$p other: points at /gu-wtf:statusline to compose or replace" "$OUT" ss_in "run /gu-wtf:statusline to integrate it (compose or replace)"
+  ck "$p other: points at /gu:statusline to compose or replace" "$OUT" ss_in "run /gu:statusline to integrate it (compose or replace)"
   ck "$p other: the last line says it was left alone" "$OUT" eq "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c 'left alone')" 1
   ck "$p other: nothing in the config dir changed (checksums), no backup, no folder" "" eq "$(ss_sum)" "$before"
   if [ "$full" = 1 ]; then
@@ -1787,21 +1869,21 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   if [ "$full" = 1 ]; then
     su_run -- --statusline -n -f; ck "$p -n -f: still writes nothing, prints the command" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'statusline-install.sh -n' && echo y)" 0yy
     ss_reset; su_run -- --statusline -f; printf '# changed\n' >> "$SS_CFG/gu-wtf/statusline.sh"; before=$(ss_sum)
-    su_run -- --statusline -n; ck "$p -n, stale: offers the refresh, writes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'Refresh the gu-wtf status line' && echo y)" 0yy
+    su_run -- --statusline -n; ck "$p -n, stale: offers the refresh, writes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'Refresh the gu status line' && echo y)" 0yy
   fi
 
   # --uninstall: the status line goes only with --statusline, and the saved line comes back
   ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"
-  bash "$CK/plugins/gu-wtf/scripts/statusline-install.sh" --replace >/dev/null 2>&1
+  bash "$CK/plugins/gu/scripts/statusline-install.sh" --replace >/dev/null 2>&1
   ck "$p (fixture) the installer replaced the other line with ours" "$(ss_settings)" ss_ours
   before=$(ss_sum)
-  su_run -- --uninstall; ck "$p --uninstall alone: exit 0, plugins removed" "rc=$RC $OUT" eq "$RC$(su_count 'plugin uninstall')" 02
+  su_run -- --uninstall; ck "$p --uninstall alone: exit 0, plugins removed" "rc=$RC $OUT" eq "$RC$(su_count 'plugin uninstall')" 01
   ck "$p --uninstall alone: the status line is left as it is" "" eq "$(ss_sum)" "$before"
   su_run -- --uninstall --statusline -n; ck "$p --uninstall --statusline -n: prints, changes nothing" "rc=$RC" eq "$RC$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" 'statusline-install.sh --uninstall -n' && echo y)" 0yy
   ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"
-  bash "$CK/plugins/gu-wtf/scripts/statusline-install.sh" --replace >/dev/null 2>&1
+  bash "$CK/plugins/gu/scripts/statusline-install.sh" --replace >/dev/null 2>&1
   su_run -- --uninstall --statusline; ck "$p --uninstall --statusline: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$p --uninstall --statusline: plugins and marketplace removed first" "$(su_muts)" eq "$(su_count 'plugin uninstall')$(su_count 'marketplace remove')" 21
+  ck "$p --uninstall --statusline: plugins and marketplace removed first" "$(su_muts)" eq "$(su_count 'plugin uninstall')$(su_count 'marketplace remove')" 11
   ck "$p --uninstall --statusline: the saved statusLine is back" "$(ss_settings)" has "$(ss_settings)" '"command": "echo hi"'
   ck "$p --uninstall --statusline: our folder is gone" "" test ! -e "$SS_CFG/gu-wtf"
   if [ "$full" = 1 ]; then
@@ -1814,16 +1896,16 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
 
   if [ "$full" = 1 ]; then
     # an installer failure counts like a failed claude call: the rest still runs, exit 1
-    ss_reset; su_cat 0.2.0 0.2.0; printf '{bad json\n' > "$SS_CFG/settings.json"; before=$(ss_sum)
+    ss_reset; su_cat 0.2.0; printf '{bad json\n' > "$SS_CFG/settings.json"; before=$(ss_sum)
     su_run -- --statusline --upgrade; ck "$p installer --status fails (invalid settings.json): exit 1" "rc=$RC $OUT" eq "$RC" 1
-    ck "$p installer --status fails: the plugin updates still ran" "$(su_muts)" eq "$(su_count 'plugin update')" 2
+    ck "$p installer --status fails: the plugin update still ran" "$(su_muts)" eq "$(su_count 'plugin update')" 1
     ck "$p installer --status fails: settings.json untouched, failure counted" "$OUT" eq "$([ "$(ss_sum)" = "$before" ] && echo y)$(has "$OUT" '1 call(s) failed' && echo y)" yy
-    ss_reset; su_cat 0.2.0 0.2.0; chmod 555 "$SS_CFG"
+    ss_reset; su_cat 0.2.0; chmod 555 "$SS_CFG"
     su_run -- --statusline --upgrade; ck "$p installer install fails (config dir read-only): exit 1" "rc=$RC $OUT" eq "$RC" 1
-    ck "$p installer install fails: plugin updates ran first, failure printed" "$OUT" eq "$(su_count 'plugin update')$(has "$OUT" 'FAILED (exit 1)' && echo y)" 2y
+    ck "$p installer install fails: plugin update ran first, failure printed" "$OUT" eq "$(su_count 'plugin update')$(has "$OUT" 'FAILED (exit 1)' && echo y)" 1y
     chmod 755 "$SS_CFG"
     # --from github without the installer in the checkout
-    ss_reset; rm -rf "$CK/plugins/gu-wtf/scripts"; su_have github
+    ss_reset; rm -rf "$CK/plugins/gu/scripts"; su_have github
     su_run -- --from github --statusline --no-upgrade; ck "$p --from github, no installer in the checkout: exit 1" "rc=$RC $OUT" eq "$RC$(has "$OUT" 'only available from a checkout' && echo y)" 1y
     ck "$p --from github, no installer: no config dir write" "" eq "$(ss_files)" 0
     # usage and help
@@ -1846,7 +1928,7 @@ chmod -R u+rwx "$SS_CFG" 2>/dev/null
 
 echo "docs"
 PREADME="$PLUGIN/README.md"
-GUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"
+GUIDE="$REPO/docs/wtf.md"
 RREADME="$REPO/README.md"
 DOCS3="$PREADME $GUIDE $RREADME"
 
@@ -1858,11 +1940,11 @@ doc_names() { # DIR_GLOB_BASE: print the basenames under it, one per line
   for d in "$1"/*; do [ -e "$d" ] && basename "$d"; done
 }
 
-# Every skill by name, as /gu-wtf:<skill>.
-skills=$(doc_names "$PLUGIN/skills")
+# Every skill by name, as /gu:<skill>.
+skills=$(printf '%s\n' $SKILLS)
 miss=""
-for s in $skills; do grep -qF "/gu-wtf:$s" "$PREADME" || miss="$miss $s"; done
-ck "the plugin README names every skill (/gu-wtf:<skill>)" "missing:$miss" test -z "$miss"
+for s in $skills; do grep -qF "/gu:$s" "$PREADME" || miss="$miss $s"; done
+ck "the plugin README names every skill (/gu:<skill>)" "missing:$miss" test -z "$miss"
 ck "the plugin README lists six skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 6
 
 # Every script, by basename.
@@ -1876,7 +1958,7 @@ keys=$(sed -n 's/^\([a-z_][a-z_0-9]*\):.*/\1/p' "$PLUGIN/config/wtf.yaml")
 miss=""
 for k in $keys; do grep -qF "\`$k\`" "$PREADME" || miss="$miss $k"; done
 ck "the plugin README names every key of config/wtf.yaml" "missing:$miss" test -z "$miss"
-ck "wtf.yaml has eight keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 8
+ck "wtf.yaml has nine keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 9
 
 # Lookup chain.
 miss=""
@@ -1886,7 +1968,7 @@ ck "the plugin README gives the config lookup chain and the mode guard" "missing
 # Install lines.
 ck "the plugin README gives the marketplace and install commands" "" \
   test -n "$(grep -F '/plugin marketplace add amit-varde/good-utils' "$PREADME")" -a \
-       -n "$(grep -F '/plugin install gu-wtf@gu' "$PREADME")"
+       -n "$(grep -F '/plugin install gu@gu' "$PREADME")"
 ck "the plugin README mentions setup.sh" "" grep -qF 'setup.sh' "$PREADME"
 
 # Mermaid and sections.
@@ -1894,13 +1976,13 @@ ck "the plugin README has a mermaid block" "" grep -q '^```mermaid$' "$PREADME"
 ck "the plugin README has a flowchart" "" grep -q '^flowchart ' "$PREADME"
 ck "the plugin README has a Development section" "" grep -q '^## Development$' "$PREADME"
 ck "the plugin README has a Release section" "" grep -q '^## Release$' "$PREADME"
-ck "the plugin README says lock-step with gu" "" grep -qi 'lock-step' "$PREADME"
+ck "the plugin README says there is one plugin and one version" "" grep -q 'There is one plugin and one version' "$PREADME"
 ck "the plugin README says the desktop app names worktrees itself" "" grep -q 'desktop app names worktrees itself' "$PREADME"
 ck "the guide has a mermaid block" "" grep -q '^```mermaid$' "$GUIDE"
 ck "the guide has a Failure modes and recovery section" "" grep -q '^## Failure modes and recovery$' "$GUIDE"
 ck "the guide has a Security section" "" grep -q '^## Security$' "$GUIDE"
 ck "the guide has a FAQ" "" grep -q '^## FAQ$' "$GUIDE"
-ck "the guide names every skill" "$skills" sh -c 'for s in $1; do grep -qF "/gu-wtf:$s" "$2" || exit 1; done' _ "$skills" "$GUIDE"
+ck "the guide names every skill" "$skills" sh -c 'for s in $1; do grep -qF "/gu:$s" "$2" || exit 1; done' _ "$skills" "$GUIDE"
 
 # Every mermaid fence closes (an odd count of fences is a broken file).
 for f in $DOCS3; do
@@ -1909,9 +1991,9 @@ for f in $DOCS3; do
 done
 
 # The root README.
-ck "the root README installs gu-wtf@gu" "" grep -qF '/plugin install gu-wtf@gu' "$RREADME"
+ck "the root README installs gu@gu" "" grep -qF '/plugin install gu@gu' "$RREADME"
 ck "the root README mentions setup.sh and --upgrade" "" sh -c 'grep -qF "setup.sh" "$1" && grep -qF -e "--upgrade" "$1"' _ "$RREADME"
-ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu-wtf/README.md" "$1" && grep -qF "docs/plugins/gu-wtf-plugin.md" "$1"' _ "$RREADME"
+ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu/README.md" "$1" && grep -qF "docs/wtf.md" "$1"' _ "$RREADME"
 miss=""
 for s in $skills; do grep -qF "\`$s\`" "$RREADME" || miss="$miss $s"; done
 ck "the root README lists every gu-wtf skill" "missing:$miss" test -z "$miss"
@@ -2041,7 +2123,7 @@ hk_ss() {
   hk_run session-start.sh "$sh" "{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"$cwd\"}" ${1+"$@"}
   ctx=$(hk_ctx "$hso")
   ck "SessionStart kind $kind: exit 0, valid JSON ($sh)" "rc=$hrc so=$hso se=$hse" eq "$hrc:$([ -n "$ctx" ] && echo json)" "0:json"
-  ck "  tells Claude to run /gu-wtf:start first" "$ctx" has "$ctx" "run /gu-wtf:start"
+  ck "  tells Claude to run /gu:start first" "$ctx" has "$ctx" "run /gu:start"
   ck "  says Folder kind: $kind" "$ctx" has "$ctx" "Folder kind: $kind."
   ck "  prints one line" "$hso" eq "$(printf '%s\n' "$hso" | wc -l | tr -d ' ')" 1
 }
@@ -2057,14 +2139,38 @@ hk_ss none "$hk/does-not-exist" bash      # a cwd that is not a folder
 hk_ss none "-dash" bash                   # a cwd that looks like an option
 hk_ss none "$hk/neutral" bash "GU_WTF_CONFIG=$hk/no-such-config.yaml"   # a config that cannot be read: still exit 0
 
+# session_start_hint: off prints nothing and exits 0; on, a bad value, and no key keep the hint.
+printf 'session_start_hint: off\n' > "$hk/hint-off.yaml"
+printf 'session_start_hint: on\n'  > "$hk/hint-on.yaml"
+printf 'session_start_hint: maybe\n' > "$hk/hint-bad.yaml"
+printf 'max_fan_out: 3\n' > "$hk/hint-absent.yaml"
+hk_in="{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"$hk/km\"}"
+for hk_sh in $BASHES; do
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-off.yaml"
+  ck "session_start_hint off: exit 0 and no output ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$hso" "0:"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-off.yaml" "GU_WTF_PYTHON_CANDIDATES="
+  ck "session_start_hint off, without python3: exit 0 and no output ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$hso" "0:"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-on.yaml"
+  ck "session_start_hint on: the hint is printed ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-absent.yaml"
+  ck "session_start_hint absent: the shipped default (on) prints the hint ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-bad.yaml"
+  ck "session_start_hint with a bad value: exit 0, the hint stays on ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+done
+hk_run session-start.sh bash "$hk_in" "GU_WTF_CONFIG=$hk/hint-bad.yaml"
+ck "session_start_hint with a bad value: nothing on stderr" "$hse" eq "$(printf '%s' "$hse" | grep -v 'xcrun_db')" ""
+out=$(cenv bash "$CONF" get session_start_hint 2>&1); ck "the shipped session_start_hint is on" "$out" eq "$out" on
+conf_out GU_WTF_CONFIG="$hk/hint-bad.yaml" -- get session_start_hint >/dev/null; ck "wtf-conf refuses session_start_hint: maybe, naming on or off" "rc=$conf_rc $conf_e" eq "$conf_rc$(has "$conf_e" 'must be on or off' && echo y)" 1y
+
 hk_ss worktree "$hk/kh/.claude/worktrees/w1" bash
-ck "a worktree of a home repo gets the WARNING" "" has "$(hk_ctx "$hso")" "WARNING"
-ck "  and the warning says home repos use short-lived branches" "" has "$(hk_ctx "$hso")" "short-lived branches, not worktrees"
+ck "a worktree of a home repo gets no WARNING (home repos may use worktrees)" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
+ck "  and the text never says home repos have no worktrees" "" eq "$(hk_ctx "$hso" | grep -c 'not worktrees')" 0
 hk_ss worktree "$hk/km/.claude/worktrees/w1" bash
 ck "a worktree of an ordinary repo gets no warning" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
 hk_ss home "$hk/kh" bash
 ck "a home repo's main checkout gets no WARNING (it is not a worktree)" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
-ck "  and says short-lived branches in place" "" has "$(hk_ctx "$hso")" "short-lived branches in place"
+ck "  and says a worktree or a short-lived branch in place" "" has "$(hk_ctx "$hso")" "a worktree or a short-lived branch in place"
+ck "  and says /gu:start asks which" "" has "$(hk_ctx "$hso")" "/gu:start asks which"
 
 # Input that is not a JSON object is kind none, even when the hook runs inside a repository.
 HK_RUNDIR="$hk/km"
@@ -2076,7 +2182,7 @@ for hk_in in "not json at all" "" "   " "[]" '"a string"' "42" '{"cwd":' "{'cwd'
 done
 hk_run session-start.sh /bin/bash "$(printf '\377\376\000garbage')"
 ck "SessionStart on binary garbage under /bin/bash: exit 0" "rc=$hrc so=$hso" eq "$hrc" 0
-ck "  prints context" "$hso" has "$hso" "run /gu-wtf:start"
+ck "  prints context" "$hso" has "$hso" "run /gu:start"
 # A JSON object without cwd uses the folder the hook runs in.
 hk_run session-start.sh bash '{"hook_event_name":"SessionStart"}'
 hk_c=$(hk_ctx "$hso")
@@ -2089,7 +2195,7 @@ HK_RUNDIR="$hk/neutral"
 hk_run session-start.sh bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
 ck "SessionStart without python3: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
 ck "  prints plain text, not JSON" "$hso" eq "${hso#\{}" "$hso"
-ck "  the plain text tells Claude to run /gu-wtf:start" "$hso" has "$hso" "run /gu-wtf:start"
+ck "  the plain text tells Claude to run /gu:start" "$hso" has "$hso" "run /gu:start"
 ck "  and names a folder kind" "$hso" has "$hso" "Folder kind:"
 HK_RUNDIR="$hk/km"
 hk_run session-start.sh /bin/bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
@@ -3013,7 +3119,7 @@ for sh in $BASHES; do
   sl_run "$sh"
   ck "install over another statusLine is refused, exit 3 ($sh)" "rc=$SL_RC" eq "$SL_RC" 3
   ck "  it shows the existing statusLine" "$SL_OUT" has "$SL_OUT" '"padding": 2'
-  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu-wtf:statusline && echo y)" y
+  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu:statusline && echo y)" y
   ck "  it prints no other key of settings.json" "$SL_OUT" eq "$(has "$SL_OUT" zeta && echo leaked)" ""
   ck "  nothing is written, not even the folder" "" eq "$(sl_snap "$SL_CFG")" "$before"
 done
@@ -3173,7 +3279,7 @@ sl_settings "$ORIG"
 before=$(sl_snap "$SL_CFG")
 sl_run bash --uninstall
 ck "--uninstall on another line changes nothing, exit 0" "$SL_OUT" eq "$SL_RC:$(sl_snap "$SL_CFG")" "0:$before"
-ck "  and says so" "$SL_OUT" has "$SL_OUT" "not the gu-wtf line"
+ck "  and says so" "$SL_OUT" has "$SL_OUT" "not the gu line"
 
 # A stop between the settings change and the folder removal: rerun cleans up.
 sl_new uninstall-resume
@@ -3298,7 +3404,7 @@ ck "statusline: description is not empty" "" test -n "$sl_desc"
 sl_wtu=$(sl_get when_to_use)
 sl_total=$(( ${#sl_desc} + ${#sl_wtu} ))
 ck "statusline: description under 1536 characters" "$sl_total" test "$sl_total" -lt 1536
-ck "statusline: description names /gu-wtf:statusline" "" has "$sl_desc" "/gu-wtf:statusline"
+ck "statusline: description names /gu:statusline" "" has "$sl_desc" "/gu:statusline"
 ck "statusline: user-driven (disable-model-invocation: true)" "" eq "$(sl_get disable-model-invocation)" "true"
 ck "statusline: has an argument-hint" "" test -n "$(sl_get argument-hint)"
 for w in Compose Replace Keep "state none" "state ours" "state other"; do
@@ -3332,14 +3438,14 @@ ck "statusline: tells the user how to undo" "" grep -qF -- '--uninstall' "$SLF"
 
 echo "docs: status line"
 SPREADME="$PLUGIN/README.md"
-SGUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"
+SGUIDE="$REPO/docs/wtf.md"
 SRREADME="$REPO/README.md"
 SDOCS3="$SPREADME $SGUIDE $SRREADME"
 
 # --- the plugin README -------------------------------------------------------
 ck "the plugin README has a Status line section" "" grep -q '^## Status line$' "$SPREADME"
 miss=""
-for w in 'statusline.sh' 'statusline-install.sh' '/gu-wtf:statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
+for w in 'statusline.sh' 'statusline-install.sh' '/gu:statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
          'statusline_bar_width' 'previous-statusline.json' 'statusline-compose.sh' 'settings.json.bak.<timestamp>' \
          'CLAUDE_CONFIG_DIR' 'disableAllHooks' 'allowManagedHooksOnly' '300 ms' 'workspace trust' '5h limit'; do
   grep -qF -- "$w" "$SPREADME" || miss="$miss [$w]"
@@ -3366,7 +3472,7 @@ done
 ck "the status line flowchart has nodes A to L" "missing:$miss" test -z "$miss"
 miss=""
 for lbl in 'statusline-install.sh --status' 'install: copy files, set statusLine' 'current: say so, change nothing' \
-           'stale: refresh the copied files' 'refuse: show it, point at /gu-wtf:statusline' \
+           'stale: refresh the copied files' 'refuse: show it, point at /gu:statusline' \
            'AskUserQuestion: compose, replace or keep' 'install with --compose' 'install with --replace' 'change nothing'; do
   printf '%s\n' "$sl_block" | grep -F -- "$lbl" >/dev/null || miss="$miss [$lbl]"
 done
@@ -3379,7 +3485,7 @@ ck "the status line flowchart has eleven edges" "" eq "$(printf '%s\n' "$sl_bloc
 # --- the guide ---------------------------------------------------------------
 ck "the guide has a status line chapter" "" grep -q '^## The status line$' "$SGUIDE"
 miss=""
-for w in 'statusline-install.sh' '/gu-wtf:statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
+for w in 'statusline-install.sh' '/gu:statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
          'allowManagedHooksOnly' '300 ms' 'previous-statusline.json' 'first line'; do
   grep -qF -- "$w" "$SGUIDE" || miss="$miss [$w]"
 done
@@ -3391,10 +3497,10 @@ for q in 'Why not `jq`' 'Why does `claude plugin install` not turn the status li
 done
 ck "the guide says compose keeps only the first line" "" grep -qF 'loses every line after the' "$SGUIDE"
 ck "the guide says the docs list no way for a plugin to set statusLine" "" grep -qF 'lists no way for a' "$SGUIDE"
-ck "the guide counts eight settings keys" "" grep -qF 'lists the eight keys' "$SGUIDE"
+ck "the guide counts nine settings keys" "" grep -qF 'lists the nine keys' "$SGUIDE"
 
 # --- the root README ---------------------------------------------------------
-ck "the root README names /gu-wtf:statusline" "" grep -qF '/gu-wtf:statusline' "$SRREADME"
+ck "the root README names /gu:statusline" "" grep -qF '/gu:statusline' "$SRREADME"
 ck "the root README skills table has a statusline row" "" grep -q '^| `statusline` |' "$SRREADME"
 ck "the root README mentions setup.sh --statusline" "" sh -c 'grep -qF -e "--statusline" "$1"' _ "$SRREADME"
 
@@ -3431,9 +3537,8 @@ ck "no document holds the banned phrase (status line)" "" sh -c '! grep -qF "$1"
 ck "no document holds a personal path (status line)" "" sh -c '! grep -qE "/Users/[A-Za-z]|/home/[a-z]" "$@"' _ $SDOCS3
 ck "no document holds an email address (status line)" "" sh -c '! grep -qE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "$@"' _ $SDOCS3
 # The /gu-<name> guard of tests/test-gu-docs.sh, applied to the three files.
-sl_old=$(for f in $SDOCS3; do sed -E 's#/gu-wtf:[a-z][a-z-]*##g' "$f" | grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]'; done | head -3 | tr '\n' ' ')
-ck "no document uses the old /gu-<name> spelling or a /gu-wtf:<placeholder>" "$sl_old" test -z "$sl_old"
-ck "no /gu-wtf:<skill> placeholder is written" "" sh -c '! grep -qF "/gu-wtf:<" "$@"' _ $SDOCS3
+sl_old=$(for f in $SDOCS3; do grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
+ck "no document uses the old /gu-<name> spelling" "$sl_old" test -z "$sl_old"
 
 echo
 echo "passed: $pass   failed: $fail"

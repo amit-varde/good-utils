@@ -196,8 +196,6 @@ release:
   # any of them is set.
   version_file: plugins/gu/VERSION
   version_json: plugins/gu/.claude-plugin/plugin.json
-  version_json_extra:
-    - plugins/gu-wtf/.claude-plugin/plugin.json
 
   # The package manifest: the name and the file list of the release tarball,
   # <name>-<version>.tar.gz. scripts/build-tarball.sh and create_release.sh

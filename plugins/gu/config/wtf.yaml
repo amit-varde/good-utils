@@ -1,0 +1,52 @@
+# -----------------------------------------------------------------------------
+# File:        plugins/gu/config/wtf.yaml
+# DESCRIPTION: Shipped defaults for the session skills and hooks. Read by
+#   scripts/wtf-conf.sh, which accepts a strict YAML subset only: "key: value"
+#   (bare, 'single' or "double" quoted), "key:" followed by "  - item" lines,
+#   blank lines and # comments. Anything else stops with file:line.
+#
+#   Lookup, per key, first file that defines the key wins:
+#     1. the file named by $GU_WTF_CONFIG
+#     2. ${CLAUDE_PLUGIN_DATA}/wtf.yaml (survives plugin updates)
+#     3. this file
+#   To change a setting, put only that key in file 1 or 2.
+#
+#   The name rule (a-z, 0-9, -, at most 50 characters) is not here: it lives in
+#   scripts/naming.sh only.
+# -----------------------------------------------------------------------------
+
+# Directory that holds your repos. A leading ~/ becomes $HOME/. The WORK
+# environment variable, when set, overrides it.
+work_root: ~/work
+
+# Where linked worktrees live, relative to the main checkout of a repo.
+worktrees_dir: .claude/worktrees
+
+# File names whose presence at the top level of a repo's main checkout marks it
+# as a home repo (a repo whose session may build on a short-lived branch in the
+# main checkout, or in a worktree; /gu:start asks which).
+home_markers:
+  - repos.yaml
+
+# Remote that holds the default branch (origin/HEAD) and the remote-tracking
+# branches the state script compares against.
+default_remote: origin
+
+# Seconds a network step may take before it is abandoned. A positive integer.
+fetch_timeout_seconds: 10
+
+# Extended regular expression for the suffix the desktop app appends to a
+# branch it creates, as in <prefix>/<name>-<suffix>. Quote it.
+app_branch_suffix_regex: '[0-9a-f]{6}'
+
+# Most child sessions one fan-out may start. A positive integer.
+max_fan_out: 4
+
+# Whether the SessionStart hook tells Claude to run /gu:start first. on or off.
+# off makes the hook print nothing and exit 0, for people who start sessions
+# with /gu:start themselves and do not want the reminder in every session.
+session_start_hint: on
+
+# Width, in blocks, of the context bar that scripts/statusline.sh prints. A
+# positive integer, at most 40.
+statusline_bar_width: 10
