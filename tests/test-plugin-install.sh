@@ -12,16 +12,18 @@
 #   gu commands in a scratch repo, and that every `gu <command>` named in a
 #   skill is a command gu has.
 #
-#   The same is then done for gu-wtf@gu, twice: from this checkout, and from a git
-#   clone of it on a second clean HOME (a clone is what a git-hosted marketplace
-#   gives the installer, and git is what could turn a bin/ symlink into a file).
-#   The installed gu-wtf is checked for: its skills, executable scripts, the bin/
-#   symlinks (still links, still inside the installed plugin), `spawn -n` run from
-#   the installed bin, hooks/hooks.json (parses, and every ${CLAUDE_PLUGIN_ROOT}
-#   path in it exists; skipped while the plugin has no hooks/hooks.json), and
-#   `claude plugin validate` (not --strict: bin/ always raises one warning).
-#   claude does not accept a file:// marketplace, so the clone is added by its
-#   path, which claude treats as a folder: the clone is still what is installed.
+#   The session skills (start, ask, spawn, close, statusline) are part of the same
+#   plugin. The installed copy is checked for them from this checkout, and again
+#   after installing gu@gu from a git clone of it on a second clean HOME (a clone
+#   is what a git-hosted marketplace gives the installer, and git is what could
+#   turn a bin/ symlink into a file). Both are checked for: every skill, executable
+#   scripts, the bin/ symlinks (still links, still inside the installed plugin),
+#   `spawn -n` run from the installed bin, hooks/hooks.json (parses, and every
+#   ${CLAUDE_PLUGIN_ROOT} path in it exists; skipped while the plugin has no
+#   hooks/hooks.json), and `claude plugin validate` (not --strict: on a newer CLI
+#   bin/ raises one warning). claude does not accept a file:// marketplace, so the
+#   clone is added by its path, which claude treats as a folder: the clone is still
+#   what is installed.
 # USAGE:       tests/test-plugin-install.sh
 # REQUIRES:    the claude CLI on PATH, git, bash; python3 for the hooks.json
 #              checks (skipped without it, a failure when CI is set). Without
@@ -119,7 +121,8 @@ done
 check "no skill names a gu command that does not exist" "$([ -z "$bad" ]; echo $?)" "$bad"
 
 # ---------------------------------------------------------------------------
-# gu-wtf: the same install, from the checkout and from a git clone of it.
+# The session skills: the same checks on the installed copy, from the checkout and from a git
+# clone of it.
 # ---------------------------------------------------------------------------
 
 # The Python that reads hooks/hooks.json: argv[1] is the file, argv[2] the installed
@@ -171,9 +174,9 @@ install_path_of() {
     f && /"installPath"/ { sub(/^.*"installPath": *"/, ""); sub(/".*$/, ""); print; exit }'
 }
 
-# wtf_installed_checks LABEL SOURCE_PLUGIN_DIR INSTALLED_PLUGIN_DIR: what must hold for
-# an installed gu-wtf, compared with the plugin folder it was installed from.
-wtf_installed_checks() {
+# session_installed_checks LABEL SOURCE_PLUGIN_DIR INSTALLED_PLUGIN_DIR: what must hold for
+# the session skills of an installed gu, compared with the plugin folder it was installed from.
+session_installed_checks() {
   local label="$1" src="$2" inst="$3" want_skills got_skills bad n d f b l s t rp phys out
   phys=$(cd "$inst" && pwd -P)
 
@@ -228,42 +231,34 @@ wtf_installed_checks() {
   fi
 }
 
-echo "gu-wtf: validation"
-# --strict would also fail on the one warning bin/ always raises (claude.ai refuses a
-# plugin with files in bin/; Claude Code loads it, and the gu plugin has the same bin/).
-# So: validate without --strict, and allow exactly that one warning and no other. This
-# is the rule tests/test-gu-wtf.sh uses.
-out=$(cd "$REPO" && claude plugin validate plugins/gu-wtf 2>&1); rc=$?
-check "plugin.json and every skill validate for plugins/gu-wtf" "$rc" "$(printf '%s' "$out" | tail -3)"
+echo "session skills: validation"
+# --strict would also fail on the one warning bin/ raises on a newer CLI (claude.ai refuses a
+# plugin with files in bin/; Claude Code loads it). So: validate without --strict, and allow
+# exactly that one warning and no other. This is the rule tests/test-gu-wtf.sh uses.
+out=$(cd "$REPO" && claude plugin validate plugins/gu 2>&1); rc=$?
+check "plugin.json and every skill validate for plugins/gu" "$rc" "$(printf '%s' "$out" | tail -3)"
 want=0; case $out in *"refuses a plugin with files in its bin/"*) want=1 ;; esac
 got=$(printf '%s\n' "$out" | sed -n 's/.*Found \([0-9][0-9]*\) warning.*/\1/p' | head -1)
 check "the only validation warning is the bin/ one" "$(is "${got:-0}" "$want")" "warnings: ${got:-0}, bin warning: $want"
 
-echo "gu-wtf: install from the checkout (same clean HOME)"
-out=$(claude plugin install gu-wtf@gu 2>&1); check "install gu-wtf@gu" "$?" "$out"
-PLUG_WTF=$(install_path_of "gu-wtf@gu")
-check "the gu-wtf install path exists" "$([ -n "$PLUG_WTF" ] && [ -d "$PLUG_WTF" ]; echo $?)" "$PLUG_WTF"
-if [ -n "$PLUG_WTF" ] && [ -d "$PLUG_WTF" ]; then
-  phys_wtf=$(cd "$PLUG_WTF" && pwd -P)
-  check "it is under the throwaway HOME, not the real one" "$(starts_with "$phys_wtf" "$phys_home/")" "$phys_wtf"
-  wtf_installed_checks "checkout" "$REPO/plugins/gu-wtf" "$PLUG_WTF"
-fi
+echo "session skills: the installed copy from the checkout"
+session_installed_checks "checkout" "$REPO/plugins/gu" "$PLUG"
 
-echo "gu-wtf: install from a git clone of the checkout (a second clean HOME)"
+echo "install from a git clone of the checkout (a second clean HOME)"
 CLONE="$T/clone"
 out=$(git clone -q --no-hardlinks "$REPO" "$CLONE" 2>&1); check "git clone of the checkout" "$?" "$out"
-if [ -d "$CLONE/plugins/gu-wtf" ]; then
+if [ -d "$CLONE/plugins/gu" ]; then
   export HOME="$T/home-clone"; mkdir -p "$HOME"
   out=$(claude plugin marketplace add "$CLONE" 2>&1); check "marketplace add (the clone)" "$?" "$out"
-  out=$(claude plugin install gu-wtf@gu 2>&1);        check "install gu-wtf@gu from the clone" "$?" "$out"
-  PLUG_CLONE=$(install_path_of "gu-wtf@gu")
-  check "the gu-wtf install path exists (clone)" "$([ -n "$PLUG_CLONE" ] && [ -d "$PLUG_CLONE" ]; echo $?)" "$PLUG_CLONE"
+  out=$(claude plugin install gu@gu 2>&1);            check "install gu@gu from the clone" "$?" "$out"
+  PLUG_CLONE=$(install_path_of "gu@gu")
+  check "the gu install path exists (clone)" "$([ -n "$PLUG_CLONE" ] && [ -d "$PLUG_CLONE" ]; echo $?)" "$PLUG_CLONE"
   if [ -n "$PLUG_CLONE" ] && [ -d "$PLUG_CLONE" ]; then
     phys_clone=$(cd "$PLUG_CLONE" && pwd -P); phys_home2=$(cd "$HOME" && pwd -P)
     check "it is under the second throwaway HOME, not the real one" "$(starts_with "$phys_clone" "$phys_home2/")" "$phys_clone"
     # The clone, not the checkout, is the source here: a file that is only in the working
     # tree and not yet committed is not in the clone, and must not be expected from it.
-    wtf_installed_checks "clone" "$CLONE/plugins/gu-wtf" "$PLUG_CLONE"
+    session_installed_checks "clone" "$CLONE/plugins/gu" "$PLUG_CLONE"
   fi
 fi
 
