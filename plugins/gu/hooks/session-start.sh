@@ -7,9 +7,7 @@
 #     work      the work folder itself ($WORK, else work_root), not a repository
 #     home      the main checkout of a home repo (one with a home_markers file)
 #     main      the main checkout of an ordinary repository
-#     worktree  a linked worktree; when its main checkout is a home repo the
-#               context adds a warning, because home repos use short-lived
-#               branches in place and never get worktrees
+#     worktree  a linked worktree (of any repo, a home repo included)
 #     none      anything else, and any input that is not a JSON object
 #   The folder is the "cwd" of the hook input. A JSON object without "cwd" falls
 #   back to the folder the hook runs in ($PWD). Input that is not a JSON object
@@ -56,12 +54,12 @@ _ss_hint_on() {
   [ "$v" != off ]
 }
 
-# _ss_text KIND HOME_REPO: print the context text for KIND (fixed ASCII).
+# _ss_text KIND: print the context text for KIND (fixed ASCII).
 _ss_text() {
-  local kind="$1" home="$2" what
+  local kind="$1" what
   case $kind in
     work) what="the work folder, which is not a repository. /gu:start will ask which repository to work in." ;;
-    home) what="the main checkout of a home repo. Home repos use short-lived branches in place, not worktrees." ;;
+    home) what="the main checkout of a home repo. A home repo may use a worktree or a short-lived branch in place; /gu:start asks which." ;;
     main) what="the main checkout of a repository. Building starts in a worktree named after the session." ;;
     worktree) what="a linked worktree." ;;
     *) what="a folder that is neither the work folder nor inside a git repository. /gu:start will ask where to work." ;;
@@ -69,14 +67,11 @@ _ss_text() {
   printf 'gu: before anything else in this session, run /gu:start (alias /gu:plan). '
   printf 'It names the session once and keeps the session, its worktree and its branch on that one name. '
   printf 'Folder kind: %s. This session started in %s' "$kind" "$what"
-  if [ "$kind" = worktree ] && [ "$home" = yes ]; then
-    printf ' WARNING: the main checkout of this worktree is a home repo. Home repos use short-lived branches, not worktrees; tell the user before building here.'
-  fi
   printf '\n'
 }
 
 _ss_main() {
-  local dir scripts input_ok=1 cwd="" rc kind=none home=no detail text
+  local dir scripts input_ok=1 cwd="" rc kind=none detail text
   dir=$(_ss_dir) || dir=""
   scripts=${dir:+$dir/../scripts}
   _ss_hint_on "$scripts" || return 0
@@ -86,7 +81,7 @@ _ss_main() {
     . "$scripts/hook-json.sh"
   else
     # No reader: nothing can be parsed, so say what is known and stop.
-    printf '%s\n' "$(_ss_text none no)"
+    printf '%s\n' "$(_ss_text none)"
     return 0
   fi
 
@@ -109,12 +104,9 @@ _ss_main() {
       work|home|main|worktree|none) ;;
       *) kind=none ;;
     esac
-    case $detail in
-      *$'\nhome-repo: yes'*) home=yes ;;
-    esac
   fi
 
-  text=$(_ss_text "$kind" "$home")
+  text=$(_ss_text "$kind")
   if ! hj_context SessionStart "$text" 2>/dev/null; then
     printf '%s\n' "$text"
   fi

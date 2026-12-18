@@ -23,7 +23,8 @@ work_root: ~/work
 worktrees_dir: .claude/worktrees
 
 # File names whose presence at the top level of a repo's main checkout marks it
-# as a home repo (a repo whose main checkout never gets a worktree).
+# as a home repo (a repo whose session may build on a short-lived branch in the
+# main checkout, or in a worktree; /gu:start asks which).
 home_markers:
   - repos.yaml
 

@@ -93,7 +93,7 @@ flowchart TD
   J -->|"not yet"| I
   J -->|"yes"| K{"Kind of folder"}
   K -->|"main"| L["EnterWorktree: the hook creates .claude/worktrees/NAME on branch NAME"]
-  K -->|"home"| M["Short-lived branch NAME in place, no worktree"]
+  K -->|"home"| M["Ask: worktree, or short-lived branch NAME in place"]
   K -->|"work"| N["Ask which repo, hand off with /gu:spawn"]
   K -->|"worktree"| O["Build here"]
   L --> P{"Two or more independent steps?"}
@@ -107,7 +107,7 @@ The kinds of folder:
 | Kind | The session starts in | Build happens in |
 |---|---|---|
 | `main` | the main checkout of a repo | a new worktree `.claude/worktrees/<name>` on branch `<name>` |
-| `home` | the main checkout of a home repo (it holds a file named in `home_markers`) | the same checkout, on a short-lived branch `<name>`; a home repo never gets a worktree |
+| `home` | the main checkout of a home repo (it holds a file named in `home_markers`) | you choose: a worktree `.claude/worktrees/<name>`, or the same checkout on a short-lived branch `<name>` (only when the tree is clean and on the default branch) |
 | `work` | the work folder itself (`work_root`, `~/work` as shipped), not a repo | a hand-off: you pick the repo and `/gu:spawn` starts a session there |
 | `worktree` | a linked worktree | that worktree; its branch is renamed to the name, locally |
 | `none` | a folder that is neither the work folder nor a repo | nowhere until you say where; the skill never guesses |
@@ -274,7 +274,7 @@ Declared in `hooks/hooks.json`. They need `python3` and no `jq`.
 
 | Hook | Does | When it fails |
 |---|---|---|
-| `SessionStart` (startup only) | Adds a message to the session: "run /gu:start first", the kind of folder and, for a worktree of a home repo, a warning. Read-only. | Always exits 0. Unreadable input gives kind `none`. Without `python3` it prints a plain-text message instead. |
+| `SessionStart` (startup only) | Adds a message to the session: "run /gu:start first", the kind of folder. Read-only. | Always exits 0. Unreadable input gives kind `none`. Without `python3` it prints a plain-text message instead. |
 | `WorktreeCreate` | Checks the name with `naming.sh`, then creates `.claude/worktrees/<name>` on branch `<name>` from `origin/HEAD`, reusing an existing worktree or branch where there is one, and tells git to ignore `.claude/worktrees/`. Prints only the path on stdout. | Exits 1 and Claude Code aborts creation. A bad name is refused with the reason and the slug. A half-made entry is pruned on the next run, so a rerun finishes the job. |
 | `WorktreeRemove` | Removes a worktree under `.claude/worktrees/` with `git worktree remove`, never `--force`, and never touches the branch. | A dirty worktree makes git refuse, so the directory stays and nothing is lost. |
 
@@ -333,7 +333,7 @@ fail when a skill does not end with it.
 | You | Result |
 |---|---|
 | Start a session in a repo's main checkout, answer the name question with `Fix login redirect`, say `start building` | Session title and branch `fix-login-redirect`; worktree `.claude/worktrees/fix-login-redirect` |
-| Start a session in a home repo | A branch `<name>` in the same checkout, after the skill checks the tree is clean and on the default branch; no worktree |
+| Start a session in a home repo | Your choice: a worktree as for any repo, or a branch `<name>` in the same checkout (offered only when the tree is clean and on the default branch) |
 | Start a session in the work folder | The skill asks which repo and hands off to `/gu:spawn` |
 | `/gu:ask add the retry tests` | A child session `add-the-retry-tests`, cut from this branch's tip; it commits and never pushes |
 | `/gu:spawn update the docs` | An independent session `update-the-docs`, cut from the default branch |

@@ -1404,6 +1404,13 @@ for ph in "start building" "build it" "go build" "exit plan mode" "go ahead"; do
   ck "start lists the start phrase '$ph'" "" grep -qF "\`$ph\`" "$SK/start/SKILL.md"
 done
 ck "start asks the exact name question" "" grep -qF 'What would you like to name this claude session?' "$SK/start/SKILL.md"
+# Home repos may use a worktree or a branch in place (step 5b): the skill asks, the docs agree.
+ck "start asks where a home repo builds" "" grep -qF 'Where should this session build?' "$SK/start/SKILL.md"
+ck "start offers both a worktree and a branch in place for a home repo" "" \
+  sh -c 'grep -qF "Branch in place" "$1" && grep -qF "\`Worktree\`" "$1"' _ "$SK/start/SKILL.md"
+ck "start says a branch in place needs a clean tree on the default branch" "" grep -qF 'A branch in place' "$SK/start/SKILL.md"
+ck "no skill, hook, config or doc says a home repo never gets a worktree" "" \
+  test -z "$(grep -niE 'never (gets )?a worktree|not worktrees|home repos use short-lived' "$SK/start/SKILL.md" "$PLUGIN/hooks/session-start.sh" "$PLUGIN/config/wtf.yaml" "$PLUGIN/README.md" "$REPO/docs/wtf.md" || true)"
 ck "start and ask cut children from the parent's branch tip (source_branch)" "" \
   sh -c 'grep -q "source_branch: <the parent" "$1" && grep -q "source_branch: <the parent" "$2"' sh "$SK/start/SKILL.md" "$SK/ask/SKILL.md"
 ck "spawn uses no source_branch" "" grep -qF 'NO `source_branch`' "$SK/spawn/SKILL.md"
@@ -2156,13 +2163,14 @@ out=$(cenv bash "$CONF" get session_start_hint 2>&1); ck "the shipped session_st
 conf_out GU_WTF_CONFIG="$hk/hint-bad.yaml" -- get session_start_hint >/dev/null; ck "wtf-conf refuses session_start_hint: maybe, naming on or off" "rc=$conf_rc $conf_e" eq "$conf_rc$(has "$conf_e" 'must be on or off' && echo y)" 1y
 
 hk_ss worktree "$hk/kh/.claude/worktrees/w1" bash
-ck "a worktree of a home repo gets the WARNING" "" has "$(hk_ctx "$hso")" "WARNING"
-ck "  and the warning says home repos use short-lived branches" "" has "$(hk_ctx "$hso")" "short-lived branches, not worktrees"
+ck "a worktree of a home repo gets no WARNING (home repos may use worktrees)" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
+ck "  and the text never says home repos have no worktrees" "" eq "$(hk_ctx "$hso" | grep -c 'not worktrees')" 0
 hk_ss worktree "$hk/km/.claude/worktrees/w1" bash
 ck "a worktree of an ordinary repo gets no warning" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
 hk_ss home "$hk/kh" bash
 ck "a home repo's main checkout gets no WARNING (it is not a worktree)" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
-ck "  and says short-lived branches in place" "" has "$(hk_ctx "$hso")" "short-lived branches in place"
+ck "  and says a worktree or a short-lived branch in place" "" has "$(hk_ctx "$hso")" "a worktree or a short-lived branch in place"
+ck "  and says /gu:start asks which" "" has "$(hk_ctx "$hso")" "/gu:start asks which"
 
 # Input that is not a JSON object is kind none, even when the hook runs inside a repository.
 HK_RUNDIR="$hk/km"

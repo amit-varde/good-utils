@@ -1,6 +1,6 @@
 ---
 name: start
-description: "Start a Claude Code session by naming it first - ask for one name for the session, its worktree and its branch, plan in rounds of questions, then build in the right place for where the session started (a worktree for a repo, a short-lived branch for a home repo, a hand-off for a work folder), fanning independent steps out to child sessions. Use at the start of every session, when a SessionStart message says to run it, and for /gu:start, /gu:plan, new session, name this session, plan then build."
+description: "Start a Claude Code session by naming it first - ask for one name for the session, its worktree and its branch, plan in rounds of questions, then build in the right place for where the session started (a worktree for a repo, a worktree or a short-lived branch for a home repo, a hand-off for a work folder), fanning independent steps out to child sessions. Use at the start of every session, when a SessionStart message says to run it, and for /gu:start, /gu:plan, new session, name this session, plan then build."
 argument-hint: "[task words]"
 ---
 
@@ -16,7 +16,7 @@ word, but re-check, because the folder may have changed.
 | Kind | Meaning | Build step |
 |---|---|---|
 | `work` | the work folder itself, not a repo | 6c: hand off |
-| `home` | the main checkout of a home repo (it has a home marker file) | 6b: short-lived branch, no worktree |
+| `home` | the main checkout of a home repo (it has a home marker file) | 6b: ask, a worktree or a short-lived branch in place |
 | `main` | the main checkout of any other repo | 6a: `EnterWorktree` |
 | `worktree` | a linked worktree | 6d: build here |
 | `none` | neither a work folder nor a repo | say so, ask in plain words where to work, and stop until answered. Never guess. |
@@ -67,10 +67,18 @@ On a start phrase, call ExitPlanMode only to present the finished plan. If the s
 a. **main**: `EnterWorktree` with `name: <name>`. The plugin's hook creates `.claude/worktrees/<name>` on branch
    `<name>`. Then `git branch --show-current`: when it is not `<name>` (the hook did not run), treat it as a
    `worktree` and do step 4.
-b. **home**: never a worktree. `git status --porcelain` must be empty and `git branch --show-current` must be the
-   default branch (`git symbolic-ref --short refs/remotes/origin/HEAD` gives `origin/<default>`); otherwise stop and
-   say which is wrong. Then `git fetch` the remote, `git merge --ff-only origin/<default>` (skip it when it is not a
-   fast-forward, and say so), and `git switch -c <name>`. Local only; push later through the user's PR flow.
+b. **home**: a home repo may use a worktree or a short-lived branch in place; the user chooses. A branch in place
+   needs `git status --porcelain` to be empty and `git branch --show-current` to be the default branch
+   (`git symbolic-ref --short refs/remotes/origin/HEAD` gives `origin/<default>`). When either is wrong, say which,
+   offer no choice, and do step 6a (a worktree leaves the checkout as it is). Otherwise AskUserQuestion, header
+   `Where`: **Where should this session build?** Options: `Branch in place` (creates `<name>` in this checkout; no
+   other session may write here meanwhile) and `Worktree` (creates `.claude/worktrees/<name>` on branch `<name>`;
+   the checkout stays free for other sessions). Recommend `Branch in place`, unless the desktop `list_sessions`
+   tool shows another session running in this checkout: then recommend `Worktree`. Say in each description what
+   it changes.
+   - `Worktree`: do step 6a.
+   - `Branch in place`: `git fetch` the remote, `git merge --ff-only origin/<default>` (skip it when it is not a
+     fast-forward, and say so), and `git switch -c <name>`. Local only; push later through the user's PR flow.
 c. **work**: AskUserQuestion which repo (the git repos under the work folder, up to 4, recommended first), then
    run the `gu:spawn` skill with `<name>` and that repo. That skill writes the child's brief from this plan.
    Do not build in the work folder.

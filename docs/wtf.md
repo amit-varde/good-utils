@@ -88,11 +88,14 @@ session as a worktree and renames the branch.
 
 ### Starting in a home repo (kind `home`)
 
-A home repo is one whose main checkout holds a file named in `home_markers` (`repos.yaml` as shipped). Its main checkout never gets a worktree. The skill checks that
-`git status` is clean and that the branch is the default branch, fetches and fast-forwards from the remote (and says
-so when it cannot), then creates the short-lived branch `<name>` in place with `git switch -c`. Nothing is pushed:
-the branch goes out through your usual pull-request flow. A worktree of a home repo gets a warning from the
-SessionStart hook.
+A home repo is one whose main checkout holds a file named in `home_markers` (`repos.yaml` as shipped). It may build
+in a worktree, like any repo, or on a short-lived branch in the main checkout; the skill asks which (`Where should
+this session build?`). A branch in place is offered only when `git status` is clean and the branch is the default
+branch; otherwise the skill says which is wrong and makes a worktree. It recommends the branch in place, and the
+worktree when the desktop tools show another session running in that checkout. For a branch in place it fetches and
+fast-forwards from the remote (and says so when it cannot), then creates `<name>` with `git switch -c`. Nothing is
+pushed: the branch goes out through your usual pull-request flow. A worktree of a home repo is an ordinary
+`worktree` kind and gets no warning.
 
 ### Starting in the work folder (kind `work`)
 
