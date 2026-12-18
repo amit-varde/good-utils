@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # File:        tests/test-gu-wtf.sh
-# DESCRIPTION: The gu-wtf plugin (plugins/gu-wtf): the naming rule, the hooks,
+# DESCRIPTION: The session skills of the gu plugin (plugins/gu): the naming rule, the hooks,
 #   the state script, the manifests, the skills and spawn. One section per part,
 #   each added with the part it covers. No network: every repository it makes is
 #   a throwaway under one temp directory.
@@ -121,18 +121,19 @@ out=$(bash -c 'set -euo pipefail; before=$-; . "$1"; [ "$before" = "$-" ] && ech
 ck "sourcing changes no shell option" "$out" eq "$out" "same"
 
 echo "manifests"
-# gu-wtf's own manifest stays in plugins/gu-wtf until the plugins are one (step 3).
-PJ="$REPO/plugins/gu-wtf/.claude-plugin/plugin.json"
+PJ="$PLUGIN/.claude-plugin/plugin.json"
 MJ="$REPO/.claude-plugin/marketplace.json"
 json_value() { sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" | head -1; }
-ck "plugin.json is named gu-wtf" "$(json_value "$PJ" name)" eq "$(json_value "$PJ" name)" "gu-wtf"
+ck "plugin.json is named gu" "$(json_value "$PJ" name)" eq "$(json_value "$PJ" name)" "gu"
 for field in version description license; do
   ck "plugin.json has a $field" "" test -n "$(json_value "$PJ" "$field")"
 done
-ck "the marketplace lists gu-wtf from ./plugins/gu-wtf" "" has "$(tr -d '\n ' < "$MJ")" '"name":"gu-wtf","source":"./plugins/gu-wtf"'
-ck "the marketplace still lists gu" "" has "$(tr -d '\n ' < "$MJ")" '"name":"gu","source":"./plugins/gu"'
-gu_version=$(tr -d '[:space:]' < "$REPO/plugins/gu/VERSION")
-ck "gu-wtf is in lock-step with gu (plugin.json version equals plugins/gu/VERSION)" "gu-wtf $(json_value "$PJ" version), gu $gu_version" eq "$(json_value "$PJ" version)" "$gu_version"
+ck "plugin.json says the session skills are in the plugin" "" has "$(json_value "$PJ" description)" "session skills"
+mj_flat=$(tr -d '\n ' < "$MJ")
+ck "the marketplace lists gu from ./plugins/gu" "" has "$mj_flat" '"name":"gu","source":"./plugins/gu"'
+ck "the marketplace lists exactly one plugin" "$(grep -c '"source"' "$MJ")" eq "$(grep -c '"source"' "$MJ")" 1
+ck "plugins/ holds only the gu plugin" "$(ls "$REPO/plugins" | tr '\n' ' ')" eq "$(ls "$REPO/plugins" | tr '\n' ' ')" "gu "
+ck "release.yaml lists no extra version file (one plugin, one version)" "" sh -c '! grep -Eq "^[[:space:]]*version_json_extra:" "$1"' _ "$REPO/release.yaml"
 if command -v claude >/dev/null 2>&1; then
   # --strict would also fail on the one warning bin/ always raises (claude.ai refuses a
   # plugin with files in bin/; Claude Code loads it, and the gu plugin has the same bin/).

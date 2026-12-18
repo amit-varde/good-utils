@@ -12,13 +12,13 @@ its title, number, link, merge date and the description copied from the pull
 request) and the version files below. The script waits until the required
 checks have finished, merges that pull request, and tags the merge commit.
 
-The version is written in four places, which must agree: the tag, `plugins/gu/VERSION`,
-`version` in `plugins/gu/.claude-plugin/plugin.json` and `version` in
-`plugins/gu-wtf/.claude-plugin/plugin.json` (the two plugins ship in lock-step). The
-release pull request writes the new version into the last three
-(`release.version_file`, `release.version_json` and the `release.version_json_extra`
-list), so they are the tag's version by construction, and `claude plugin` users
-receive an update only when a plugin's `version` changes.
+The version is written in three places, which must agree: the tag, `plugins/gu/VERSION`
+and `version` in `plugins/gu/.claude-plugin/plugin.json`. The release pull request
+writes the new version into the last two (`release.version_file` and
+`release.version_json`), so they are the tag's version by construction, and
+`claude plugin` users receive an update only when the plugin's `version` changes.
+`gu` is the only plugin in this repository, so one version covers the skills, the
+session skills and the `gu` command.
 
 | I want to | Run |
 |---|---|
