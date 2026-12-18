@@ -47,6 +47,10 @@ wtf_slug() {
 # wtf_check_name NAME: return 0 when NAME is valid. Otherwise print every reason
 # and a suggested slug on stderr, and return 1.
 wtf_check_name() {
+  # Ranges such as [a-z] and [A-Z] follow the locale's collation order on macOS, where
+  # a UTF-8 locale lets "e with an acute accent" match [a-z]. The C locale is the one
+  # the name rule is written for. LC_ALL is local, so the caller's locale is restored.
+  local LC_ALL=C
   local name="${1-}" bad=0 sug
   if [[ $name =~ $WTF_NAME_RE ]] && [ "${#name}" -le "$WTF_NAME_MAX" ]; then
     return 0
