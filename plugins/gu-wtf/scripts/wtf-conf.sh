@@ -166,7 +166,9 @@ _wtf_conf_check_value() {
       fi
       ;;
     app_branch_suffix_regex)
-      [[ "" =~ $val ]]
+      # bash prints its own "invalid regular expression" line for status 2 on some
+      # versions; the group keeps stderr to the one message set below.
+      { [[ "" =~ $val ]]; } 2>/dev/null
       if [ $? -eq 2 ]; then
         _WTF_ERR="$key is not a valid extended regular expression: $val"
         return 1
