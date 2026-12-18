@@ -154,6 +154,11 @@ for r in default_branch required_ci; do
   check "$r requires some checks"                 '[ -n "$(payload_checks "$("$SH" --show $r)")" ]'
   check "every $r status check is a real ci.yml job" '[ -z "$unknown" ]'
 done
+# The other direction. A job nothing requires can fail and still merge, so a job
+# added to ci.yml without a line in required_ci would quietly stop gating.
+not_required="$(LC_ALL=C comm -13 <(payload_checks "$("$SH" --show required_ci)" | LC_ALL=C sort) \
+                                  <(expected_checks | LC_ALL=C sort))"
+check "every ci.yml job is a required_ci status check" '[ -z "$not_required" ]'
 
 echo "the pull_request rule carries every pr_ key"
 f="$(conf 'r:
