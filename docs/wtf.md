@@ -357,5 +357,14 @@ covered under Development in the [plugin README](../plugins/gu/README.md#develop
 
 ## Development and release
 
+The files that make the session skills work, all under `plugins/gu/`:
+
+| File | What it does |
+|---|---|
+| `hooks/session-start.sh` | The SessionStart hook: tells Claude to run `/gu:start` first, unless `session_start_hint` is `off` |
+| `hooks/worktree-create.sh` | The WorktreeCreate hook: creates `.claude/worktrees/<name>` on branch `<name>` |
+| `hooks/worktree-remove.sh` | The WorktreeRemove hook: removes what `worktree-create` made |
+| `scripts/wtf-conf.sh` | Reads `config/wtf.yaml` (or `GU_WTF_CONFIG`) and checks every key |
+
 The plugin README has the layout, how to run `tests/test-gu-wtf.sh`, and the rules for a change (bash 3.2, shellcheck,
 no `jq`). There is one plugin and one version, so a release has nothing extra to bump; see [docs/release.md](release.md).
