@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Ask: a child session from this branch
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. The user typed this skill, so starting the session is what they asked for;
+Follow the "Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. The user typed this skill, so starting the session is what they asked for;
 no further yes is needed for the start itself.
 
 ## 1. Facts

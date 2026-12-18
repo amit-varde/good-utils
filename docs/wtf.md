@@ -1,9 +1,9 @@
-# The gu-wtf plugin: a user guide
+# The session skills (wtf): a user guide
 
-[← README](../../README.md) · [plugin README](../../plugins/gu/README-wtf.md)
+[← README](../README.md) · [plugin README](../plugins/gu/README.md)
 
-gu-wtf ("WorkTree with Forks") gives a Claude Code session, its worktree and its branch one name, and starts
-every session by asking for it. This guide says why, what the name is, and what happens step by step for each
+The session skills of the `gu` plugin ("WorkTree with Forks", wtf for short) give a Claude Code session, its
+worktree and its branch one name, and start every session by asking for it. This guide says why, what the name is, and what happens step by step for each
 place a session can start. The plugin README has the reference tables (skills, scripts, hooks, settings).
 
 ## Why
@@ -13,16 +13,16 @@ Three naming conventions meet in a repo that uses worktrees: `gu worktree --add`
 A session, its folder and its branch then carry three spellings of one piece of work, and anyone who cleans up
 has to know which is which.
 
-gu-wtf fixes the part it can: the session title, the worktree folder and the branch are the same name, made
-by one script. The plugin leaves what `gu` already does well to `gu`: `gu worktree --list`, `--cleanup`, `--reset`
+The session skills fix the part they can: the session title, the worktree folder and the branch are the same name, made
+by one script. They leave what the `gu` command already does well to it: `gu worktree --list`, `--cleanup`, `--reset`
 and `--move` read the same folder layout (`<repo>/.claude/worktrees/<name>`), so a worktree made by either tool
 is listed and cleaned up by `gu`.
 
 | Concern | Owner |
 |---|---|
-| The name rule and slugging | gu-wtf (`scripts/naming.sh`) |
-| Creating a worktree for a session (`claude --worktree`, `EnterWorktree`, subagent isolation) | gu-wtf (the `WorktreeCreate` hook) |
-| Naming a session, plan-then-build, fan-out, close | gu-wtf skills |
+| The name rule and slugging | the session skills (`scripts/naming.sh`) |
+| Creating a worktree for a session (`claude --worktree`, `EnterWorktree`, subagent isolation) | the session skills (the `WorktreeCreate` hook) |
+| Naming a session, plan-then-build, fan-out, close | the session skills |
 | Listing, cleanup, reset, move, PR and merge status, all-repo sweeps | `gu`, unchanged |
 
 ## Install
@@ -32,10 +32,12 @@ is listed and cleaned up by `gu`.
 /plugin install gu@gu
 ```
 
-From a checkout, `./setup.sh` installs the marketplace and every plugin in it at user scope, and when a plugin is
-already installed it offers to upgrade it. `./setup.sh --dry-run` (or `-n`) prints every command and runs none;
-`--upgrade` takes the offered upgrades without asking; `--no-upgrade` never offers one; `--only gu-wtf` limits it to
-this plugin. Restart your Claude Code sessions afterwards: a running session does not pick up an install or an update.
+From a checkout, `./bootstrap.sh` does the same and also links the `gu` command (see the
+[root README](../README.md#bootstrapsh)); `./setup.sh` alone installs the marketplace and the plugin at user scope,
+and when the plugin is already installed it offers to upgrade it. It also offers to remove a leftover `gu-wtf@gu`,
+the plugin these skills were first published as, and asks once before replacing a marketplace that was added from
+another source (`--replace-source` answers yes). `./setup.sh --dry-run` (or `-n`) prints every command and runs none;
+`--upgrade` takes the offered upgrades without asking; `--no-upgrade` never offers one. Restart your Claude Code sessions afterwards: a running session does not pick up an install or an update.
 `./setup.sh --statusline` also installs the status line (see [The status line](#the-status-line)); it is not part of
 a plain `./setup.sh`.
 
@@ -164,7 +166,7 @@ question names it. A child's branch has no upstream, because children never push
 
 ## The status line
 
-gu-wtf also ships a status line for Claude Code: the one line at the bottom of the window.
+The plugin also ships a status line for Claude Code: the one line at the bottom of the window.
 
 ```text
 [Opus] $1.23 | ctx ▓▓▓▓░░░░░░ 42% | 6m 25s | 5h limit 18%
@@ -274,7 +276,7 @@ Hooks and skills never use `--force`, `--no-verify`, `reset --hard` or `git clea
   without a question that names the target mode (see the plugin README).
 - The status line installer changes one key of one settings file after making a timestamped backup, uses no
   network, and runs only when you ask: through `/gu:statusline`, which asks first, or `./setup.sh --statusline`.
-- A child session commits on its own branch and never pushes. gu-wtf writes no pull request and no remote ref
+- A child session commits on its own branch and never pushes. The session skills write no pull request and no remote ref
   without a question that names it.
 - Revocation: `claude plugin uninstall gu@gu`, or `./setup.sh --uninstall` from a checkout. Claude Code then
   returns to its default worktree behaviour. Worktrees and branches the plugin made stay; `gu worktree --list`
@@ -298,7 +300,7 @@ State, and who changes it:
 runs the `WorktreeCreate` hook: the folder is `.claude/worktrees/<name>` and the branch is `<name>`, not
 `worktree-<name>`. The desktop app names worktrees itself: its branch is `<prefix>/<name>-<suffix>` (for example
 `claude/<name>-ab12cd`), and only the session title is exactly your name. Claude Code's documentation does not say
-the app runs the `WorktreeCreate` hook. gu-wtf copes either way: `fork-check` rejects the app's branch form, `close`
+the app runs the `WorktreeCreate` hook. They cope either way: `fork-check` rejects the app's branch form, `close`
 reads the real branch and path from the session, and `start` asks before renaming a desktop worktree's branch.
 
 **Can I use `gu worktree` too?** Yes. Both tools use the same folder layout, so each lists and cleans up the
@@ -342,13 +344,15 @@ at 500 characters, and puts ours after it on the same line. If you want every li
 **Is the cost on the status line my bill?** No. It is Claude Code's client-side estimate for the session. The
 script only formats the number Claude Code sends and makes no network call.
 
-**How do I turn it off?** `claude plugin disable gu@gu` for a while, `claude plugin uninstall gu@gu` for good. Neither touches the status line; remove that with
+**How do I turn it off?** To silence only the "run /gu:start first" reminder, set `session_start_hint: off` (see the
+plugin README). `claude plugin disable gu@gu` for a while, `claude plugin uninstall gu@gu` for good, switch off every
+`gu` skill as well as these. Neither touches the status line; remove that with
 `./setup.sh --uninstall --statusline` or `statusline-install.sh --uninstall`.
 
 Compatibility: whether a given Claude Code version accepts a worktree that a `WorktreeCreate` hook creates is
-covered under Development in the [plugin README](../../plugins/gu/README-wtf.md#development).
+covered under Development in the [plugin README](../plugins/gu/README.md#development).
 
 ## Development and release
 
 The plugin README has the layout, how to run `tests/test-gu-wtf.sh`, and the rules for a change (bash 3.2, shellcheck,
-no `jq`). A release bumps `gu` and `gu-wtf` together; see [docs/release.md](../release.md).
+no `jq`). There is one plugin and one version, so a release has nothing extra to bump; see [docs/release.md](release.md).

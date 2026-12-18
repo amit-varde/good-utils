@@ -1362,8 +1362,13 @@ for s in $SKILLS; do
   hits=$(strip_guard "$SK/$s/SKILL.md" | grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' || true)
   ck "$s: no elevated permission mode outside the guard text" "$hits" test -z "$hits"
 done
-ck "plugin CONVENTIONS.md has no elevated permission mode" "" \
-  test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$PLUGIN/CONVENTIONS.md" || true)"
+# The session skills' rules are the last section of libexec/CONVENTIONS.md.
+SESSION_CONV="$T/session-conventions.md"
+awk '/^## Session skills$/ { f = 1 } f' "$PLUGIN/libexec/CONVENTIONS.md" > "$SESSION_CONV"
+ck "CONVENTIONS.md has a Session skills section" "" test -s "$SESSION_CONV"
+ck "every session skill but plan points at that section" "" eq "$(grep -lF 'Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`' $SKFILES | wc -l | tr -d ' ')" 5
+ck "the Session skills section has no elevated permission mode" "" \
+  test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$SESSION_CONV" || true)"
 
 echo "skills: scripts the skills name"
 for s in $SKILLS; do
@@ -1381,7 +1386,7 @@ bad_nm=$(grep -rhoE 'naming\.sh" [a-z-]+' "$SK" | sed 's/.*" //' | sort -u | gre
 ck "skills call only the documented naming.sh subcommands" "$bad_nm" test -z "$bad_nm"
 
 echo "skills: quoting of \${CLAUDE_PLUGIN_ROOT} in commands"
-for f in $SKFILES "$PLUGIN/CONVENTIONS.md"; do
+for f in $SKFILES "$SESSION_CONV"; do
   rel="${f#$PLUGIN/}"
   total=$(grep -o '\${CLAUDE_PLUGIN_ROOT}/scripts/' "$f" | wc -l | tr -d ' ')
   good=$(grep -oE '"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9._-]+"' "$f" | wc -l | tr -d ' ')
@@ -1392,7 +1397,7 @@ echo "skills: wording and hygiene"
 for s in $SKILLS; do
   ck "$s: never contains the legacy start phrase" "" test -z "$(grep -il 'move out' "$SK/$s/SKILL.md" || true)"
 done
-ck "no skill or plugin doc contains the legacy start phrase" "" test -z "$(grep -rli 'move out' "$SK" "$PLUGIN/CONVENTIONS.md" || true)"
+ck "no skill or plugin doc contains the legacy start phrase" "" test -z "$(grep -rli 'move out' "$SK" "$SESSION_CONV" || true)"
 ck "start accepts the legacy phrase from a config file, never inline" "" grep -q 'legacy-start-phrase.txt' "$SK/start/SKILL.md"
 ck "start never asks whether to leave plan mode" "" grep -q 'Never ask whether to leave plan mode' "$SK/start/SKILL.md"
 for ph in "start building" "build it" "go build" "exit plan mode" "go ahead"; do
@@ -1405,7 +1410,7 @@ ck "spawn uses no source_branch" "" grep -qF 'NO `source_branch`' "$SK/spawn/SKI
 ck "close removes a worktree without --force" "" grep -qF 'never `--force`' "$SK/close/SKILL.md"
 ck "close names gh pr list --head with headRefOid" "" grep -qF -- '--json number,state,mergedAt,headRefOid' "$SK/close/SKILL.md"
 ck "close takes branch and path from get_session" "" grep -q 'get_session' "$SK/close/SKILL.md"
-pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' $SKFILES "$PLUGIN/CONVENTIONS.md" "$PLUGIN/config/mode-guard.txt" || true)
+pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' $SKFILES "$SESSION_CONV" "$PLUGIN/config/mode-guard.txt" || true)
 ck "no personal path or email in the skills, CONVENTIONS.md or mode-guard.txt" "$pers" test -z "$pers"
 
 echo "setup.sh"
@@ -1915,8 +1920,8 @@ ck "setup.sh header: names --statusline in USAGE, OPTIONS and FAILURE MODES" "" 
 chmod -R u+rwx "$SS_CFG" 2>/dev/null
 
 echo "docs"
-PREADME="$PLUGIN/README-wtf.md"
-GUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"
+PREADME="$PLUGIN/README.md"
+GUIDE="$REPO/docs/wtf.md"
 RREADME="$REPO/README.md"
 DOCS3="$PREADME $GUIDE $RREADME"
 
@@ -1964,7 +1969,7 @@ ck "the plugin README has a mermaid block" "" grep -q '^```mermaid$' "$PREADME"
 ck "the plugin README has a flowchart" "" grep -q '^flowchart ' "$PREADME"
 ck "the plugin README has a Development section" "" grep -q '^## Development$' "$PREADME"
 ck "the plugin README has a Release section" "" grep -q '^## Release$' "$PREADME"
-ck "the plugin README says lock-step with gu" "" grep -qi 'lock-step' "$PREADME"
+ck "the plugin README says there is one plugin and one version" "" grep -q 'There is one plugin and one version' "$PREADME"
 ck "the plugin README says the desktop app names worktrees itself" "" grep -q 'desktop app names worktrees itself' "$PREADME"
 ck "the guide has a mermaid block" "" grep -q '^```mermaid$' "$GUIDE"
 ck "the guide has a Failure modes and recovery section" "" grep -q '^## Failure modes and recovery$' "$GUIDE"
@@ -1981,7 +1986,7 @@ done
 # The root README.
 ck "the root README installs gu@gu" "" grep -qF '/plugin install gu@gu' "$RREADME"
 ck "the root README mentions setup.sh and --upgrade" "" sh -c 'grep -qF "setup.sh" "$1" && grep -qF -e "--upgrade" "$1"' _ "$RREADME"
-ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu/README-wtf.md" "$1" && grep -qF "docs/plugins/gu-wtf-plugin.md" "$1"' _ "$RREADME"
+ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu/README.md" "$1" && grep -qF "docs/wtf.md" "$1"' _ "$RREADME"
 miss=""
 for s in $skills; do grep -qF "\`$s\`" "$RREADME" || miss="$miss $s"; done
 ck "the root README lists every gu-wtf skill" "missing:$miss" test -z "$miss"
@@ -3424,8 +3429,8 @@ done
 ck "statusline: tells the user how to undo" "" grep -qF -- '--uninstall' "$SLF"
 
 echo "docs: status line"
-SPREADME="$PLUGIN/README-wtf.md"
-SGUIDE="$REPO/docs/plugins/gu-wtf-plugin.md"
+SPREADME="$PLUGIN/README.md"
+SGUIDE="$REPO/docs/wtf.md"
 SRREADME="$REPO/README.md"
 SDOCS3="$SPREADME $SGUIDE $SRREADME"
 

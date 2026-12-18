@@ -6,7 +6,7 @@ argument-hint: "[session name]"
 
 # Close a session
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. Closing is what the user asked for, either by typing this skill or by saying yes in `/gu:start` to closing its children; each
+Follow the "Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. Closing is what the user asked for, either by typing this skill or by saying yes in `/gu:start` to closing its children; each
 destructive step below still has its own question. Nothing is removed that git or GitHub cannot show is safe.
 
 ## 1. Find the session

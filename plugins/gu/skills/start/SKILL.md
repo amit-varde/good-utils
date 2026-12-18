@@ -6,7 +6,7 @@ argument-hint: "[task words]"
 
 # Start a session
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. `/gu:plan` is an alias of this skill. Stay in plan mode until the
+Follow the "Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. `/gu:plan` is an alias of this skill. Stay in plan mode until the
 user says a start phrase (step 5). Never compose a slug by hand: `naming.sh` does it every time.
 
 ## 1. Where am I

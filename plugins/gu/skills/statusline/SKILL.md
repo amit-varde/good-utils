@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Statusline: install or change the gu status line
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. The user typed this skill, so looking at the state needs no further yes;
+Follow the "Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. The user typed this skill, so looking at the state needs no further yes;
 changing `settings.json` always needs the answer to the question below. This skill starts no session.
 
 The one implementation is `"${CLAUDE_PLUGIN_ROOT}/scripts/statusline-install.sh"`. Use only its flags: `--status`,

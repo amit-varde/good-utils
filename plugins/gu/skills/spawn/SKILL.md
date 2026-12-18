@@ -6,7 +6,7 @@ argument-hint: "<title of the new session's task> [repo]"
 
 # Spawn: an independent session
 
-Follow `${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md`. Starting the session is what the user asked for, either by typing this skill or by saying yes to the question in `/gu:start`.
+Follow the "Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`. Starting the session is what the user asked for, either by typing this skill or by saying yes to the question in `/gu:start`.
 Unlike `/gu:ask`, the new session does not see this branch: it starts from the default branch.
 
 ## 1. Where
