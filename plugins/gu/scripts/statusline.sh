@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/scripts/statusline.sh
+# File:        plugins/gu/scripts/statusline.sh
 # DESCRIPTION: A Claude Code status line command. Claude Code runs it on every
 #   status update and passes the session as one JSON object on stdin; it prints
 #   one line:

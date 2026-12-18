@@ -9,7 +9,7 @@ instead of ten.
 
 **gu-wtf** ("WorkTree with Forks") is a second plugin in the same marketplace. It gives a session, its
 worktree and its branch one name, starts every session by asking for it, and fans independent steps out to
-child sessions. See [plugins/gu-wtf/README.md](plugins/gu-wtf/README.md).
+child sessions. See [plugins/gu/README-wtf.md](plugins/gu/README-wtf.md).
 
 Status: **pre-release (0.1.0, not yet tagged).** Coming from env? Read [docs/migrating-from-env.md](docs/migrating-from-env.md) first. The release history is [CHANGELOG.md](CHANGELOG.md).
 A tarball, an installer and a Homebrew formula for the command line (`gu` and the tools in `bin/`) are not
@@ -91,7 +91,7 @@ shares: scope, options, questions, safety and the sandbox.
 
 ### gu-wtf skills
 
-The [plugin README](plugins/gu-wtf/README.md) and the
+The [plugin README](plugins/gu/README-wtf.md) and the
 [guide](docs/plugins/gu-wtf-plugin.md) say more.
 
 | Skill | Does |
@@ -115,7 +115,7 @@ The full rules are in CONVENTIONS.md, linked above.
 | Path | Holds |
 |---|---|
 | `plugins/gu/` | The plugin: skills, the `gu` command and what it runs. See [plugins/gu/README.md](plugins/gu/README.md) |
-| `plugins/gu-wtf/` | The second plugin: one name for a session, its worktree and its branch. See [plugins/gu-wtf/README.md](plugins/gu-wtf/README.md) |
+| `plugins/gu-wtf/` | The second plugin: one name for a session, its worktree and its branch. See [plugins/gu/README-wtf.md](plugins/gu/README-wtf.md) |
 | `.claude-plugin/marketplace.json` | The marketplace that lists both plugins |
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
 | `packaging/` | What goes into the command-line tarball, and the Homebrew formula template |

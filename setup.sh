@@ -50,7 +50,7 @@
 #                                   marketplace (the marketplace stays with --only)
 #              --statusline         also install the gu-wtf status line, or
 #                                   refresh a stale copy, through this checkout's
-#                                   plugins/gu-wtf/scripts/statusline-install.sh,
+#                                   plugins/gu/scripts/statusline-install.sh,
 #                                   as one more item of the one question. With
 #                                   --uninstall it also removes it; --uninstall
 #                                   alone never touches the status line.
@@ -109,7 +109,7 @@ GITHUB_SLUG="amit-varde/good-utils"   # same repository as install.sh
 MARKETPLACE_FILE=".claude-plugin/marketplace.json"
 SCOPE="user"
 CLAUDE_DOCS_URL="https://code.claude.com/docs"
-STATUSLINE_INSTALLER="plugins/gu-wtf/scripts/statusline-install.sh"   # under the checkout
+STATUSLINE_INSTALLER="plugins/gu/scripts/statusline-install.sh"   # under the checkout
 STATUSLINE_SKILL="/gu-wtf:statusline"
 
 # --- state of this run -------------------------------------------------------
@@ -169,7 +169,7 @@ usage: setup.sh [--from checkout|github] [--only PLUGIN]... [options]
                         (the status line installer is only asked --status)
   --uninstall           uninstall the plugins and remove the marketplace
   --statusline          also install the gu-wtf status line (or refresh a stale
-                        copy) through plugins/gu-wtf/scripts/statusline-install.sh,
+                        copy) through plugins/gu/scripts/statusline-install.sh,
                         as one more item of the one question; an existing status
                         line that is not ours is shown and left alone. With
                         --uninstall it also removes it; --uninstall alone does not

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/scripts/statusline-install.sh
+# File:        plugins/gu/scripts/statusline-install.sh
 # DESCRIPTION: The one implementation that installs, refreshes and removes the
 #   gu-wtf status line in the user's Claude Code settings. Both entry points
 #   call it: the /gu-wtf:statusline skill and `setup.sh --statusline`.

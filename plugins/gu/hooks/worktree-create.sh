@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/hooks/worktree-create.sh
+# File:        plugins/gu/hooks/worktree-create.sh
 # DESCRIPTION: WorktreeCreate hook. Claude Code runs it instead of its own
 #   worktree creation (`claude --worktree`, EnterWorktree, subagent isolation),
 #   so it does all of the job: a linked worktree at

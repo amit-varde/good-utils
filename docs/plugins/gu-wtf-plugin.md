@@ -1,6 +1,6 @@
 # The gu-wtf plugin: a user guide
 
-[← README](../../README.md) · [plugin README](../../plugins/gu-wtf/README.md)
+[← README](../../README.md) · [plugin README](../../plugins/gu/README-wtf.md)
 
 gu-wtf ("WorkTree with Forks") gives a Claude Code session, its worktree and its branch one name, and starts
 every session by asking for it. This guide says why, what the name is, and what happens step by step for each
@@ -346,7 +346,7 @@ script only formats the number Claude Code sends and makes no network call.
 `./setup.sh --uninstall --statusline` or `statusline-install.sh --uninstall`.
 
 Compatibility: whether a given Claude Code version accepts a worktree that a `WorktreeCreate` hook creates is
-covered under Development in the [plugin README](../../plugins/gu-wtf/README.md#development).
+covered under Development in the [plugin README](../../plugins/gu/README-wtf.md#development).
 
 ## Development and release
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/scripts/spawn
+# File:        plugins/gu/scripts/spawn
 # DESCRIPTION: Start a Claude Code session in its own worktree from a free-text
 #   title. The title is slugged by naming.sh (the one definition of a gu-wtf
 #   name) and the session, worktree and branch all get that slug:

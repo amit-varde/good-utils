@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/scripts/wtf-state.sh
+# File:        plugins/gu/scripts/wtf-state.sh
 # DESCRIPTION: Read-only answers about the git state that gu-wtf decides on, so
 #   hooks and skills share one implementation: is a name free to fork, is a
 #   branch safe to close, and what kind of folder is this session in. It never

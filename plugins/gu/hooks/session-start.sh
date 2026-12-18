@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/hooks/session-start.sh
+# File:        plugins/gu/hooks/session-start.sh
 # DESCRIPTION: SessionStart hook (matcher "startup"). Tells Claude, as injected
 #   context, to run /gu-wtf:start before anything else, and says what kind of
 #   folder the session started in so the skill does not have to rediscover it:

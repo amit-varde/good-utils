@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/hooks/worktree-remove.sh
+# File:        plugins/gu/hooks/worktree-remove.sh
 # DESCRIPTION: WorktreeRemove hook. Removes a linked worktree that gu-wtf (or
 #   Claude Code) created under <main checkout>/<worktrees_dir>/, and nothing
 #   else:

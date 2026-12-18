@@ -24,6 +24,9 @@
 #                     scans; a copy here would be a list nobody chose
 #   plugins/gu/skills, .claude-plugin/
 #                     they belong to the plugin, installed from the marketplace
+#   plugins/gu/bin/spawn, plugins/gu/bin/wt-new
+#                     links to plugins/gu/scripts/spawn, which needs scripts/ and
+#                     config/ beside it; they run from the plugin or a checkout
 #   create_release.sh, lib/release-*.bash, release.yaml, scripts/, tests/, docs/
 #                     for maintaining this repo, not for users of the tools
 #

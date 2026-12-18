@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/config/wtf.yaml
+# File:        plugins/gu/config/wtf.yaml
 # DESCRIPTION: Shipped defaults for the gu-wtf plugin. Read by
 #   scripts/wtf-conf.sh, which accepts a strict YAML subset only: "key: value"
 #   (bare, 'single' or "double" quoted), "key:" followed by "  - item" lines,

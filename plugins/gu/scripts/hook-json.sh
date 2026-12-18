@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# File:        plugins/gu-wtf/scripts/hook-json.sh
+# File:        plugins/gu/scripts/hook-json.sh
 # DESCRIPTION: The one place that finds a working python3 and reads the JSON a
 #   Claude Code hook receives on stdin (an object such as
 #   {"hook_event_name":"WorktreeCreate","name":"x","cwd":"/p"}), and the one
