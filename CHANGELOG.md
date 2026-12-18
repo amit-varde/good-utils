@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.2.0
+
+### Features
+- feat: add the gu-wtf plugin #32 https://github.com/amit-varde/good-utils/pull/32 2026-12-18
+
+### Fixes
+- fix: the release waits for every required check #30 https://github.com/amit-varde/good-utils/pull/30 2026-12-17
+
+### Other
+- docs: name the session hooks, wtf-conf and the new tests #35 https://github.com/amit-varde/good-utils/pull/35 2026-12-18
+- refactor: merge gu-wtf into gu, and add bootstrap.sh #34 https://github.com/amit-varde/good-utils/pull/34 2026-12-18
+- ci: run the three slow release tests as parallel jobs #33 https://github.com/amit-varde/good-utils/pull/33 2026-12-18
+- test: port env's gu br, push, update --to, worktree and update plan tests #31 https://github.com/amit-varde/good-utils/pull/31 2026-12-16
+
+
 ## v0.1.0
 
 ### Features
