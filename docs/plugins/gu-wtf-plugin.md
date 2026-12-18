@@ -314,7 +314,7 @@ The hook warns on stderr when the file exists.
 branch splits it from its pull request; deleting a pull request's head branch closes the pull request.
 
 **Where do I change a setting?** Put only that key in `${CLAUDE_PLUGIN_DATA}/wtf.yaml` (it survives a plugin
-update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the eight keys and the lookup order.
+update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the nine keys and the lookup order.
 
 **Why is `spawn` on my PATH?** The plugin's `bin/` is on the PATH of Claude's Bash tool while the plugin is
 enabled. It comes after your own PATH, so it never shadows a tool you have, but a `spawn` of yours shadows

@@ -607,7 +607,7 @@ conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
 # Shipped defaults, under each shell.
 for sh in $BASHES; do
   for kv in work_root=$cf/hm/work worktrees_dir=.claude/worktrees default_remote=origin \
-            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 statusline_bar_width=10; do
+            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 session_start_hint=on statusline_bar_width=10; do
     k=${kv%%=*}; want=${kv#*=}
     out=$(cenv HOME="$cf/hm" "$sh" "$CONF" get "$k" 2>&1); rc=$?
     ck "shipped default $k is $want ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$want"
@@ -620,7 +620,7 @@ conf_out -- files
 ck "files with nothing set lists only the shipped config" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$(cd -P "$PLUGIN/scripts/../config" && pwd)/wtf.yaml" "0:$conf_o"
 conf_out -- check
 ck "check passes on the shipped config" "rc=$conf_rc $conf_e" eq "$conf_rc" 0
-ck "the shipped config has exactly the eight keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 8
+ck "the shipped config has exactly the nine keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 9
 
 # GU_WTF_CONFIG overrides one key and leaves the rest.
 printf 'max_fan_out: 2\n' > "$cf/over.yaml"
@@ -1946,7 +1946,7 @@ keys=$(sed -n 's/^\([a-z_][a-z_0-9]*\):.*/\1/p' "$PLUGIN/config/wtf.yaml")
 miss=""
 for k in $keys; do grep -qF "\`$k\`" "$PREADME" || miss="$miss $k"; done
 ck "the plugin README names every key of config/wtf.yaml" "missing:$miss" test -z "$miss"
-ck "wtf.yaml has eight keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 8
+ck "wtf.yaml has nine keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 9
 
 # Lookup chain.
 miss=""
@@ -2126,6 +2126,29 @@ hk_ss main "$hk/km/.claude" bash          # a sub-folder of a main checkout is s
 hk_ss none "$hk/does-not-exist" bash      # a cwd that is not a folder
 hk_ss none "-dash" bash                   # a cwd that looks like an option
 hk_ss none "$hk/neutral" bash "GU_WTF_CONFIG=$hk/no-such-config.yaml"   # a config that cannot be read: still exit 0
+
+# session_start_hint: off prints nothing and exits 0; on, a bad value, and no key keep the hint.
+printf 'session_start_hint: off\n' > "$hk/hint-off.yaml"
+printf 'session_start_hint: on\n'  > "$hk/hint-on.yaml"
+printf 'session_start_hint: maybe\n' > "$hk/hint-bad.yaml"
+printf 'max_fan_out: 3\n' > "$hk/hint-absent.yaml"
+hk_in="{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"$hk/km\"}"
+for hk_sh in $BASHES; do
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-off.yaml"
+  ck "session_start_hint off: exit 0 and no output ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$hso" "0:"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-off.yaml" "GU_WTF_PYTHON_CANDIDATES="
+  ck "session_start_hint off, without python3: exit 0 and no output ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$hso" "0:"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-on.yaml"
+  ck "session_start_hint on: the hint is printed ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-absent.yaml"
+  ck "session_start_hint absent: the shipped default (on) prints the hint ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-bad.yaml"
+  ck "session_start_hint with a bad value: exit 0, the hint stays on ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+done
+hk_run session-start.sh bash "$hk_in" "GU_WTF_CONFIG=$hk/hint-bad.yaml"
+ck "session_start_hint with a bad value: nothing on stderr" "$hse" eq "$(printf '%s' "$hse" | grep -v 'xcrun_db')" ""
+out=$(cenv bash "$CONF" get session_start_hint 2>&1); ck "the shipped session_start_hint is on" "$out" eq "$out" on
+conf_out GU_WTF_CONFIG="$hk/hint-bad.yaml" -- get session_start_hint >/dev/null; ck "wtf-conf refuses session_start_hint: maybe, naming on or off" "rc=$conf_rc $conf_e" eq "$conf_rc$(has "$conf_e" 'must be on or off' && echo y)" 1y
 
 hk_ss worktree "$hk/kh/.claude/worktrees/w1" bash
 ck "a worktree of a home repo gets the WARNING" "" has "$(hk_ctx "$hso")" "WARNING"
@@ -3461,7 +3484,7 @@ for q in 'Why not `jq`' 'Why does `claude plugin install` not turn the status li
 done
 ck "the guide says compose keeps only the first line" "" grep -qF 'loses every line after the' "$SGUIDE"
 ck "the guide says the docs list no way for a plugin to set statusLine" "" grep -qF 'lists no way for a' "$SGUIDE"
-ck "the guide counts eight settings keys" "" grep -qF 'lists the eight keys' "$SGUIDE"
+ck "the guide counts nine settings keys" "" grep -qF 'lists the nine keys' "$SGUIDE"
 
 # --- the root README ---------------------------------------------------------
 ck "the root README names /gu:statusline" "" grep -qF '/gu:statusline' "$SRREADME"

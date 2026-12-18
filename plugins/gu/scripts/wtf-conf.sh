@@ -12,9 +12,9 @@
 #   maps, flow [] {}, block scalars, a duplicate key, an unknown key, an empty
 #   value, a list item under a scalar. Allowed keys: work_root, worktrees_dir,
 #   home_markers (the only list), default_remote, fetch_timeout_seconds,
-#   max_fan_out (both positive integers), statusline_bar_width (a positive
-#   integer, at most 40) and app_branch_suffix_regex (a valid extended regular
-#   expression).
+#   max_fan_out (both positive integers), session_start_hint (on or off),
+#   statusline_bar_width (a positive integer, at most 40) and
+#   app_branch_suffix_regex (a valid extended regular expression).
 #
 #   Lookup, per key, first file that defines the key wins:
 #     1. $GU_WTF_CONFIG       when set and non-empty; it must be a readable file
@@ -42,10 +42,10 @@
 #              an edited file takes effect on the next call.
 # -----------------------------------------------------------------------------
 
-# The eight keys and their shape: S is a scalar, L is a list.
+# The nine keys and their shape: S is a scalar, L is a list.
 _wtf_conf_kind() { # KEY: set _WTF_KIND to S or L; return 1 for an unknown key
   case "${1-}" in
-    work_root|worktrees_dir|default_remote|fetch_timeout_seconds|app_branch_suffix_regex|max_fan_out|statusline_bar_width)
+    work_root|worktrees_dir|default_remote|fetch_timeout_seconds|app_branch_suffix_regex|max_fan_out|session_start_hint|statusline_bar_width)
       _WTF_KIND=S ;;
     home_markers) _WTF_KIND=L ;;
     *) _WTF_KIND=""; return 1 ;;
@@ -155,6 +155,12 @@ _wtf_conf_check_value() {
         _WTF_ERR="$key must be a positive integer of at most 9 digits, not '$val'"
         return 1
       fi
+      ;;
+    session_start_hint)
+      case $val in
+        on|off) ;;
+        *) _WTF_ERR="$key must be on or off, not '$val'"; return 1 ;;
+      esac
       ;;
     statusline_bar_width)
       case $val in
@@ -401,7 +407,7 @@ _wtf_conf_usage() {
     "$me" "$me" "$me" "$me" "$me"
   printf 'keys: work_root worktrees_dir home_markers default_remote\n'
   printf '      fetch_timeout_seconds app_branch_suffix_regex max_fan_out\n'
-  printf '      statusline_bar_width\n'
+  printf '      session_start_hint statusline_bar_width\n'
   # shellcheck disable=SC2016
   printf 'Lookup, per key: $GU_WTF_CONFIG, then ${CLAUDE_PLUGIN_DATA}/wtf.yaml, then the shipped config/wtf.yaml.\n'
 }

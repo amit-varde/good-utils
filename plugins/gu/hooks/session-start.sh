@@ -21,11 +21,16 @@
 #   which Claude Code also injects as context; the text is fixed ASCII, so it
 #   needs no escaping.
 #
+#   The hint can be turned off: session_start_hint: off in the config prints
+#   nothing at all and exits 0 (see config/wtf.yaml). Any other value, and a
+#   config that cannot be read, leave it on: a hook must never stop a session.
+#
 #   Bash 3.2 compatible (macOS /bin/bash): no mapfile, no ${var,,}, no
 #   readlink -f, no here-strings.
 # INPUT:       JSON on stdin, for example {"hook_event_name":"SessionStart","cwd":"/p"}
 # EXIT:        0 always: a session must start whatever this hook finds.
-# OUTPUT:      stdout: {"hookSpecificOutput":{"hookEventName":"SessionStart",
+# OUTPUT:      stdout: nothing when session_start_hint is off, else
+#              {"hookSpecificOutput":{"hookEventName":"SessionStart",
 #              "additionalContext":"..."}} on one line, or the plain text.
 #              stderr: nothing.
 # STATE:       none. Reads git state and the config files and writes nothing.
@@ -40,6 +45,15 @@ set -u
 # _ss_dir: the physical folder of this script.
 _ss_dir() {
   (cd -P "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
+}
+
+# _ss_hint_on SCRIPTS_DIR: succeed unless session_start_hint is exactly "off".
+# Fail open: no reader, an unreadable config or a bad value all mean on.
+_ss_hint_on() {
+  local v
+  [ -n "$1" ] && [ -r "$1/wtf-conf.sh" ] || return 0
+  v=$(bash "$1/wtf-conf.sh" get session_start_hint 2>/dev/null </dev/null) || return 0
+  [ "$v" != off ]
 }
 
 # _ss_text KIND HOME_REPO: print the context text for KIND (fixed ASCII).
@@ -65,6 +79,7 @@ _ss_main() {
   local dir scripts input_ok=1 cwd="" rc kind=none home=no detail text
   dir=$(_ss_dir) || dir=""
   scripts=${dir:+$dir/../scripts}
+  _ss_hint_on "$scripts" || return 0
 
   # shellcheck source=../scripts/hook-json.sh disable=SC1091
   if [ -n "$scripts" ] && [ -r "$scripts/hook-json.sh" ]; then
