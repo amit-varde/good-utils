@@ -66,6 +66,14 @@ check "standard input is scanned" "$([ "$rc" = 1 ]; echo $?)"
 out=$(SCAN_ROOT="$T/none" bash "$SCRIPT" "$T/term.md" 2>&1); rc=$?
 check "with no blocklist the term passes, and the skip is announced" "$([ "$rc" = 0 ] && [ "${out#*no blocklist}" != "$out" ]; echo $?)"
 
+# One term grep cannot compile would take every other term down with it.
+mkdir -p "$T/bad"
+printf '%s\n' 'forbidden-term-[0-9]+' '(zzbadterm' > "$T/bad/.blocklist.local"
+out=$(SCAN_ROOT="$T/bad" bash "$SCRIPT" "$T/term.md" 2>&1); rc=$?
+check "a term that is not a valid regex is exit 2" "$([ "$rc" = 2 ]; echo $?)"
+check "it is not reported clean, and the line is named" "$([ "${out#*clean}" = "$out" ] && [ "${out#*on line(s): 2}" != "$out" ]; echo $?)"
+check "no term is printed" "$([ "${out#*zzbadterm}" = "$out" ] && [ "${out#*forbidden-term}" = "$out" ]; echo $?)"
+
 out=$(run "$T/missing.md"); rc=$?
 check "a missing file is a usage error" "$([ "$rc" = 2 ]; echo $?)"
 out=$(run); rc=$?

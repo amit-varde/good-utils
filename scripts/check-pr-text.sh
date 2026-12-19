@@ -13,7 +13,8 @@
 # USAGE:       scripts/check-pr-text.sh FILE...
 #              scripts/check-pr-text.sh -          # read standard input
 # ENVIRONMENT: SCAN_ROOT  the repo whose .blocklist.local applies (default: this repo)
-# EXIT:        0 clean, 1 findings, 2 bad usage
+# EXIT:        0 clean, 1 findings, 2 bad usage or a blocklist that cannot be
+#              used (unreadable, or a term that is not a valid regex)
 # FAILURE:     a missing blocklist is announced, not hidden: the other categories
 #              still run and the summary says the blocklist was skipped.
 # STATE:       read-only. Writes one temp file, removed on exit.
@@ -27,10 +28,10 @@ SCAN_ROOT="${SCAN_ROOT:-$REPO}"
 
 [ $# -ge 1 ] || { echo "usage: check-pr-text.sh FILE... (or - for standard input)" >&2; exit 2; }
 case "$1" in
-    -h|--help) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
-BL="$(blocklist_pattern)"
+BL="$(blocklist_pattern)" || exit 2   # fail closed; it has said why
 nfind=0
 nfiles=0
 hit() { nfind=$((nfind + 1)); printf '  [%s] %s:%s\n' "$1" "$2" "$3"; }

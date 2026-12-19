@@ -37,8 +37,10 @@
 # EXIT CODES:
 #   0 - Clean
 #   1 - Findings
-#   2 - Bad usage, or no repo to scan (not inside a git repository, and
-#       neither --repo nor $BU given)
+#   2 - Bad usage, no repo to scan (not inside a git repository, and neither
+#       --repo nor $BU given), or a blocklist that cannot be used: unreadable,
+#       or a term that is not a valid regex. Nothing is scanned then, whatever
+#       --only or --skip says
 #
 # USAGE:
 #   env-scan                         # everything git would commit
@@ -104,7 +106,7 @@ TARGET="$(cd "$TARGET" && pwd)" || { err "Cannot enter $TARGET"; exit 2; }
 SCAN_ROOT="$TARGET"
 source "$BU/lib/scan-patterns.bash"
 BLOCKLIST="$(blocklist_file)"
-BL="$(blocklist_pattern)"
+BL="$(blocklist_pattern)" || exit 2   # fail closed; it has said why
 
 cd "$TARGET" || { err "Cannot enter $TARGET"; exit 2; }
 # The files to look at: what git would commit, else everything.

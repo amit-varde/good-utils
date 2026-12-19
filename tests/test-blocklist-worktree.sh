@@ -105,6 +105,22 @@ check "and its terms are the ones used" \
     '[ "$(blocklist_pattern "$T/wt")" = ownterm ]'
 rm "$T/wt/.blocklist.local"
 
+# CRLF endings must not become part of a term; the last line may have no LF.
+printf '# c\r\n\r\none\r\ntwo\r' > "$T/wt/.blocklist.local"
+check "CRLF line endings are dropped from the terms" \
+    '[ "$(blocklist_pattern "$T/wt")" = "one|two" ]'
+rm "$T/wt/.blocklist.local"
+
+# A list that cannot be applied is a failure the caller can see, never "no terms".
+printf '%s\n(zzbadterm\n' "$TERM" > "$T/wt/.blocklist.local"
+bad_out="$(blocklist_pattern "$T/wt" 2>/dev/null)"; bad_rc=$?
+bad_err="$(blocklist_pattern "$T/wt" 2>&1 >/dev/null)"
+check "a term that is not a valid regex returns 2 and no pattern" \
+    '[ "$bad_rc" -eq 2 ] && [ -z "$bad_out" ]'
+check "the message names the line and no term" \
+    'contains "$bad_err" "on line(s): 2" && ! contains "$bad_err" "zzbadterm" && ! contains "$bad_err" "$TERM"'
+rm "$T/wt/.blocklist.local"
+
 # The hazard lib/scan-patterns.bash warns about: a list belonging to a
 # DIFFERENT checkout must never be reached. git resolves the main working tree
 # from DIR, so a second repo cannot borrow the first one's list.

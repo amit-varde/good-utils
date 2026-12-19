@@ -1107,7 +1107,8 @@ write_notes() {
 # what must not be published.
 notes_sanity() {
     local f="$1" hits pat
-    pat="$(blocklist_pattern "$_REL_DIR" 2>/dev/null || true)"
+    pat="$(blocklist_pattern "$_REL_DIR")" \
+        || die "stopped: the blocklist cannot be used (above), so the notes are unchecked. They are at $f; fix the list and re-run."
     hits=""
     [ -n "$pat" ] && hits="$(grep -nEi -- "$pat" "$f" 2>/dev/null || true)"
     hits="$hits$(grep -nE -- "$EMAIL_RE" "$f" 2>/dev/null || true)"
