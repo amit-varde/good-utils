@@ -302,6 +302,74 @@ check "  the subject is the file's first line" "$(is "$(git -C "$DEMO" log -1 --
 check "  the body came too"      "$(is "$(git -C "$DEMO" log -1 --format=%b)" "and its body.")"
 check "  origin/main moved"      "$(is "$(origin_of main)" "$(head_of)")"
 
+echo "20. a worktree added from a clone pushes under its own name"
+CLONE="$WORK/clone"
+git clone -q "$ORIGIN" "$CLONE"
+WT="$CLONE/.claude/worktrees/feat/wt"
+wt_up() { git -C "$WT" rev-parse --abbrev-ref '@{u}' 2>/dev/null || echo none; }
+wt_commit() { printf '%s\n' "$1" >> "$WT/f"; git -C "$WT" commit -q -am "$1"; }
+gu worktree add clone feat/wt
+check "the worktree is added"     "$(is "$RC" 0)" "$OUT"
+check "  the branch has no upstream" "$(is "$(wt_up)" none)" "$(wt_up)"
+obefore=$(origin_of main)
+printf 'w\n' >> "$WT/f"
+gu push "$WT" --message "from a worktree" --no-gh
+check "gu push publishes it"      "$(is "$RC" 0)" "$OUT"
+check "  as a first push"         "$(has "$OUT" "first push, -u")" "$OUT"
+check "  origin has the branch"   "$(is "$(origin_of feat/wt)" "$(git -C "$WT" rev-parse HEAD)")"
+check "  it tracks its own name"  "$(is "$(wt_up)" origin/feat/wt)" "$(wt_up)"
+check "  main did not move"       "$(is "$(origin_of main)" "$obefore")"
+
+echo "21. a branch that already tracks the default is not pushed onto it"
+# What gu worktree add used to leave behind, under both values of push.default that matter.
+for mode in simple upstream; do
+  git -C "$ORIGIN" branch -q -D feat/wt
+  git -C "$CLONE" fetch -q --prune origin
+  git -C "$WT" branch -q --set-upstream-to=origin/main
+  git -C "$WT" config push.default "$mode"
+  wt_commit "with push.default=$mode"
+  gu push "$WT" --no-gh
+  check "$mode: it is pushed"          "$(is "$RC" 0)" "$OUT"
+  check "  it says whose upstream"     "$(has "$OUT" "origin/main is a default branch")" "$OUT"
+  check "  origin has the branch"      "$(is "$(origin_of feat/wt)" "$(git -C "$WT" rev-parse HEAD)")"
+  check "  it now tracks its own name" "$(is "$(wt_up)" origin/feat/wt)" "$(wt_up)"
+  check "  main did not move"          "$(is "$(origin_of main)" "$obefore")"
+done
+
+echo "22. -f never forces a first push"
+# origin/feat/wt holds a commit this branch does not, and the upstream is main again:
+# a bare --force-with-lease here would rewrite main under push.default=upstream.
+git -C "$PEER" fetch -q origin
+git -C "$PEER" checkout -q -B feat/wt origin/feat/wt
+git -C "$PEER" commit -q --allow-empty -m "someone else"
+git -C "$PEER" push -q origin feat/wt
+theirs=$(origin_of feat/wt)
+git -C "$WT" branch -q --set-upstream-to=origin/main
+wt_commit "mine"
+gu push "$WT" --no-gh -f
+check "it is refused"             "$(has "$OUT" "origin already has a feat/wt")" "$OUT"
+check "  exit 2"                  "$(is "$RC" 2)" "$RC"
+check "  nothing was forced"      "$(lacks "$OUT" "force-with-lease (")" "$OUT"
+check "  their commit survived"   "$(is "$(origin_of feat/wt)" "$theirs")"
+check "  main did not move"       "$(is "$(origin_of main)" "$obefore")"
+
+git -C "$WT" branch -q --set-upstream-to=origin/feat/wt
+gu push "$WT" --no-gh --sync rebase
+check "the way out it names works" "$(is "$RC" 0)" "$OUT"
+check "  their commit is kept"     "$(is "$(git -C "$WT" merge-base --is-ancestor "$theirs" HEAD && echo 0 || echo 1)" 0)"
+
+echo "23. another upstream of another name is left to git, with the way out"
+git -C "$WT" config push.default simple
+git -C "$PEER" push -q origin "$obefore:refs/heads/release/1"
+git -C "$WT" fetch -q origin
+git -C "$WT" reset -q --hard origin/release/1
+git -C "$WT" branch -q --set-upstream-to=origin/release/1
+wt_commit "on a release branch"
+gu push "$WT" --no-gh
+check "git's refusal stands"      "$(is "$RC" 2)" "$OUT"
+check "  it names the way out"    "$(has "$OUT" "branch --unset-upstream")" "$OUT"
+check "  release/1 did not move"  "$(is "$(origin_of release/1)" "$obefore")"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
