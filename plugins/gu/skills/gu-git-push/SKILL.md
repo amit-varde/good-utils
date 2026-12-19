@@ -48,7 +48,7 @@ branch and anything else as the message, so an older habit keeps working.
 ## 4. `-f`
 `gu push -f --message "..."` does the whole thing with no questions: tracked files only,
 rebase a diverged branch, and `--force-with-lease` when the push is rejected as a
-non-fast-forward. It cannot tell an amended branch from a remote that moved - both are
+non-fast-forward (never on a branch's first push). It cannot tell an amended branch from a remote that moved - both are
 "diverged" - so it does not guess: ask which, and pass `--sync none -f` for the first and
 `-f` (or `--sync rebase`) for the second. It still refuses a locked repo, an operation in progress, a protected
 branch, committing to the default branch, a secret, a README gap, an unpushed submodule and

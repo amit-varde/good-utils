@@ -19,6 +19,10 @@
 # to-default     allow the default branch as the target, when it is not protected.
 # dry-run, -n    print the facts and the plan, stage nothing, change nothing.
 #
+# An upstream that is a remote's default branch under another name (fix/x tracking
+# origin/main) is not the branch's own, and counts as none: the push is `-u origin HEAD`.
+# Any other upstream is left to git's push.default.
+#
 # Refuses (-f does not pass any of these): a locked repo, an operation in progress, a
 # detached HEAD, the default or a protected branch without --branch, `upstream: GONE`, a
 # submodule whose gitlink would be committed with unpushed commits of its own, a secret the
@@ -29,7 +33,8 @@
 # only with -f, when origin rejects the push as a non-fast-forward).
 #
 # -f takes three defaults and nothing else: tracked files only, rebase a diverged branch,
-# and --force-with-lease when the push is rejected as a non-fast-forward. It cannot tell an
+# and --force-with-lease when the push is rejected as a non-fast-forward (never on a first
+# push, where the commits already on origin were never this branch's). It cannot tell an
 # amended or rebased local branch from a remote that moved - both read as "diverged" - so it
 # does not guess: `--sync rebase` (or plain -f) takes the remote's work first, and
 # `--sync none -f` keeps yours and forces, naming every commit that force drops.
@@ -95,7 +100,7 @@ push_scan() {         # $1 top, $2 1 when the diff is staged -> 0 clean, 1 findi
 
 main() {
   local repo="" tbranch="" sync="" todefault=0 usegh=1 dry=0 stagedonly=0 rest=0 fetch=1
-  local planrows="" nstage=0 willcommit=0
+  local planrows="" nstage=0 willcommit=0 borrowed=""
   local msgs=() paths=() a top b up def sl fork ba prot protdef target created="" prev=""
   local staged=0 committed="" rebased=0 ahead=0 behind=0 base sub rel n out rc where
 
@@ -137,6 +142,9 @@ main() {
   # ---------- facts ----------
   b=$(branch "$top"); up=$(upstream "$top"); def=$(default_branch "$top"); sl=$(slug "$top")
   fork=""; G "$top" remote get-url upstream >/dev/null && fork=" (fork; upstream=$(slug "$top" upstream))"
+  # From here on such a branch is one that was never pushed: nothing below may use @{u}
+  # or a bare `git push`, both of which would still mean the default branch.
+  if [ "$up" != - ] && push_borrowed_upstream "$top" "$b" "$def"; then borrowed=$up; up=-; fi
   ba="-"; [ "$up" != - ] && ba=$(behind_ahead "$top" '@{u}' HEAD)
   kv repo "$(repo_label "$top")  $sl$fork"
   kv branch "$b -> $up  behind/ahead=$ba  default=$def$( [ "$b" = "$def" ] && echo '  ON DEFAULT')"
@@ -145,7 +153,9 @@ main() {
   if [ "$usegh" = 1 ]; then prot=$(protected "$sl" "$b"); protdef=$(protected "$sl" "$def"); fi
   kv protected "$b=$prot $def=$protdef"
   kv tree "dirty=$(n_dirty "$top") untracked=$(n_untracked "$top") stash=$(n_stash "$top") op=$(op_in_progress "$top") lock=$(lock_level "$top")"
-  if [ "$up" = - ]; then
+  if [ -n "$borrowed" ]; then
+    kv upstream "none ($borrowed is a default branch, not $b's own; the push sets origin/$b)"
+  elif [ "$up" = - ]; then
     upstream_gone "$top" "$b" \
       && push_refuse "upstream GONE for $b (the branch was deleted on origin)" \
                      "push it as a new branch: gu push --branch $b-2 --message \"...\", or clean up with gu br --delete $b"
@@ -349,7 +359,8 @@ main() {
     gu_git "$top" push
   fi
   rc=$GU_RC; out=$GU_OUT
-  if [ "$rc" != 0 ] && gu_force; then
+  # A first push is never forced: what origin already has under that name is not ours.
+  if [ "$rc" != 0 ] && [ "$up" != - ] && [ -z "$created" ] && gu_force; then
     case "$out" in
       *"non-fast-forward"*|*"fetch first"*|*"stale info"*)
         # Say what a force would drop before it drops it, so the output records it. The
@@ -375,8 +386,15 @@ main() {
       *"Authentication failed"*|*"could not read Username"*|*"403"*|*"401"*|*"Permission to"*denied*)
         push_needs_user "GitHub refused the credentials" ;;
       *"non-fast-forward"*|*"fetch first"*)
+        if [ "$up" = - ] || [ -n "$created" ]; then
+          push_refuse "origin already has a $target with other commits" \
+            "to build on them: git -C $top branch --set-upstream-to=origin/$target, then gu push --sync rebase"
+        fi
         push_refuse "the push is not a fast-forward" \
           "if the remote moved: gu push --sync rebase. If you rewrote this branch yourself: -f, which uses --force-with-lease" ;;
+      *"upstream branch of your current branch does not match"*)
+        push_refuse "$b tracks $up, which has another name" \
+          "to publish it as origin/$b: git -C $top branch --unset-upstream, then run the same command again" ;;
       *"stale info"*)
         push_refuse "someone else pushed to this branch since the fetch (--force-with-lease refused)" \
           "gu push --sync rebase to take their work first" ;;
@@ -414,6 +432,18 @@ push_plan() {         # $1 top, rest: the named paths -> action|path|note per ch
              else echo "skip|$rel|$st, not named with --path"; fi ;;
     esac
   done
+}
+
+push_borrowed_upstream() { # $1 top, $2 branch, $3 origin's default -> 0 when the upstream of
+  local top="$1" b="$2" def="$3" remote merge rdef   # $2 is a default branch of another name
+  [ "$b" != "$def" ] || return 1
+  remote=$(G "$top" config "branch.$b.remote") || return 1
+  merge=$(G "$top" config "branch.$b.merge") || return 1
+  merge=${merge#refs/heads/}
+  [ "$merge" != "$b" ] || return 1
+  rdef=$(G "$top" symbolic-ref --short "refs/remotes/$remote/HEAD")
+  rdef=${rdef#"$remote"/}
+  [ "$merge" = "${rdef:-$def}" ]
 }
 
 push_in_list() {      # $1 path, rest: the named paths -> 0 when it is one of them (or under one)
