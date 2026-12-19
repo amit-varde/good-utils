@@ -161,6 +161,18 @@ commit_as "Someone Else" "$BAD_MAIL" "from a fork"
 out="$(scan --range "$GOOD..HEAD")"; rc=$?
 check "still enforces identity"    '[ "$rc" -eq 1 ]'
 
+echo "fails closed on a blocklist term that is not a valid regex"
+printf 'zzgoodterm\n(zzbadterm\n' > "$SRC/.blocklist.local"
+commit_as "$ALLOWED_NAME" "$ALLOWED_MAIL" "a message holding zzgoodterm"
+out="$(scan --range "HEAD~1..HEAD")"; rc=$?
+check "a range is exit 2, not clean" '[ "$rc" -eq 2 ] && ! contains "$out" "clean"'
+check "names the line"               'contains "$out" "on line(s): 2"'
+check "never prints a term"          '! contains "$out" "zzbadterm" && ! contains "$out" "zzgoodterm"'
+printf '%s\037%s\037%s\037%s\037\036' 3333333 "a <a>" "a <a>" "zzgoodterm" > "$T/rec-bad-list"
+out="$(scan --records "$T/rec-bad-list")"; rc=$?
+check "--records is exit 2 too"      '[ "$rc" -eq 2 ]'
+rm "$SRC/.blocklist.local"
+
 echo "fails closed on an unreadable allow list"
 out="$(scan --conf "$T/absent.yaml" --range "HEAD~1..HEAD")"; rc=$?
 check "missing file is exit 2"      '[ "$rc" -eq 2 ]'

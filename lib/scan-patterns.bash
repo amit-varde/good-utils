@@ -32,7 +32,14 @@
 #
 # FUNCTIONS:
 #   blocklist_file DIR    print the blocklist path for repo DIR, or nothing
-#   blocklist_pattern DIR print the terms as one alternation, or nothing
+#   blocklist_pattern DIR print the terms as one alternation, or nothing.
+#                         Returns 2 when a list is there but cannot be used
+#
+#   A list that cannot be used stops the scan; it never reads as "no terms".
+#   The terms are handed to grep as one alternation, and grep rejects all of
+#   it for one term that is not a valid extended regex, so a caller that
+#   carried on would check nothing while reporting clean. Every caller of
+#   blocklist_pattern must check its status.
 #
 #   DIR's own .blocklist.local wins. When DIR has none and DIR is a LINKED
 #   WORKTREE, both fall back to the list in the same repo's main working tree.
@@ -109,10 +116,41 @@ blocklist_file() {
 }
 
 # blocklist_pattern [DIR]: the terms as one ERE alternation, or nothing.
+# Returns 2, printing nothing on stdout, when the list cannot be read or a term
+# is not a valid ERE. stderr then names the file and the line numbers, never a
+# term: the terms are the private names, and CI logs on a public repo are public.
+# Each term is compiled on its own, so that the lines can be named and so that
+# a term such as "name\" cannot turn the "|" after it into a literal.
 blocklist_pattern() {
-    local f
+    local f line n=0 rc bad="" pat="" skip_re='^[[:space:]]*(#|$)'
     f="$(blocklist_file "${1:-}")"
     [ -n "$f" ] || return 0
-    grep -v '^[[:space:]]*#' "$f" | grep -v '^[[:space:]]*$' | paste -sd'|' -
-    return 0
+    if [ ! -r "$f" ]; then
+        printf 'blocklist: cannot read %s\n' "$f" >&2
+        return 2
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        [[ $line =~ $skip_re ]] && continue
+        # No input, so the status is 1 for a usable term and 2 for one grep
+        # cannot compile. grep's own message is dropped: it may quote the term.
+        rc=0
+        grep -iE -e "$line" </dev/null >/dev/null 2>&1 || rc=$?
+        if [ "$rc" -gt 1 ]; then bad="$bad $n"; continue; fi
+        pat="${pat:+$pat|}$line"
+    done < "$f"
+    if [ -n "$bad" ]; then
+        printf 'blocklist: %s: not a valid extended regex on line(s):%s\n' "$f" "$bad" >&2
+        printf 'blocklist: fix or remove them; no term can be checked until then.\n' >&2
+        return 2
+    fi
+    [ -n "$pat" ] || return 0
+    # Valid terms can still be too much for grep once joined.
+    rc=0
+    grep -iE -e "$pat" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        printf 'blocklist: %s: the terms cannot be used together as one regex\n' "$f" >&2
+        return 2
+    fi
+    printf '%s\n' "$pat"
 }
