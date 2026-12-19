@@ -18,6 +18,8 @@
 #   is refused while the repo is locked; --detach still works (hooks are skipped
 #   for that one command; the lock covers the worktree once it exists). --from is the
 #   start point for a new branch (default: origin's default, else the current branch).
+#   A new branch gets no upstream, so its first `gu push` publishes it under its own
+#   name; only `--from origin/<branch>`, the branch's own remote copy, is left to git to track.
 # move <path> <new-name> [--branch]      rename the worktree directory; --branch also renames a
 #                                        branch that was never pushed
 # remove <path> [--force] [--delete-branch]
@@ -188,7 +190,7 @@ wt_list() {
 
 wt_add() {
   local repo="" branch="" name="" from="" pr="" detach=0 subs=0
-  local top main dest start where hooks
+  local top main dest start where hooks track
   while [ $# -gt 0 ]; do
     case "$1" in
       --name) name="${2:-}"; shift ;;
@@ -264,7 +266,12 @@ wt_add() {
       wt_fetch_from "$main" "$start"
     fi
     mkdir -p -- "$(dirname "$dest")" || die "worktree: cannot create $(dirname "$dest") $WT_HINT"
-    git -C "$main" worktree add -b "$branch" "$dest" "$start" || die "worktree: add failed: $dest $WT_HINT"
+    # Left to itself git tracks a remote start point, and a branch that tracks
+    # origin/<default> is refused by `git push` (push.default=simple) or pushed onto
+    # the default branch (push.default=upstream).
+    track=--no-track
+    case "$start" in "origin/$branch"|"refs/remotes/origin/$branch") track="" ;; esac
+    git -C "$main" worktree add ${track:+"$track"} -b "$branch" "$dest" "$start" || die "worktree: add failed: $dest $WT_HINT"
   fi
   if [ "$subs" -eq 1 ] && [ -f "$dest/.gitmodules" ]; then
     git -C "$dest" submodule update --init --recursive || die "worktree: submodule update failed: $dest"

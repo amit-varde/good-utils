@@ -44,7 +44,8 @@ take the next candidate so there are always three:
 
 Pass the choice as `--name`. Omit `--name` when it equals the branch.
 
-- New branch from `origin/<default>`: `gu worktree --add <repo> <branch> [--name <name>]`.
+- New branch from `origin/<default>`: `gu worktree --add <repo> <branch> [--name <name>]`. The branch gets no
+  upstream, so the first `gu push` publishes it under its own name.
 - Existing local branch that is not checked out: the same command (no `-b`; the command checks the branch out).
 - Branch already checked out: stop. The error names the path that has it. Offer a new branch name (through
   this same name question) or `--detach`.

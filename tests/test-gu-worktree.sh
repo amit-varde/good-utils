@@ -318,6 +318,18 @@ ghu worktree list demo --rows
 check "--rows keeps the | format" "$(has "$OUT" "repo|path|branch|dirty|notes")"
 rm -f "$DEMO/.claude/worktrees/openpr/x"
 
+echo "16b. a new branch tracks nothing, unless it starts at its own remote copy"
+git -C "$DEMO" fetch -q origin
+gu worktree add demo fresh --from origin/main
+check "add from origin/main" "$RC" "$(cat "$T/err")"
+check "fresh has no upstream" "$(git -C "$DEMO" config branch.fresh.merge >/dev/null && echo 1 || echo 0)"
+gu worktree move "$DEMO/.claude/worktrees/fresh" fresher --branch
+check "so --branch renames it" "$RC" "$(cat "$T/err")"
+git -C "$DEMO" push -q origin main:remote-only 2>/dev/null
+gu worktree add demo remote-only --from origin/remote-only
+check "add from the branch's own remote copy" "$RC" "$(cat "$T/err")"
+check "remote-only tracks it" "$([ "$(git -C "$DEMO" rev-parse --abbrev-ref 'remote-only@{u}' 2>/dev/null)" = origin/remote-only ] && echo 0 || echo 1)"
+
 echo "17. reset gathers stray worktrees into <repo>/.claude/worktrees; Cursor's only with --all"
 git -C "$DEMO" branch stray main
 git -C "$DEMO" worktree add -q "$T/elsewhere/stray" stray
