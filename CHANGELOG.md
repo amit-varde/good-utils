@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.1
+
+### Fixes
+- fix: stop the scan when a blocklist term is not a valid regex #38 https://github.com/amit-varde/good-utils/pull/38 2026-12-19
+
+### Other
+- docs: show how to install and upgrade gu and the plugin #37 https://github.com/amit-varde/good-utils/pull/37 2026-12-19
+
+
 ## v0.2.0
 
 ### Features
