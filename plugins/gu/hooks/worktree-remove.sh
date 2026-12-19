@@ -71,7 +71,7 @@ _wr_main() {
   rc=$?
   case $rc in
     0) ;;
-    3) _wr_die "no usable python3, so the hook input cannot be read and nothing is removed (fail closed). Install python3, or disable the plugin (claude plugin disable gu@gu) to get Claude Code's own worktree removal back." ;;
+    3) _wr_die "no usable python3, so the hook input cannot be read and nothing is removed (fail closed). Install python3, or disable the plugin (claude plugin disable gu@good-utils) to get Claude Code's own worktree removal back." ;;
     *) _wr_die "the hook input has no \"worktree_path\" (it must be a JSON object with a string worktree_path)" ;;
   esac
 

@@ -12,6 +12,12 @@
 #                    gu-wtf: its skills moved into the gu plugin (/gu-wtf-plan and
 #                    the rest); the plugin was merged to main on 2026-12-18 and
 #                    never released.
+#   legacy_marketplaces
+#                    Names the marketplace was published under before. The claude
+#                    CLI cannot rename one, and adding the same source again keeps
+#                    the old name, so setup.sh uninstalls what the old name holds,
+#                    removes it and adds the marketplace under its present name.
+#                    gu: renamed to good-utils in 0.3.0.
 #   link_prefix      Read by bootstrap.sh, not by setup.sh: the folder whose
 #                    bin/ gets the links to gu and the tools. A leading ~/
 #                    becomes $HOME/. install.sh uses the same default.
@@ -21,6 +27,9 @@
 
 legacy_plugins:
   - gu-wtf
+
+legacy_marketplaces:
+  - gu
 
 link_prefix: ~/.local
 

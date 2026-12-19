@@ -11,7 +11,7 @@ It also holds the **session skills** ("WorkTree with Forks"): they give a sessio
 one name, start every session by asking for it, and fan independent steps out to child sessions. See
 [plugins/gu/README.md](plugins/gu/README.md#session-skills).
 
-`gu@gu` is the only plugin in this repository. Every feature built from now on is a skill, a command or a script
+`gu@good-utils` is the only plugin in this repository. Every feature built from now on is a skill, a command or a script
 in it.
 
 The current version is on the [latest release](https://github.com/amit-varde/good-utils/releases/latest) page, and the
@@ -26,13 +26,13 @@ The `gu` command (with [Homebrew](https://brew.sh)) and the Claude Code plugin a
 both, from a shell:
 
 ```bash
-brew install amit-varde/tap/gu && claude plugin marketplace add amit-varde/good-utils && claude plugin install gu@gu
+brew install amit-varde/tap/gu && claude plugin marketplace add amit-varde/good-utils && claude plugin install gu@good-utils
 ```
 
 To upgrade both later:
 
 ```bash
-brew update && brew upgrade amit-varde/tap/gu && claude plugin marketplace update gu && claude plugin update gu@gu
+brew update && brew upgrade amit-varde/tap/gu && claude plugin marketplace update good-utils && claude plugin update gu@good-utils
 ```
 
 Then start a new Claude Code session, so that it loads the plugin. `gu --version` prints the version of the
@@ -44,8 +44,12 @@ To install the plugin alone, in Claude Code:
 
 ```text
 /plugin marketplace add amit-varde/good-utils
-/plugin install gu@gu
+/plugin install gu@good-utils
 ```
+
+The marketplace was called `gu` before 0.3.0. An install made then stays under that name until it is moved:
+`./setup.sh --upgrade` from a checkout does it, or see
+[Coming from `gu@gu`](docs/migrating-from-env.md#coming-from-gugu).
 
 The plugin is named `gu` (shown as "good-utils"). Every skill is named `gu-<category>-<function>` and you type
 it as it is, for example `/gu-git-status` (the full id `gu:gu-git-status` works too). While the plugin is enabled,
@@ -58,19 +62,19 @@ From a checkout, to try a change before it is merged, add the marketplace by its
 
 ```bash
 claude plugin marketplace add /full/path/to/good-utils
-claude plugin install gu@gu
+claude plugin install gu@good-utils
 ```
 
 Or let the checkout do it, with one of two scripts:
 
 - [bootstrap.sh](#bootstrapsh) installs everything: the plugin, and the `gu` command and the tools on your PATH.
-- [setup.sh](setup.sh) installs the marketplace and `gu@gu` at user scope, and when they are already installed it
+- [setup.sh](setup.sh) installs the marketplace and `gu@good-utils` at user scope, and when they are already installed it
   offers to upgrade them (`--upgrade` takes the offer without asking, `--dry-run` prints every command and runs
   none, `--uninstall` removes them). `--statusline` also installs the status line, or refreshes a stale copy, and
-  never replaces a status line you already have. If the `gu` marketplace is already added from another source (the
+  never replaces a status line you already have. If the `good-utils` marketplace is already added from another source (the
   GitHub URL, say), it shows both sources and asks once before swapping it; `--replace-source` answers yes. It also
-  offers to remove a leftover `gu-wtf@gu`, the name the session skills were first published under, because beside
-  `gu@gu` it would run the same hooks twice. What it removes is listed in [setup.yaml](setup.yaml).
+  offers to remove a leftover `gu-wtf` plugin, the name the session skills were first published under, because beside
+  `gu@good-utils` it would run the same hooks twice. What it removes is listed in [setup.yaml](setup.yaml).
 
 ```bash
 ./setup.sh
@@ -93,7 +97,7 @@ checkout, not from a worktree: the marketplace and the links point into that fol
 | Step | What it does | Skipped by |
 |---|---|---|
 | Prerequisites | Checks `git`, `gh`, `python3` (3.11 or newer), `pyyaml` and `claude`, and prints the install command for each one that is missing. It installs none of them. | never |
-| The plugin | Runs `setup.sh`: the marketplace by full path, `gu@gu`, upgrades, the swap of another source (one question), a leftover `gu-wtf@gu`, and the status line as one more item of that question | `--no-plugin`, `--no-statusline` |
+| The plugin | Runs `setup.sh`: the marketplace by full path, `gu@good-utils`, upgrades, the swap of another source (one question), a leftover `gu-wtf` plugin, and the status line as one more item of that question | `--no-plugin`, `--no-statusline` |
 | The commands | Links `gu` and every tool in `bin/` into `~/.local/bin`, **only when no `gu` is on your PATH** (so a Homebrew `gu` is never shadowed), after writing the list of links to `~/.local/share/gu/bootstrap-links.txt` | `--no-link` (`--link` forces it) |
 
 Options: `-f` takes the recommended answers (it does not answer the marketplace swap; pass `--replace-source`),

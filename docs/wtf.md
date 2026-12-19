@@ -29,12 +29,12 @@ is listed and cleaned up by `gu`.
 
 ```text
 /plugin marketplace add amit-varde/good-utils
-/plugin install gu@gu
+/plugin install gu@good-utils
 ```
 
 From a checkout, `./bootstrap.sh` does the same and also links the `gu` command (see the
 [root README](../README.md#bootstrapsh)); `./setup.sh` alone installs the marketplace and the plugin at user scope,
-and when the plugin is already installed it offers to upgrade it. It also offers to remove a leftover `gu-wtf@gu`,
+and when the plugin is already installed it offers to upgrade it. It also offers to remove a leftover `gu-wtf` plugin,
 the plugin these skills were first published as, and asks once before replacing a marketplace that was added from
 another source (`--replace-source` answers yes). `./setup.sh --dry-run` (or `-n`) prints every command and runs none;
 `--upgrade` takes the offered upgrades without asking; `--no-upgrade` never offers one. Restart your Claude Code sessions afterwards: a running session does not pick up an install or an update.
@@ -238,7 +238,7 @@ flowchart TD
 `<config dir>` is `$CLAUDE_CONFIG_DIR` when set and `$HOME/.claude` otherwise. The installer changes one key of one
 file and nothing else in it; a `settings.json` that is not a JSON object is refused and left alone. It stores
 your existing command but never runs it, and it uses no network. `./setup.sh --uninstall --statusline` and
-`claude plugin uninstall gu@gu` are different things: the first removes the status line, the second removes the
+`claude plugin uninstall gu@good-utils` are different things: the first removes the status line, the second removes the
 plugin and leaves the status line's copies in place (they are outside the plugin, and they keep working).
 
 ### Facts about Claude Code's status line
@@ -281,7 +281,7 @@ Hooks and skills never use `--force`, `--no-verify`, `reset --hard` or `git clea
   network, and runs only when you ask: through `/gu-claude-statusline`, which asks first, or `./setup.sh --statusline`.
 - A child session commits on its own branch and never pushes. The session skills write no pull request and no remote ref
   without a question that names it.
-- Revocation: `claude plugin uninstall gu@gu`, or `./setup.sh --uninstall` from a checkout. Claude Code then
+- Revocation: `claude plugin uninstall gu@good-utils`, or `./setup.sh --uninstall` from a checkout. Claude Code then
   returns to its default worktree behaviour. Worktrees and branches the plugin made stay; `gu worktree --list`
   and `--cleanup` manage them like any other.
 
@@ -348,7 +348,7 @@ at 500 characters, and puts ours after it on the same line. If you want every li
 script only formats the number Claude Code sends and makes no network call.
 
 **How do I turn it off?** To silence only the "run /gu-wtf-plan first" reminder, set `session_start_hint: off` (see the
-plugin README). `claude plugin disable gu@gu` for a while, `claude plugin uninstall gu@gu` for good, switch off every
+plugin README). `claude plugin disable gu@good-utils` for a while, `claude plugin uninstall gu@good-utils` for good, switch off every
 `gu` skill as well as these. Neither touches the status line; remove that with
 `./setup.sh --uninstall --statusline` or `statusline-install.sh --uninstall`.
 

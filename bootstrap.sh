@@ -13,8 +13,8 @@
 #                        installed: that needs privileges this script does not
 #                        ask for. A missing prerequisite does not stop the run.
 #     2  the plugin      setup.sh (never re-implemented here): the marketplace
-#                        gu by this checkout's full path, the plugin gu@gu at
-#                        user scope, upgrades, a leftover gu-wtf@gu removed, a
+#                        gu by this checkout's full path, the plugin gu@good-utils at
+#                        user scope, upgrades, a leftover gu-wtf plugin removed, a
 #                        marketplace added from another source swapped after
 #                        one question, and the gu status line as one more item
 #                        of setup.sh's one question.

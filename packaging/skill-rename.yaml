@@ -70,6 +70,7 @@ exclude:
   - packaging/skill-rename.yaml
   - scripts/rename-skills.sh
   - tests/test-rename-skills.sh
+  - tests/test-gu-docs.sh
 
 include:
   - plans/README.md

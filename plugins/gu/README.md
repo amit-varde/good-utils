@@ -25,24 +25,24 @@ In Claude Code:
 
 ```text
 /plugin marketplace add amit-varde/good-utils
-/plugin install gu@gu
+/plugin install gu@good-utils
 ```
 
 From a checkout, add the marketplace by its full path, not `./`:
 
 ```bash
 claude plugin marketplace add /full/path/to/good-utils
-claude plugin install gu@gu
+claude plugin install gu@good-utils
 ```
 
 Or let the checkout do it. `./bootstrap.sh` runs `setup.sh` and links the `gu` command and the tools in `bin/`
-onto your PATH; `./setup.sh` alone installs the marketplace and `gu@gu` at user scope and offers to upgrade what is
+onto your PATH; `./setup.sh` alone installs the marketplace and `gu@good-utils` at user scope and offers to upgrade what is
 already installed. `./setup.sh --statusline` also installs the [status line](#status-line), or refreshes a stale
 copy of it. The root README has the options.
 
 While the plugin is enabled, `gu`, `spawn` and `wt-new` are on the PATH of Claude's Bash tool.
 
-To remove it, run `claude plugin uninstall gu@gu` or `./setup.sh --uninstall` (`./bootstrap.sh --uninstall` also
+To remove it, run `claude plugin uninstall gu@good-utils` or `./setup.sh --uninstall` (`./bootstrap.sh --uninstall` also
 removes the links). Claude Code then goes back to its own worktree behaviour. The status line is not part of that
 removal; see [Uninstall and rollback](#uninstall-and-rollback).
 
@@ -239,7 +239,7 @@ installer stores your command and never runs it; Claude Code runs it through the
 `/gu-claude-statusline uninstall`, `statusline-install.sh --uninstall` or `./setup.sh --uninstall --statusline` puts the saved `statusLine` back,
 or removes the key when none was saved, and removes `<config dir>/gu-wtf/`. It leaves a `statusLine` that is not
 ours alone. The backups stay. To roll back by hand, copy the newest `settings.json.bak.<timestamp>` over
-`settings.json` and delete `<config dir>/gu-wtf/`. `claude plugin uninstall gu@gu` does not remove the status
+`settings.json` and delete `<config dir>/gu-wtf/`. `claude plugin uninstall gu@good-utils` does not remove the status
 line, because the copies live outside the plugin.
 
 ### Things to know about Claude Code's status line
@@ -382,11 +382,11 @@ Rules for a change:
 - Every option is a `--long-flag`; the only short flags are `-f`, `-r` and `-n` (the same as `--dry-run`).
 - The name rule changes in `scripts/naming.sh` and nowhere else.
 - No personal path, address or private name in any file, test or commit; `bin/env-scan` checks it.
-- A new feature is a skill, a command or a script in this plugin. This repository has one plugin, `gu@gu`.
+- A new feature is a skill, a command or a script in this plugin. This repository has one plugin, `gu@good-utils`.
 
 Compatibility: the `WorktreeCreate` hook relies on Claude Code accepting a linked worktree that a hook creates
 under the repo's own `.claude/worktrees/`. That is not confirmed for every Claude Code version. If
-`claude --worktree <name>` aborts after you install the plugin, run `claude plugin disable gu@gu`, which
+`claude --worktree <name>` aborts after you install the plugin, run `claude plugin disable gu@good-utils`, which
 restores Claude Code's own behaviour (and switches off every `gu` skill with it), and report the version.
 
 ## Release

@@ -34,6 +34,26 @@ act once. Nothing here affects a first-time user.
 - **`fu-open` has no built-in editor.** A mapped app that is not installed falls back to the system
   opener.
 
+## Coming from `gu@gu`
+
+In 0.3.0 the marketplace was renamed from `gu` to `good-utils`, so the plugin id is `gu@good-utils`. Claude
+Code cannot rename a marketplace you have added, and adding the same source again keeps the old name, so an old
+install has to be moved once. From a checkout:
+
+```bash
+git pull && ./setup.sh --upgrade
+```
+
+It removes the old marketplace and its plugins, adds `good-utils`, installs `gu` and keeps your own
+`wtf.yaml`. Without a checkout, run these in Claude Code (a `wtf.yaml` of your own in
+`~/.claude/plugins/data/gu-gu/` goes to `~/.claude/plugins/data/gu-good-utils/`, so copy it first):
+
+```text
+/plugin marketplace remove gu
+/plugin marketplace add amit-varde/good-utils
+/plugin install gu@good-utils
+```
+
 ## Skill names in 0.3.0
 
 Every skill is now named `gu-<category>-<function>`, so you type `/gu-<category>-<function>`; the full id

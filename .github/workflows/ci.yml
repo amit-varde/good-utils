@@ -275,7 +275,7 @@ jobs:
   # A marketplace install copies one plugin folder (plugins/gu) alone into a cache.
   # This job does what a user does, on a runner that has never seen the plugin:
   # validate the manifests with the claude CLI, add this checkout as a marketplace,
-  # install gu@gu into a throwaway HOME, and run the installed copy. A file a plugin reaches outside its own folder passes every
+  # install gu@good-utils into a throwaway HOME, and run the installed copy. A file a plugin reaches outside its own folder passes every
   # other job and breaks only here.
   plugin:
     name: plugin install (${{ matrix.os }})
@@ -308,7 +308,7 @@ jobs:
       - name: session skills (naming, config, state, spawn, hooks, status line, setup.sh)
         run: ./tests/test-gu-wtf.sh
 
-      # The same CI rule applies. The test installs gu@gu from this checkout and from
+      # The same CI rule applies. The test installs gu@good-utils from this checkout and from
       # a git clone of it, and runs the installed copies.
       - name: validate, install on a clean HOME, run the installed copy
         run: ./tests/test-plugin-install.sh

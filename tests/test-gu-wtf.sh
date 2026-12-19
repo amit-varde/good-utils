@@ -1444,14 +1444,19 @@ ckver() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$F/checkout/plugins/$1/.c
 shift
 case "$1 ${2:-}" in
   "marketplace list")
-    if [ -f "$F/mp" ]; then
-      IFS='|' read -r kind detail < "$F/mp"
+    # $F/mp is this marketplace (good-utils); $F/mp_old is one added under the old name, gu.
+    entry() {
+      IFS='|' read -r kind detail < "$2"
       case "$kind" in
-        directory) printf '[{"name":"gu","source":"directory","path":"%s","installLocation":"%s"}]\n' "$detail" "$detail" ;;
-        git)       printf '[{"name":"gu","source":"git","url":"%s","installLocation":"%s"}]\n' "$detail" "$F/checkout" ;;
-        *)         printf '[{"name":"gu","source":"github","repo":"%s","installLocation":"%s"}]\n' "$detail" "$F/checkout" ;;
+        directory) printf '{"name":"%s","source":"directory","path":"%s","installLocation":"%s"}' "$1" "$detail" "$detail" ;;
+        git)       printf '{"name":"%s","source":"git","url":"%s","installLocation":"%s"}' "$1" "$detail" "$F/checkout" ;;
+        *)         printf '{"name":"%s","source":"github","repo":"%s","installLocation":"%s"}' "$1" "$detail" "$F/checkout" ;;
       esac
-    else echo '[{"name":"other","source":"github","repo":"x/y","installLocation":"/x"}]'; fi
+    }
+    printf '[{"name":"other","source":"github","repo":"x/y","installLocation":"/x"}'
+    [ ! -f "$F/mp" ] || { printf ','; entry good-utils "$F/mp"; }
+    [ ! -f "$F/mp_old" ] || { printf ','; entry gu "$F/mp_old"; }
+    echo ']'
     exit 0 ;;
   "marketplace add")
     failing marketplace-add
@@ -1459,20 +1464,23 @@ case "$1 ${2:-}" in
     echo "added"; exit 0 ;;
   "marketplace update") failing marketplace-update; echo "updated"; exit 0 ;;
   "marketplace remove")
-    failing marketplace-remove; rm -f "$F/mp"
+    failing marketplace-remove
+    case "$3" in gu) rm -f "$F/mp_old" ;; *) rm -f "$F/mp" ;; esac
     # The real CLI may or may not drop the plugins of a removed marketplace; FAKE_RM_KEEPS=1 keeps them.
-    [ -n "${FAKE_RM_KEEPS:-}" ] || : > "$F/plugins"
+    if [ -z "${FAKE_RM_KEEPS:-}" ] && [ -f "$F/plugins" ]; then
+      grep -v "@$3 " "$F/plugins" > "$F/plugins.new"; mv "$F/plugins.new" "$F/plugins"
+    fi
     echo "removed"; exit 0 ;;
 esac
 case "$1" in
   list)
     if [ "${2:-}" = "--available" ]; then
-      printf '{"installed":[],"available":[{"pluginId":"gu@gu","name":"gu","marketplaceName":"gu","source":"./plugins/gu"},{"pluginId":"gu@elsewhere","name":"gu","version":"9.9.9"}]}\n'
+      printf '{"installed":[],"available":[{"pluginId":"gu@good-utils","name":"gu","marketplaceName":"good-utils","source":"./plugins/gu"},{"pluginId":"gu@elsewhere","name":"gu","version":"9.9.9"}]}\n'
       exit 0
     fi
     printf '[{"id":"cc-plugin-x@builtin","version":"unknown","scope":"user"}'
     printf ',{"id":"gu@elsewhere","version":"5.0.0","scope":"user"}'
-    printf ',{"id":"gu-wtf@gu","version":"7.7.7","scope":"project"}'
+    printf ',{"id":"gu-wtf@good-utils","version":"7.7.7","scope":"project"}'
     if [ -f "$F/plugins" ]; then
       while read -r id ver; do [ -n "$id" ] && printf ',{"id":"%s","version":"%s","scope":"user","enabled":true}' "$id" "$ver"; done < "$F/plugins"
     fi
@@ -1501,7 +1509,7 @@ su_reset() {
   cp "$REPO/setup.sh" "$CK/setup.sh"; chmod +x "$CK/setup.sh"
   cp "$REPO/setup.yaml" "$CK/setup.yaml"; cp "$REPO/lib/yaml-subset.bash" "$CK/lib/yaml-subset.bash"
   cat > "$CK/.claude-plugin/marketplace.json" <<'MPEOF'
-{"name":"gu","owner":{"name":"Test Owner"},"plugins":[
+{"name":"good-utils","owner":{"name":"Test Owner"},"plugins":[
  {"name":"gu","source":"./plugins/gu","description":"first"}]}
 MPEOF
   su_cat "$1"
@@ -1522,8 +1530,8 @@ su_have() {
 # legacy gu-wtf too when a second version is given.
 su_inst() {
   : > "$FAKE/plugins"
-  [ -z "$1" ] || echo "gu@gu $1" >> "$FAKE/plugins"
-  [ -z "${2:-}" ] || echo "gu-wtf@gu $2" >> "$FAKE/plugins"
+  [ -z "$1" ] || echo "gu@good-utils $1" >> "$FAKE/plugins"
+  [ -z "${2:-}" ] || echo "gu-wtf@good-utils $2" >> "$FAKE/plugins"
 }
 # su_run [ANSWER] -- ARGS: run the fixture's setup.sh under $SH; set OUT (stdout and stderr) and RC.
 su_run() {
@@ -1550,37 +1558,37 @@ for SH in $BASHES; do
   su_reset 0.1.0; FAIL=""; UID_FAKE=""
   su_run -- ; ck "$P fresh: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P fresh: marketplace added from the checkout, user scope" "$(cat "$LOG")" su_called "plugin marketplace add $(cd "$CK" && pwd -P) --scope user"
-  ck "$P fresh: gu installed at user scope" "$(cat "$LOG")" su_called "plugin install gu@gu --scope user"
+  ck "$P fresh: gu installed at user scope" "$(cat "$LOG")" su_called "plugin install gu@good-utils --scope user"
   ck "$P fresh: tells the user to restart" "$OUT" has "$OUT" "Restart your Claude Code sessions"
-  ck "$P fresh: gu is in the fake state at the catalog version" "$(cat "$FAKE/plugins")" eq "$(su_version gu@gu)" "0.1.0"
+  ck "$P fresh: gu is in the fake state at the catalog version" "$(cat "$FAKE/plugins")" eq "$(su_version gu@good-utils)" "0.1.0"
 
   # rerun with equal versions: up to date, no mutating call
   su_run -- ; ck "$P rerun: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P rerun: says up to date" "$OUT" has "$OUT" "gu@gu: installed 0.1.0, up to date"
+  ck "$P rerun: says up to date" "$OUT" has "$OUT" "gu@good-utils: installed 0.1.0, up to date"
   ck "$P rerun: no mutating call" "$(su_muts)" su_nomut
   ck "$P rerun: says git pull for a checkout source" "$OUT" has "$OUT" "run git pull in "
   ck "$P rerun: does not run marketplace update for a checkout" "$(su_muts)" eq "$(su_count 'marketplace update')" 0
   ck "$P rerun: no restart message when nothing changed" "$OUT" eq "${OUT#*Restart your Claude Code sessions}" "$OUT"
-  ck "$P rerun: a project-scope gu-wtf entry is not read as installed" "$OUT" eq "${OUT#*gu-wtf@gu}" "$OUT"
+  ck "$P rerun: a project-scope gu-wtf entry is not read as installed" "$OUT" eq "${OUT#*gu-wtf@good-utils}" "$OUT"
 
   # an older installed version: offered; yes upgrades, no leaves, no terminal reports only
   su_cat 0.2.0
   su_run no --; ck "$P older, answer no: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P older, answer no: names the pending command" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
+  ck "$P older, answer no: names the pending command" "$OUT" has "$OUT" "claude plugin update gu@good-utils --scope user"
   ck "$P older, answer no: nothing changed" "$(su_muts)" su_nomut
-  ck "$P older, answer no: installed version still 0.1.0" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 0.1.0
+  ck "$P older, answer no: installed version still 0.1.0" "$(su_version gu@good-utils)" eq "$(su_version gu@good-utils)" 0.1.0
   su_run -- ; ck "$P older, no terminal and no flag: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P older, no terminal and no flag: only prints the command" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
+  ck "$P older, no terminal and no flag: only prints the command" "$OUT" has "$OUT" "claude plugin update gu@good-utils --scope user"
   ck "$P older, no terminal and no flag: runs nothing" "$(su_muts)" su_nomut
   ck "$P older, no terminal and no flag: says why" "$OUT" has "$OUT" "no terminal"
   su_run yes --; ck "$P older, answer yes: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P older, answer yes: upgrades gu only" "$(su_muts)" eq "$(su_muts)" "plugin update gu@gu --scope user"
-  ck "$P older, answer yes: installed is now 0.2.0" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 0.2.0
+  ck "$P older, answer yes: upgrades gu only" "$(su_muts)" eq "$(su_muts)" "plugin update gu@good-utils --scope user"
+  ck "$P older, answer yes: installed is now 0.2.0" "$(su_version gu@good-utils)" eq "$(su_version gu@good-utils)" 0.2.0
   ck "$P older, answer yes: restart message" "$OUT" has "$OUT" "Restart your Claude Code sessions"
 
   # --upgrade asks nothing; --no-upgrade stays silent
   su_cat 0.3.0
-  su_run no -- --upgrade; ck "$P --upgrade: upgrades gu without asking (even with answer no)" "$(su_muts)" eq "$(su_muts | sort | tr '\n' ' ')" "plugin update gu@gu --scope user "
+  su_run no -- --upgrade; ck "$P --upgrade: upgrades gu without asking (even with answer no)" "$(su_muts)" eq "$(su_muts | sort | tr '\n' ' ')" "plugin update gu@good-utils --scope user "
   su_cat 0.4.0
   su_run yes -- --no-upgrade; ck "$P --no-upgrade: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P --no-upgrade: runs nothing" "$(su_muts)" su_nomut
@@ -1593,13 +1601,13 @@ for SH in $BASHES; do
   # installed NEWER than the catalog: reported as differs, never upgraded
   su_inst 9.0.0; su_cat 0.5.0
   su_run -- --upgrade; ck "$P newer installed: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P newer installed: reported as differs" "$OUT" has "$OUT" "gu@gu: installed 9.0.0, catalog 0.5.0: differs"
+  ck "$P newer installed: reported as differs" "$OUT" has "$OUT" "gu@good-utils: installed 9.0.0, catalog 0.5.0: differs"
   ck "$P newer installed: not updated, even with --upgrade" "$(su_muts)" su_nomut
-  ck "$P newer installed: version untouched" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 9.0.0
+  ck "$P newer installed: version untouched" "$(su_version gu@good-utils)" eq "$(su_version gu@good-utils)" 9.0.0
 
   # a version that cannot be ordered (not plain dotted integers) is offered
   su_inst 0.5.0-rc1
-  su_run -- ; ck "$P unorderable version: offered" "$OUT" has "$OUT" "claude plugin update gu@gu --scope user"
+  su_run -- ; ck "$P unorderable version: offered" "$OUT" has "$OUT" "claude plugin update gu@good-utils --scope user"
 
   # a marketplace from a different source: report both, change nothing, exit 1
   su_reset 0.1.0; su_have "github|someone/else"; su_inst 0.1.0
@@ -1616,11 +1624,11 @@ for SH in $BASHES; do
   su_reset 0.1.0; su_have github; su_inst 0.1.0
   su_run -- --replace-source; ck "$P swap, --replace-source: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P swap: shows both sources and the two commands first" "$OUT" has "$OUT" "Swapping runs:"
-  ck "$P swap: remove, then add from the checkout's full path, then install again" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin marketplace remove gu|plugin marketplace add $CKP --scope user|plugin install gu@gu --scope user|"
+  ck "$P swap: remove, then add from the checkout's full path, then install again" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin marketplace remove good-utils|plugin marketplace add $CKP --scope user|plugin install gu@good-utils --scope user|"
   ck "$P swap: the marketplace is now the checkout" "$(cat "$FAKE/mp")" eq "$(cat "$FAKE/mp")" "directory|$CKP"
   ck "$P swap: says to restart" "$OUT" has "$OUT" "Restart your Claude Code sessions"
   su_reset 0.1.0; su_have github; su_inst 0.1.0; RM_KEEPS=1
-  su_run -- --replace-source; ck "$P swap, the CLI keeps the plugins: no reinstall" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin marketplace remove gu|plugin marketplace add $CKP --scope user|"
+  su_run -- --replace-source; ck "$P swap, the CLI keeps the plugins: no reinstall" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin marketplace remove good-utils|plugin marketplace add $CKP --scope user|"
   RM_KEEPS=""
   su_reset 0.1.0; su_have github; su_inst 0.1.0
   su_run yes --; ck "$P swap, answer yes: swapped, exit 0" "rc=$RC $(cat "$FAKE/mp")" eq "$RC $(cat "$FAKE/mp")" "0 directory|$CKP"
@@ -1647,22 +1655,60 @@ for SH in $BASHES; do
   # setup.yaml legacy_plugins: a leftover gu-wtf is offered for removal in the one question
   su_reset 0.1.0; su_have checkout; su_inst 0.1.0 0.1.0
   su_run no --; ck "$P legacy: exit 0, answer no" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P legacy: says it is no longer shipped" "$OUT" has "$OUT" "gu-wtf@gu: installed 0.1.0, no longer shipped"
-  ck "$P legacy: names the uninstall command" "$OUT" has "$OUT" "claude plugin uninstall gu-wtf@gu --scope user"
+  ck "$P legacy: says it is no longer shipped" "$OUT" has "$OUT" "gu-wtf@good-utils: installed 0.1.0, no longer shipped"
+  ck "$P legacy: names the uninstall command" "$OUT" has "$OUT" "claude plugin uninstall gu-wtf@good-utils --scope user"
   ck "$P legacy, answer no: left installed, nothing run" "$(su_muts)" su_nomut
   ck "$P legacy, answer no: says so" "$OUT" has "$OUT" "Leftover plugins left installed."
-  su_run yes --; ck "$P legacy, answer yes: uninstalls only gu-wtf" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu-wtf@gu --scope user"
-  ck "$P legacy, answer yes: it is gone from the fake state" "$(cat "$FAKE/plugins")" eq "$(su_version gu-wtf@gu)" ""
-  ck "$P legacy, answer yes: gu is still installed" "$(su_version gu@gu)" eq "$(su_version gu@gu)" 0.1.0
+  su_run yes --; ck "$P legacy, answer yes: uninstalls only gu-wtf" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu-wtf@good-utils --scope user"
+  ck "$P legacy, answer yes: it is gone from the fake state" "$(cat "$FAKE/plugins")" eq "$(su_version gu-wtf@good-utils)" ""
+  ck "$P legacy, answer yes: gu is still installed" "$(su_version gu@good-utils)" eq "$(su_version gu@good-utils)" 0.1.0
   su_inst 0.1.0 0.1.0; su_run --; ck "$P legacy, no terminal: reported, nothing run" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
-  su_run -- --upgrade; ck "$P legacy, --upgrade: removed without asking" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu-wtf@gu --scope user"
+  su_run -- --upgrade; ck "$P legacy, --upgrade: removed without asking" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu-wtf@good-utils --scope user"
   su_inst 0.1.0 0.1.0; su_run yes -- --no-upgrade; ck "$P legacy, --no-upgrade: left installed, nothing run" "$(su_muts)" su_nomut
   ck "$P legacy, --no-upgrade: says it is left, and why it matters" "$OUT" has "$OUT" "left installed (--no-upgrade)"
   su_inst 0.1.0 0.1.0; su_run yes -- --only gu; ck "$P legacy, --only: not touched" "$(su_muts)" su_nomut
-  su_inst 0.1.0 0.1.0; FAIL="uninstall:gu-wtf@gu"; su_run -- --upgrade; FAIL=""; ck "$P legacy, a failed uninstall: exit 1" "rc=$RC" eq "$RC" 1
+  su_inst 0.1.0 0.1.0; FAIL="uninstall:gu-wtf@good-utils"; su_run -- --upgrade; FAIL=""; ck "$P legacy, a failed uninstall: exit 1" "rc=$RC" eq "$RC" 1
   su_inst 0.1.0 0.1.0; su_run -- --uninstall
-  ck "$P legacy, --uninstall: gu, then gu-wtf, then the marketplace" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@gu --scope user|plugin uninstall gu-wtf@gu --scope user|plugin marketplace remove gu|"
+  ck "$P legacy, --uninstall: gu, then gu-wtf, then the marketplace" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@good-utils --scope user|plugin uninstall gu-wtf@good-utils --scope user|plugin marketplace remove good-utils|"
   su_have checkout; su_inst 0.1.0; su_run yes --; ck "$P legacy: a project-scope gu-wtf is never removed" "$(su_muts)" su_nomut
+
+  # setup.yaml legacy_marketplaces: an install under the old name gu is moved
+  CKP="$(cd "$CK" && pwd -P)"
+  export CLAUDE_CONFIG_DIR="$SU/cfg"; DATA="$SU/cfg/plugins/data"
+  su_old() { su_reset 0.1.0; rm -rf "$SU/cfg"; echo "${1:-directory|$CKP}" > "$FAKE/mp_old"; printf 'gu@gu 0.1.0\ngu-wtf@gu 0.1.0\n' > "$FAKE/plugins"; }
+  MOVE="plugin uninstall gu@gu --scope user|plugin uninstall gu-wtf@gu --scope user|plugin marketplace remove gu|plugin marketplace add $CKP --scope user|plugin install gu@good-utils --scope user|"
+  su_old; mkdir -p "$DATA/gu-gu"; echo 'max_fan_out: 2' > "$DATA/gu-gu/wtf.yaml"
+  su_run -- --upgrade; ck "$P rename, --upgrade: exit 0" "rc=$RC $OUT" eq "$RC" 0
+  ck "$P rename: uninstalls the old ids, removes gu, adds, installs" "$(su_muts | tr '\n' '|')" eq "$(su_muts | tr '\n' '|')" "$MOVE"
+  ck "$P rename: the old marketplace is gone" "" test ! -e "$FAKE/mp_old"
+  ck "$P rename: the user's wtf.yaml follows the new name" "$OUT" grep -qx 'max_fan_out: 2' "$DATA/gu-good-utils/wtf.yaml"
+  su_run -- --upgrade; ck "$P rename, again: exit 0, nothing to move" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
+  su_old; mkdir -p "$DATA/gu-gu" "$DATA/gu-good-utils"; echo old > "$DATA/gu-gu/wtf.yaml"; echo new > "$DATA/gu-good-utils/wtf.yaml"
+  su_run yes --; ck "$P rename, answer yes: moved" "rc=$RC $(su_muts | tr '\n' '|')" eq "$RC $(su_muts | tr '\n' '|')" "0 $MOVE"
+  ck "$P rename: an existing wtf.yaml is not overwritten" "$OUT" grep -qx new "$DATA/gu-good-utils/wtf.yaml"
+  su_old; su_run --; ck "$P rename, no terminal: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  ck "$P rename, no terminal: names the commands" "$OUT" has "$OUT" "claude plugin marketplace remove gu"
+  su_run no --; ck "$P rename, answer no: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  su_run yes -- --no-upgrade; ck "$P rename, --no-upgrade: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  su_run -- -n; ck "$P rename, dry run: exit 0, nothing run" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
+  ck "$P rename, dry run: prints the removal" "$OUT" has "$OUT" "[dry-run] claude plugin marketplace remove gu"
+  su_old "github|amit-varde/good-utils"
+  su_run -- --upgrade; ck "$P rename, another source: --upgrade does not move it" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  su_run -- --replace-source; ck "$P rename, another source, --replace-source: moved to this checkout" "rc=$RC $(su_muts | tr '\n' '|')" eq "$RC $(su_muts | tr '\n' '|')" "0 $MOVE"
+  su_old "github|someone/else"
+  su_run -- --upgrade; ck "$P a gu marketplace that is not good-utils: left alone, exit 0" "rc=$RC $(cat "$FAKE/mp_old")" eq "$RC $(cat "$FAKE/mp_old")" "0 github|someone/else"
+  ck "$P a gu marketplace that is not good-utils: nothing of it uninstalled" "$(su_muts)" eq "$(su_count 'uninstall|marketplace remove')" 0
+  su_old; FAIL="uninstall:gu@gu"; su_run -- --upgrade; FAIL=""
+  ck "$P rename, a failed uninstall: exit 1, gu kept, nothing added" "rc=$RC $(su_count 'marketplace (remove|add)')" eq "$RC $(su_count 'marketplace (remove|add)')" "1 0"
+  su_run -- --upgrade; ck "$P rename, run again after the failure: finishes" "rc=$RC $(su_version gu@good-utils)" eq "$RC $(su_version gu@good-utils)" "0 0.1.0"
+  su_old; FAIL="marketplace-add"; su_run -- --upgrade; FAIL=""
+  ck "$P rename, a failed add: exit 1" "rc=$RC" eq "$RC" 1
+  su_run -- --upgrade; ck "$P rename, run again after a failed add: finishes" "rc=$RC $(su_version gu@good-utils)" eq "$RC $(su_version gu@good-utils)" "0 0.1.0"
+  su_old; su_run -- --uninstall
+  ck "$P rename, --uninstall: removes what is under the old name" "rc=$RC $(su_muts | tr '\n' '|')" eq "$RC $(su_muts | tr '\n' '|')" "0 plugin uninstall gu@gu --scope user|plugin uninstall gu-wtf@gu --scope user|plugin marketplace remove gu|"
+  su_reset 0.1.0; printf 'legacy_marketplaces:\n  - good-utils\n' > "$CK/setup.yaml"
+  su_run --; ck "$P setup.yaml names the current marketplace: exit 1, nothing changed" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 1
+  unset CLAUDE_CONFIG_DIR
 
   # setup.yaml is read strictly: nothing changes when it is wrong
   su_reset 0.1.0; printf 'legacy_plugins:\n  - gu\n' > "$CK/setup.yaml"
@@ -1677,9 +1723,9 @@ for SH in $BASHES; do
   # a GitHub source: matches --from github (also as an https git URL); offers marketplace update
   su_reset 0.1.0; su_have github; su_inst 0.1.0
   su_run no -- --from github; ck "$P github: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P github: offers marketplace update" "$OUT" has "$OUT" "claude plugin marketplace update gu"
+  ck "$P github: offers marketplace update" "$OUT" has "$OUT" "claude plugin marketplace update good-utils"
   ck "$P github: answer no runs nothing" "$(su_muts)" su_nomut
-  su_run yes -- --from github; ck "$P github, yes: runs marketplace update" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update gu"
+  su_run yes -- --from github; ck "$P github, yes: runs marketplace update" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update good-utils"
   su_have "git|https://github.com/amit-varde/good-utils.git"
   su_run no -- --from github; ck "$P github as a https git URL: accepted as the same source" "rc=$RC $OUT" eq "$RC" 0
   su_run -- ; ck "$P github source, checkout run: exit 1 (different source)" "rc=$RC" eq "$RC" 1
@@ -1687,13 +1733,13 @@ for SH in $BASHES; do
   su_run -- --from github; ck "$P --from github fresh: adds amit-varde/good-utils" "$(cat "$LOG")" su_called "plugin marketplace add amit-varde/good-utils --scope user"
   # github: a refresh changes the catalog, then only the plugins that still differ are updated
   su_reset 0.1.0; su_have github; su_inst 0.1.0
-  su_run -- --from github --upgrade; ck "$P github --upgrade: refreshes, then finds both current" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update gu"
+  su_run -- --from github --upgrade; ck "$P github --upgrade: refreshes, then finds both current" "$(su_muts)" eq "$(su_muts)" "plugin marketplace update good-utils"
   ck "$P github --upgrade: says every plugin matches" "$OUT" has "$OUT" "every plugin matches the catalog"
 
   # --only
   su_reset 0.1.0
   su_run -- --only gu; ck "$P --only: installs just that plugin" "$(su_muts)" eq "$(su_muts | grep -c 'plugin install')" 1
-  ck "$P --only: it is gu" "$(cat "$LOG")" su_called "plugin install gu@gu --scope user"
+  ck "$P --only: it is gu" "$(cat "$LOG")" su_called "plugin install gu@good-utils --scope user"
   su_run -- --only gu-wtf; ck "$P --only a legacy plugin: exit 2 (it is not in the marketplace)" "rc=$RC" eq "$RC" 2
   su_run -- --only nope; ck "$P --only unknown plugin: exit 2" "rc=$RC $OUT" eq "$RC" 2
   su_run -- --only; ck "$P --only without a value: exit 2" "rc=$RC" eq "$RC" 2
@@ -1702,12 +1748,12 @@ for SH in $BASHES; do
   # --uninstall
   su_reset 0.1.0; su_have checkout; su_inst 0.1.0
   su_run -- --uninstall; ck "$P --uninstall: exit 0" "rc=$RC $OUT" eq "$RC" 0
-  ck "$P --uninstall: uninstalls gu, then removes the marketplace" "$(su_muts)" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@gu --scope user|plugin marketplace remove gu|"
+  ck "$P --uninstall: uninstalls gu, then removes the marketplace" "$(su_muts)" eq "$(su_muts | tr '\n' '|')" "plugin uninstall gu@good-utils --scope user|plugin marketplace remove good-utils|"
   su_run -- --uninstall; ck "$P --uninstall again: exit 0, nothing left to do" "rc=$RC $(su_muts)" eq "$RC$(su_muts)" 0
   su_have checkout; su_inst 0.1.0
-  su_run -- --uninstall --only gu; ck "$P --uninstall --only: removes that plugin, keeps the marketplace" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu@gu --scope user"
+  su_run -- --uninstall --only gu; ck "$P --uninstall --only: removes that plugin, keeps the marketplace" "$(su_muts)" eq "$(su_muts)" "plugin uninstall gu@good-utils --scope user"
   su_run -- --uninstall --upgrade; ck "$P --uninstall --upgrade: exit 2" "rc=$RC" eq "$RC" 2
-  su_have checkout; su_inst 0.1.0; FAIL="uninstall:gu@gu"
+  su_have checkout; su_inst 0.1.0; FAIL="uninstall:gu@good-utils"
   su_run -- --uninstall; ck "$P --uninstall with a failure: exit 1, marketplace kept" "rc=$RC $(su_muts)" eq "$RC $(su_count 'marketplace remove')" "1 0"
   FAIL=""
 
@@ -1715,25 +1761,25 @@ for SH in $BASHES; do
   su_reset 0.1.0
   su_run -- -n; ck "$P dry run, fresh: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$P dry run, fresh: prints marketplace add" "$OUT" has "$OUT" "claude plugin marketplace add "
-  ck "$P dry run, fresh: prints the install" "$OUT" has "$OUT" "[dry-run] claude plugin install gu@gu --scope user"
+  ck "$P dry run, fresh: prints the install" "$OUT" has "$OUT" "[dry-run] claude plugin install gu@good-utils --scope user"
   ck "$P dry run, fresh: runs no mutating call" "$(su_muts)" su_nomut
   ck "$P dry run, fresh: no restart message" "$OUT" eq "${OUT#*Restart your Claude}" "$OUT"
   su_cat 0.2.0; su_have checkout; su_inst 0.1.0
-  su_run -- --dry-run --upgrade; ck "$P dry run, upgrade: prints both updates" "$OUT" has "$OUT" "[dry-run] claude plugin update gu@gu --scope user"
+  su_run -- --dry-run --upgrade; ck "$P dry run, upgrade: prints both updates" "$OUT" has "$OUT" "[dry-run] claude plugin update gu@good-utils --scope user"
   ck "$P dry run, upgrade: runs none" "$(su_muts)" su_nomut
   su_run -- --dry-run; ck "$P dry run, no flag: lists the upgrades and runs none" "$(su_muts)" su_nomut
-  su_run -- --dry-run --uninstall; ck "$P dry run, uninstall: runs none and prints them" "$OUT" has "$OUT" "[dry-run] claude plugin marketplace remove gu"
+  su_run -- --dry-run --uninstall; ck "$P dry run, uninstall: runs none and prints them" "$OUT" has "$OUT" "[dry-run] claude plugin marketplace remove good-utils"
   ck "$P dry run, uninstall: runs none" "$(su_muts)" su_nomut
 
   # one failing plugin does not stop the rest; exit 1
-  su_reset 0.1.0; FAIL="install:gu@gu"
+  su_reset 0.1.0; FAIL="install:gu@good-utils"
   su_run -- ; ck "$P a failed install: exit 1" "rc=$RC" eq "$RC" 1
-  ck "$P a failed install: prints the command and the output" "$OUT" has "$OUT" "fake: install:gu@gu failed on purpose"
+  ck "$P a failed install: prints the command and the output" "$OUT" has "$OUT" "fake: install:gu@good-utils failed on purpose"
   FAIL="marketplace-add"; su_reset 0.1.0
   su_run -- ; ck "$P a failed marketplace add: exit 1" "rc=$RC" eq "$RC" 1
   ck "$P a failed marketplace add: no plugin call" "$(cat "$LOG")" eq "$(su_count 'plugin install')" 0
-  FAIL="update:gu@gu"; su_reset 0.1.0; su_have checkout; su_inst 0.1.0; su_cat 0.2.0
-  su_run -- --upgrade; ck "$P a failed update: exit 1, the version is unchanged" "rc=$RC" eq "$RC$(su_version gu@gu)" 10.1.0
+  FAIL="update:gu@good-utils"; su_reset 0.1.0; su_have checkout; su_inst 0.1.0; su_cat 0.2.0
+  su_run -- --upgrade; ck "$P a failed update: exit 1, the version is unchanged" "rc=$RC" eq "$RC$(su_version gu@good-utils)" 10.1.0
   FAIL=""
 
   # usage errors, help, root
@@ -1845,7 +1891,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
 
   # one question when a plugin upgrade and the status line are both pending
   ss_reset; su_cat 0.2.0
-  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@gu --scope user' && has "$OUT" 'Install the gu status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
+  su_run no -- --statusline; ck "$p combined, answer no: one list names the plugin update and the status line" "$OUT" eq "$(has "$OUT" 'claude plugin update gu@good-utils --scope user' && has "$OUT" 'Install the gu status line' && echo y)$(printf '%s\n' "$OUT" | grep -c '^Upgrades available:')" y1
   ck "$p combined, answer no: nothing run" "$(su_muts)" eq "$(su_count 'plugin update')$(ss_files)" 00
   su_run -- --statusline; ck "$p combined, no terminal: only reports, runs nothing" "rc=$RC" eq "$RC$(su_count 'plugin update')$(ss_files)" 000
   su_run yes -- --statusline; ck "$p combined, answer yes: the plugin update and the status line" "rc=$RC $OUT" eq "$RC$(su_count 'plugin update')$(ss_ours && echo y)" 01y
@@ -1926,7 +1972,7 @@ for SH in $BASHES; do
   first=0
 done
 unset CLAUDE_CONFIG_DIR
-ck "setup.sh header: names --statusline in USAGE, OPTIONS and FAILURE MODES" "" test "$(head -100 "$REPO/setup.sh" | grep -c -- '--statusline')" -ge 3
+ck "setup.sh header: names --statusline in USAGE, OPTIONS and FAILURE MODES" "" test "$(sed -n '1,/^set -uo pipefail/p' "$REPO/setup.sh" | grep -c -- '--statusline')" -ge 3
 chmod -R u+rwx "$SS_CFG" 2>/dev/null
 
 echo "docs"
@@ -1973,7 +2019,7 @@ ck "the plugin README gives the config lookup chain and the mode guard" "missing
 # Install lines.
 ck "the plugin README gives the marketplace and install commands" "" \
   test -n "$(grep -F '/plugin marketplace add amit-varde/good-utils' "$PREADME")" -a \
-       -n "$(grep -F '/plugin install gu@gu' "$PREADME")"
+       -n "$(grep -F '/plugin install gu@good-utils' "$PREADME")"
 ck "the plugin README mentions setup.sh" "" grep -qF 'setup.sh' "$PREADME"
 
 # Mermaid and sections.
@@ -1998,7 +2044,7 @@ for f in $DOCS3; do
 done
 
 # The root README.
-ck "the root README installs gu@gu" "" grep -qF '/plugin install gu@gu' "$RREADME"
+ck "the root README installs gu@good-utils" "" grep -qF '/plugin install gu@good-utils' "$RREADME"
 ck "the root README mentions setup.sh and --upgrade" "" sh -c 'grep -qF "setup.sh" "$1" && grep -qF -e "--upgrade" "$1"' _ "$RREADME"
 ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu/README.md" "$1" && grep -qF "docs/wtf.md" "$1"' _ "$RREADME"
 miss=""

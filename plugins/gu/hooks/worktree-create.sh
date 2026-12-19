@@ -239,7 +239,7 @@ _wc_main() {
   rc=$?
   case $rc in
     0) ;;
-    3) _wc_die "no usable python3, so the hook input cannot be read and no worktree is created (fail closed). Install python3, or disable the plugin (claude plugin disable gu@gu) to get Claude Code's own worktree creation back." ;;
+    3) _wc_die "no usable python3, so the hook input cannot be read and no worktree is created (fail closed). Install python3, or disable the plugin (claude plugin disable gu@good-utils) to get Claude Code's own worktree creation back." ;;
     *) _wc_die "the hook input has no \"name\" (it must be a JSON object with a string name)" ;;
   esac
   cwd=$(hj_get cwd) || cwd=""
