@@ -172,7 +172,7 @@ echo c >> "$RO/f"
 git -C "$RO" add f
 commit_out=$(git -C "$RO" commit -m c 2>&1) || true
 check "commit in the worktree is refused" "$(has "$commit_out" "gu-lock")"
-check "refusal names the repo, not the worktree" "$(has "$commit_out" "/gu:unlock demo")"
+check "refusal names the repo, not the worktree" "$(has "$commit_out" "/gu-git-unlock demo")"
 check "worktree HEAD did not move" "$([ "$(git -C "$RO" rev-parse HEAD)" = "$(git -C "$DEMO" rev-parse main)" ] && echo 0 || echo 1)"
 git -C "$RO" reset -q -- f; git -C "$RO" checkout -q -- f
 co_out=$(git -C "$RO" checkout -q --detach main~1 2>&1) || true

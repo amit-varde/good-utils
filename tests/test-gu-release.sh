@@ -4,7 +4,7 @@
 # Description: the advisory WARN lines of `gu release`, against throwaway repos
 #              and a local bare origin. No network, no gh.
 # -----------------------------------------------------------------------------
-# `gu release` never stops on these; the /gu-release skill reads them. So each
+# `gu release` never stops on these; the /gu-gh-release skill reads them. So each
 # warning is checked both ways: that it fires on the repo that earns it, and
 # that it stays silent on one that does not. A warning that fires everywhere
 # is as useless as one that never fires.

@@ -15,7 +15,9 @@ main() {
 
   # names a reader would look for: skill dir names, script/command basenames, docs pages
   name_of() { case "$1" in
-      */skills/*/SKILL.md) echo "$1" | sed 's#.*/skills/\([^/]*\)/SKILL.md#gu:\1#' ;;
+      # A gu-<category>-<function> name is specific enough on its own. Any other
+      # folder name (the old "plan" or "ask") would match ordinary words.
+      */skills/*/SKILL.md) n=$(echo "$1" | sed 's#.*/skills/\([^/]*\)/SKILL.md#\1#'); case "$n" in gu-*) echo "$n" ;; *) echo "gu:$n" ;; esac ;;
       */skills/*) ;;                                   # skill internals aren't user-facing
       */libexec/*) ;;                                  # gu's own internals aren't user-facing
       bin/*|*/bin/*|scripts/*|*.sh|*.py|*.pl) basename "$1" | sed 's/\.[a-z]*$//' ;;

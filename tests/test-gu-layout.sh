@@ -46,9 +46,21 @@ check "libexec/lib is in step with lib/"  "$rc" "$out"
 echo "no trace of the old layout"
 hits=$(grep -rIl -e '\.claude/skills' -e 'skills/gu-common' "$PLUGIN" 2>/dev/null | tr '\n' ' ')
 check "nothing under plugins/gu names ~/.claude/skills" "$([ -z "$hits" ]; echo $?)" "$hits"
-# A slash after >, ) or } is inside a path such as <gitdir>/gu-lock, not a command.
-hits=$(grep -rIn '' "$PLUGIN/skills" "$PLUGIN/libexec/CONVENTIONS.md" 2>/dev/null | grep -E '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' | head -3 | tr '\n' ' ')
-check "skills use /gu:name, not /gu-name" "$([ -z "$hits" ]; echo $?)" "$hits"
+# A person types /gu-<name>. A slash after one of these is inside a path such as
+# <gitdir>/gu-lock, not a command. /gu:gu-<name> is the full skill id and stays valid.
+typed='(^|[^A-Za-z0-9_/:.>)}~-])'
+texts=$(ls "$PLUGIN"/skills/*/SKILL.md "$PLUGIN/libexec/CONVENTIONS.md")
+# shellcheck disable=SC2086  # $texts is a list of file names without spaces
+hits=$(for f in $texts; do sed 's#/gu:gu-#/#g' "$f" | grep -nE "$typed/gu:[a-z<{*]" | sed "s#^#${f#"$REPO"/}:#"; done | head -3 | tr '\n' ' ')
+check "skills use /gu-name, not /gu:name" "$([ -z "$hits" ]; echo $?)" "$hits"
+# A trailing "-" is the fixed part of a placeholder, such as /gu-<category>-<function>.
+bad=""
+# shellcheck disable=SC2086
+for name in $(grep -ohE "$typed/gu-[a-z0-9-]*" $texts | sed 's#.*/##' | sort -u); do
+  case "$name" in *-) continue ;; esac
+  [ -d "$PLUGIN/skills/$name" ] || bad="$bad /$name"
+done
+check "every /gu-name the skills type is a skill" "$([ -z "$bad" ]; echo $?)" "$bad"
 # The reverse slip: renaming the command also renamed the lock folder, and the lock
 # stopped locking. Only lock.sh, which cleans those up, may spell a path with gu:.
 hits=$(grep -rIn -E '[A-Za-z0-9_)}>.]/gu:[a-z]|gu:[a-z-]+/' "$PLUGIN" 2>/dev/null | grep -v '/libexec/cmd/lock\.sh:' | tr '\n' ' ')

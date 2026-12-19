@@ -1240,8 +1240,8 @@ ck "refs, config, HEAD and the index are unchanged" "" eq "$before_sum" "$(sum_o
 
 echo "skills"
 SK="$PLUGIN/skills"
-SKILLS="start plan ask spawn close statusline"
-# plugins/gu holds the other skills too; the session checks cover these six files only.
+SKILLS="gu-wtf-plan gu-wtf-ask gu-wtf-spawn gu-wtf-close gu-claude-statusline"
+# plugins/gu holds the other skills too; the session checks cover these five files only.
 SKFILES=""; for s in $SKILLS; do SKFILES="$SKFILES $SK/$s/SKILL.md"; done
 GUARD_FILE="$PLUGIN/config/mode-guard.txt"
 GUARD_TEXT='MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app'"'"'s approval card is a second gate, not a replacement for that question.'
@@ -1301,7 +1301,7 @@ for s in $SKILLS; do
   ck "$s: argument-hint is safely quoted" "$hint" yaml_scalar_ok "$hint"
   dmi=$(fm_get "$f" disable-model-invocation)
   case "$s" in
-    ask|statusline) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
+    gu-wtf-ask|gu-claude-statusline) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
     *)   ck "$s: model-invocable (no disable-model-invocation)" "'$dmi'" eq "$dmi" "" ;;
   esac
   # no field outside the documented set slipped in
@@ -1330,7 +1330,7 @@ if command -v claude >/dev/null 2>&1; then
   case $vout in
     *"Provides:"*)
       for s in $SKILLS; do
-        ck "claude plugin validate lists skill gu-wtf:$s" "" has "$vout" "skills: gu:$s"
+        ck "claude plugin validate lists skill gu:$s" "" has "$vout" "skills: gu:$s"
       done
       ;;
     *) echo "  skip skill list (this claude CLI prints no Provides: list)" ;;
@@ -1341,20 +1341,23 @@ else
   echo "  skip claude plugin validate (no claude CLI on PATH)"
 fi
 
-echo "skills: plan is an alias"
-plan="$SK/plan/SKILL.md"
-ck "plan says it is an alias" "" grep -qi 'alias' "$plan"
-ck "plan names /gu:start" "" grep -q '/gu:start' "$plan"
-ck "plan has no alias field in frontmatter" "" test -z "$(fm_get "$plan" alias)"
+# gu-wtf-plan replaced two skills, start and plan: it answers to the phrases of both.
+echo "skills: gu-wtf-plan took over start and plan"
+plan="$SK/gu-wtf-plan/SKILL.md"
+plan_desc=$(fm_get "$plan" description)
+for ph in "/gu-wtf-plan" "new session" "name this session" "plan this" "plan then build"; do
+  ck "gu-wtf-plan: the description has the trigger '$ph'" "" has "$plan_desc" "$ph"
+done
+ck "gu-wtf-plan does not call itself or another skill an alias" "" test -z "$(grep -i 'alias' "$plan" || true)"
 
 echo "skills: mode guard"
 ck "mode-guard.txt is exactly the one paragraph and a final newline" "" \
   eq "$(od -An -c "$GUARD_FILE" | tr -d ' \n')" "$(printf '%s\n' "$GUARD_TEXT" | od -An -c | tr -d ' \n')"
 ck "mode-guard.txt is a single line" "" eq "$(wc -l < "$GUARD_FILE" | tr -d ' ')" 1
-for s in start plan ask spawn; do
+for s in gu-wtf-plan gu-wtf-ask gu-wtf-spawn; do
   ck "$s: ends with the mode guard, verbatim, as its last paragraph" "" last_para_is_guard "$SK/$s/SKILL.md"
 done
-for s in start ask spawn; do
+for s in gu-wtf-plan gu-wtf-ask gu-wtf-spawn; do
   ck "$s: tells Claude to append the guard to every brief" "" grep -q 'MODE GUARD paragraph' "$SK/$s/SKILL.md"
   ck "$s: starts children with permission_mode \"default\"" "" grep -q 'permission_mode: "default"' "$SK/$s/SKILL.md"
 done
@@ -1366,7 +1369,7 @@ done
 SESSION_CONV="$T/session-conventions.md"
 awk '/^## Session skills$/ { f = 1 } f' "$PLUGIN/libexec/CONVENTIONS.md" > "$SESSION_CONV"
 ck "CONVENTIONS.md has a Session skills section" "" test -s "$SESSION_CONV"
-ck "every session skill but plan points at that section" "" eq "$(grep -lF 'Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`' $SKFILES | wc -l | tr -d ' ')" 5
+ck "every session skill points at that section" "" eq "$(grep -lF 'Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`' $SKFILES | wc -l | tr -d ' ')" 5
 ck "the Session skills section has no elevated permission mode" "" \
   test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$SESSION_CONV" || true)"
 
@@ -1398,25 +1401,25 @@ for s in $SKILLS; do
   ck "$s: never contains the legacy start phrase" "" test -z "$(grep -il 'move out' "$SK/$s/SKILL.md" || true)"
 done
 ck "no skill or plugin doc contains the legacy start phrase" "" test -z "$(grep -rli 'move out' "$SK" "$SESSION_CONV" || true)"
-ck "start accepts the legacy phrase from a config file, never inline" "" grep -q 'legacy-start-phrase.txt' "$SK/start/SKILL.md"
-ck "start never asks whether to leave plan mode" "" grep -q 'Never ask whether to leave plan mode' "$SK/start/SKILL.md"
+ck "gu-wtf-plan accepts the legacy phrase from a config file, never inline" "" grep -q 'legacy-start-phrase.txt' "$SK/gu-wtf-plan/SKILL.md"
+ck "gu-wtf-plan never asks whether to leave plan mode" "" grep -q 'Never ask whether to leave plan mode' "$SK/gu-wtf-plan/SKILL.md"
 for ph in "start building" "build it" "go build" "exit plan mode" "go ahead"; do
-  ck "start lists the start phrase '$ph'" "" grep -qF "\`$ph\`" "$SK/start/SKILL.md"
+  ck "gu-wtf-plan lists the start phrase '$ph'" "" grep -qF "\`$ph\`" "$SK/gu-wtf-plan/SKILL.md"
 done
-ck "start asks the exact name question" "" grep -qF 'What would you like to name this claude session?' "$SK/start/SKILL.md"
+ck "gu-wtf-plan asks the exact name question" "" grep -qF 'What would you like to name this claude session?' "$SK/gu-wtf-plan/SKILL.md"
 # Home repos may use a worktree or a branch in place (step 5b): the skill asks, the docs agree.
-ck "start asks where a home repo builds" "" grep -qF 'Where should this session build?' "$SK/start/SKILL.md"
-ck "start offers both a worktree and a branch in place for a home repo" "" \
-  sh -c 'grep -qF "Branch in place" "$1" && grep -qF "\`Worktree\`" "$1"' _ "$SK/start/SKILL.md"
-ck "start says a branch in place needs a clean tree on the default branch" "" grep -qF 'A branch in place' "$SK/start/SKILL.md"
+ck "gu-wtf-plan asks where a home repo builds" "" grep -qF 'Where should this session build?' "$SK/gu-wtf-plan/SKILL.md"
+ck "gu-wtf-plan offers both a worktree and a branch in place for a home repo" "" \
+  sh -c 'grep -qF "Branch in place" "$1" && grep -qF "\`Worktree\`" "$1"' _ "$SK/gu-wtf-plan/SKILL.md"
+ck "gu-wtf-plan says a branch in place needs a clean tree on the default branch" "" grep -qF 'A branch in place' "$SK/gu-wtf-plan/SKILL.md"
 ck "no skill, hook, config or doc says a home repo never gets a worktree" "" \
-  test -z "$(grep -niE 'never (gets )?a worktree|not worktrees|home repos use short-lived' "$SK/start/SKILL.md" "$PLUGIN/hooks/session-start.sh" "$PLUGIN/config/wtf.yaml" "$PLUGIN/README.md" "$REPO/docs/wtf.md" || true)"
-ck "start and ask cut children from the parent's branch tip (source_branch)" "" \
-  sh -c 'grep -q "source_branch: <the parent" "$1" && grep -q "source_branch: <the parent" "$2"' sh "$SK/start/SKILL.md" "$SK/ask/SKILL.md"
-ck "spawn uses no source_branch" "" grep -qF 'NO `source_branch`' "$SK/spawn/SKILL.md"
-ck "close removes a worktree without --force" "" grep -qF 'never `--force`' "$SK/close/SKILL.md"
-ck "close names gh pr list --head with headRefOid" "" grep -qF -- '--json number,state,mergedAt,headRefOid' "$SK/close/SKILL.md"
-ck "close takes branch and path from get_session" "" grep -q 'get_session' "$SK/close/SKILL.md"
+  test -z "$(grep -niE 'never (gets )?a worktree|not worktrees|home repos use short-lived' "$SK/gu-wtf-plan/SKILL.md" "$PLUGIN/hooks/session-start.sh" "$PLUGIN/config/wtf.yaml" "$PLUGIN/README.md" "$REPO/docs/wtf.md" || true)"
+ck "gu-wtf-plan and gu-wtf-ask cut children from the parent's branch tip (source_branch)" "" \
+  sh -c 'grep -q "source_branch: <the parent" "$1" && grep -q "source_branch: <the parent" "$2"' sh "$SK/gu-wtf-plan/SKILL.md" "$SK/gu-wtf-ask/SKILL.md"
+ck "gu-wtf-spawn uses no source_branch" "" grep -qF 'NO `source_branch`' "$SK/gu-wtf-spawn/SKILL.md"
+ck "gu-wtf-close removes a worktree without --force" "" grep -qF 'never `--force`' "$SK/gu-wtf-close/SKILL.md"
+ck "gu-wtf-close names gh pr list --head with headRefOid" "" grep -qF -- '--json number,state,mergedAt,headRefOid' "$SK/gu-wtf-close/SKILL.md"
+ck "gu-wtf-close takes branch and path from get_session" "" grep -q 'get_session' "$SK/gu-wtf-close/SKILL.md"
 pers=$(grep -rnE '/Users/|/home/[A-Za-z]|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' $SKFILES "$SESSION_CONV" "$PLUGIN/config/mode-guard.txt" || true)
 ck "no personal path or email in the skills, CONVENTIONS.md or mode-guard.txt" "$pers" test -z "$pers"
 
@@ -1852,7 +1855,7 @@ ss_cases() { # FULL: 1 for the whole set, 0 for the key cases only
   ss_reset; printf '%s\n' "$SS_OTHER" > "$SS_CFG/settings.json"; before=$(ss_sum)
   su_run yes -- --statusline -f; ck "$p other: exit 0" "rc=$RC $OUT" eq "$RC" 0
   ck "$p other: shows the existing command" "$OUT" ss_in "echo hi"
-  ck "$p other: points at /gu:statusline to compose or replace" "$OUT" ss_in "run /gu:statusline to integrate it (compose or replace)"
+  ck "$p other: points at /gu-claude-statusline to compose or replace" "$OUT" ss_in "run /gu-claude-statusline to integrate it (compose or replace)"
   ck "$p other: the last line says it was left alone" "$OUT" eq "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c 'left alone')" 1
   ck "$p other: nothing in the config dir changed (checksums), no backup, no folder" "" eq "$(ss_sum)" "$before"
   if [ "$full" = 1 ]; then
@@ -1940,12 +1943,14 @@ doc_names() { # DIR_GLOB_BASE: print the basenames under it, one per line
   for d in "$1"/*; do [ -e "$d" ] && basename "$d"; done
 }
 
-# Every skill by name, as /gu:<skill>.
+# Every session skill by name, as a person types it: /gu-<category>-<function>.
+# typed_in SKILL FILE: the file types /SKILL (not a path such as skills/SKILL, and not a longer name).
+typed_in() { grep -qE "(^|[^A-Za-z0-9_/:.>)}~-])/$1([^a-z0-9-]|\$)" "$2"; }
 skills=$(printf '%s\n' $SKILLS)
 miss=""
-for s in $skills; do grep -qF "/gu:$s" "$PREADME" || miss="$miss $s"; done
-ck "the plugin README names every skill (/gu:<skill>)" "missing:$miss" test -z "$miss"
-ck "the plugin README lists six skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 6
+for s in $skills; do typed_in "$s" "$PREADME" || miss="$miss $s"; done
+ck "the plugin README names every session skill (/gu-<name>)" "missing:$miss" test -z "$miss"
+ck "the plugin README lists five session skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 5
 
 # Every script, by basename.
 scripts=$(doc_names "$PLUGIN/scripts")
@@ -1982,7 +1987,9 @@ ck "the guide has a mermaid block" "" grep -q '^```mermaid$' "$GUIDE"
 ck "the guide has a Failure modes and recovery section" "" grep -q '^## Failure modes and recovery$' "$GUIDE"
 ck "the guide has a Security section" "" grep -q '^## Security$' "$GUIDE"
 ck "the guide has a FAQ" "" grep -q '^## FAQ$' "$GUIDE"
-ck "the guide names every skill" "$skills" sh -c 'for s in $1; do grep -qF "/gu:$s" "$2" || exit 1; done' _ "$skills" "$GUIDE"
+miss=""
+for s in $skills; do typed_in "$s" "$GUIDE" || miss="$miss $s"; done
+ck "the guide names every session skill (/gu-<name>)" "missing:$miss" test -z "$miss"
 
 # Every mermaid fence closes (an odd count of fences is a broken file).
 for f in $DOCS3; do
@@ -1996,7 +2003,10 @@ ck "the root README mentions setup.sh and --upgrade" "" sh -c 'grep -qF "setup.s
 ck "the root README links the plugin README and the guide" "" sh -c 'grep -qF "plugins/gu/README.md" "$1" && grep -qF "docs/wtf.md" "$1"' _ "$RREADME"
 miss=""
 for s in $skills; do grep -qF "\`$s\`" "$RREADME" || miss="$miss $s"; done
-ck "the root README lists every gu-wtf skill" "missing:$miss" test -z "$miss"
+ck "the root README lists every session skill" "missing:$miss" test -z "$miss"
+miss=""
+for s in $skills; do typed_in "$s" "$RREADME" || miss="$miss $s"; done
+ck "the root README names every session skill (/gu-<name>)" "missing:$miss" test -z "$miss"
 
 # Every relative markdown link resolves to an existing file (an anchor after # is ignored).
 bad_links() { # FILE: print each relative link that does not resolve
@@ -2123,7 +2133,7 @@ hk_ss() {
   hk_run session-start.sh "$sh" "{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"$cwd\"}" ${1+"$@"}
   ctx=$(hk_ctx "$hso")
   ck "SessionStart kind $kind: exit 0, valid JSON ($sh)" "rc=$hrc so=$hso se=$hse" eq "$hrc:$([ -n "$ctx" ] && echo json)" "0:json"
-  ck "  tells Claude to run /gu:start first" "$ctx" has "$ctx" "run /gu:start"
+  ck "  tells Claude to run /gu-wtf-plan first" "$ctx" has "$ctx" "run /gu-wtf-plan"
   ck "  says Folder kind: $kind" "$ctx" has "$ctx" "Folder kind: $kind."
   ck "  prints one line" "$hso" eq "$(printf '%s\n' "$hso" | wc -l | tr -d ' ')" 1
 }
@@ -2151,11 +2161,11 @@ for hk_sh in $BASHES; do
   hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-off.yaml" "GU_WTF_PYTHON_CANDIDATES="
   ck "session_start_hint off, without python3: exit 0 and no output ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$hso" "0:"
   hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-on.yaml"
-  ck "session_start_hint on: the hint is printed ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  ck "session_start_hint on: the hint is printed ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu-wtf-plan')" "0:1"
   hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-absent.yaml"
-  ck "session_start_hint absent: the shipped default (on) prints the hint ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  ck "session_start_hint absent: the shipped default (on) prints the hint ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu-wtf-plan')" "0:1"
   hk_run session-start.sh "$hk_sh" "$hk_in" "GU_WTF_CONFIG=$hk/hint-bad.yaml"
-  ck "session_start_hint with a bad value: exit 0, the hint stays on ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu:start')" "0:1"
+  ck "session_start_hint with a bad value: exit 0, the hint stays on ($hk_sh)" "rc=$hrc so=$hso" eq "$hrc:$(hk_ctx "$hso" | grep -c 'run /gu-wtf-plan')" "0:1"
 done
 hk_run session-start.sh bash "$hk_in" "GU_WTF_CONFIG=$hk/hint-bad.yaml"
 ck "session_start_hint with a bad value: nothing on stderr" "$hse" eq "$(printf '%s' "$hse" | grep -v 'xcrun_db')" ""
@@ -2170,7 +2180,7 @@ ck "a worktree of an ordinary repo gets no warning" "" eq "$(hk_ctx "$hso" | gre
 hk_ss home "$hk/kh" bash
 ck "a home repo's main checkout gets no WARNING (it is not a worktree)" "" eq "$(hk_ctx "$hso" | grep -c WARNING)" 0
 ck "  and says a worktree or a short-lived branch in place" "" has "$(hk_ctx "$hso")" "a worktree or a short-lived branch in place"
-ck "  and says /gu:start asks which" "" has "$(hk_ctx "$hso")" "/gu:start asks which"
+ck "  and says /gu-wtf-plan asks which" "" has "$(hk_ctx "$hso")" "/gu-wtf-plan asks which"
 
 # Input that is not a JSON object is kind none, even when the hook runs inside a repository.
 HK_RUNDIR="$hk/km"
@@ -2182,7 +2192,7 @@ for hk_in in "not json at all" "" "   " "[]" '"a string"' "42" '{"cwd":' "{'cwd'
 done
 hk_run session-start.sh /bin/bash "$(printf '\377\376\000garbage')"
 ck "SessionStart on binary garbage under /bin/bash: exit 0" "rc=$hrc so=$hso" eq "$hrc" 0
-ck "  prints context" "$hso" has "$hso" "run /gu:start"
+ck "  prints context" "$hso" has "$hso" "run /gu-wtf-plan"
 # A JSON object without cwd uses the folder the hook runs in.
 hk_run session-start.sh bash '{"hook_event_name":"SessionStart"}'
 hk_c=$(hk_ctx "$hso")
@@ -2195,7 +2205,7 @@ HK_RUNDIR="$hk/neutral"
 hk_run session-start.sh bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
 ck "SessionStart without python3: exit 0" "rc=$hrc se=$hse" eq "$hrc" 0
 ck "  prints plain text, not JSON" "$hso" eq "${hso#\{}" "$hso"
-ck "  the plain text tells Claude to run /gu:start" "$hso" has "$hso" "run /gu:start"
+ck "  the plain text tells Claude to run /gu-wtf-plan" "$hso" has "$hso" "run /gu-wtf-plan"
 ck "  and names a folder kind" "$hso" has "$hso" "Folder kind:"
 HK_RUNDIR="$hk/km"
 hk_run session-start.sh /bin/bash "{\"cwd\":\"$hk/km\"}" "GU_WTF_PYTHON_CANDIDATES="
@@ -2282,7 +2292,7 @@ git -C "$CR" worktree add -q "$hk/busy-elsewhere" busy
 hk_create busy "$CR" bash
 ck "branch checked out elsewhere: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
 ck "  git's own words are relayed" "$hse" has "$hse" "busy"
-ck "  with the gu:unlock pointer" "$hse" has "$hse" "/gu:unlock"
+ck "  with the /gu-git-unlock pointer" "$hse" has "$hse" "/gu-git-unlock"
 git -C "$CR" worktree remove "$hk/busy-elsewhere"
 
 # ---- remote-only branch is tracked
@@ -2374,7 +2384,7 @@ ck "  stderr says there are no commits" "$hse" has "$hse" "no commits"
 mkdir -p "$CR/.claude/worktrees/squatter"; printf 'x\n' > "$CR/.claude/worktrees/squatter/file"
 hk_create squatter "$CR" bash
 ck "a non-worktree folder in the way: exit 1, stdout empty" "rc=$hrc so=$hso" eq "$hrc:$hso" "1:"
-ck "  the hint about a locked repo is printed" "$hse" has "$hse" "(a locked repo? try /gu:unlock)"
+ck "  the hint about a locked repo is printed" "$hse" has "$hse" "(a locked repo? try /gu-git-unlock)"
 ck "  the folder and its file are untouched" "" test -f "$CR/.claude/worktrees/squatter/file"
 ck "  the branch git was about to make is deleted again (none left behind)" "" eq "$(git -C "$CR" branch --list squatter)" ""
 ck "  stderr says the branch was removed" "$hse" has "$hse" "removed the branch squatter"
@@ -3119,7 +3129,7 @@ for sh in $BASHES; do
   sl_run "$sh"
   ck "install over another statusLine is refused, exit 3 ($sh)" "rc=$SL_RC" eq "$SL_RC" 3
   ck "  it shows the existing statusLine" "$SL_OUT" has "$SL_OUT" '"padding": 2'
-  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu:statusline && echo y)" y
+  ck "  and the integrate commands" "$SL_OUT" eq "$(has "$SL_OUT" --compose && has "$SL_OUT" --replace && has "$SL_OUT" /gu-claude-statusline && echo y)" y
   ck "  it prints no other key of settings.json" "$SL_OUT" eq "$(has "$SL_OUT" zeta && echo leaked)" ""
   ck "  nothing is written, not even the folder" "" eq "$(sl_snap "$SL_CFG")" "$before"
 done
@@ -3393,18 +3403,18 @@ ck "the locked user folder was never written" "" eq "$(chmod 700 "$SL_LOCKED"; l
 chmod 700 "$SL_LOCKED"
 
 echo "statusline skill"
-SLK="$PLUGIN/skills/statusline"
+SLK="$PLUGIN/skills/gu-claude-statusline"
 SLF="$SLK/SKILL.md"
 SLI="$PLUGIN/scripts/statusline-install.sh"
 ck "statusline: SKILL.md exists" "$SLF" test -f "$SLF"
 sl_get() { awk -v k="$1" 'NR==1{next} $0=="---"{exit} index($0,k": ")==1{print substr($0,length(k)+3);exit}' "$SLF"; }
-ck "statusline: frontmatter name equals the directory" "'$(sl_get name)'" eq "$(sl_get name)" "statusline"
+ck "statusline: frontmatter name equals the directory" "'$(sl_get name)'" eq "$(sl_get name)" "gu-claude-statusline"
 sl_desc=$(sl_get description)
 ck "statusline: description is not empty" "" test -n "$sl_desc"
 sl_wtu=$(sl_get when_to_use)
 sl_total=$(( ${#sl_desc} + ${#sl_wtu} ))
 ck "statusline: description under 1536 characters" "$sl_total" test "$sl_total" -lt 1536
-ck "statusline: description names /gu:statusline" "" has "$sl_desc" "/gu:statusline"
+ck "statusline: description names /gu-claude-statusline" "" has "$sl_desc" "/gu-claude-statusline"
 ck "statusline: user-driven (disable-model-invocation: true)" "" eq "$(sl_get disable-model-invocation)" "true"
 ck "statusline: has an argument-hint" "" test -n "$(sl_get argument-hint)"
 for w in Compose Replace Keep "state none" "state ours" "state other"; do
@@ -3445,7 +3455,7 @@ SDOCS3="$SPREADME $SGUIDE $SRREADME"
 # --- the plugin README -------------------------------------------------------
 ck "the plugin README has a Status line section" "" grep -q '^## Status line$' "$SPREADME"
 miss=""
-for w in 'statusline.sh' 'statusline-install.sh' '/gu:statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
+for w in 'statusline.sh' 'statusline-install.sh' '/gu-claude-statusline' 'setup.sh --statusline' 'setup.sh --uninstall --statusline' \
          'statusline_bar_width' 'previous-statusline.json' 'statusline-compose.sh' 'settings.json.bak.<timestamp>' \
          'CLAUDE_CONFIG_DIR' 'disableAllHooks' 'allowManagedHooksOnly' '300 ms' 'workspace trust' '5h limit'; do
   grep -qF -- "$w" "$SPREADME" || miss="$miss [$w]"
@@ -3457,8 +3467,12 @@ ck "the plugin README says the cost is an estimate" "" grep -qi 'estimate' "$SPR
 ck "the plugin README says the status line is one python3 start per update" "" grep -qF 'one `python3` start per update' "$SPREADME"
 ck "the plugin README says compose keeps the first line" "" grep -qi 'first line' "$SPREADME"
 ck "the plugin README says uninstall restores the saved line" "" grep -qi 'puts the saved `statusLine` back' "$SPREADME"
-ck "the plugin README has a skills row for statusline" "" grep -q '^| `statusline` |' "$SPREADME"
-ck "the plugin README lists six skills in the layout" "" grep -qF 'start, plan, ask, spawn, close, statusline' "$SPREADME"
+ck "the plugin README has a skills row for gu-claude-statusline" "" grep -q '^| `gu-claude-statusline` |' "$SPREADME"
+# The layout block describes skills/ on its last entry, which may wrap: read from there to the fence.
+sl_layout=$(awk '/skills\/ +one SKILL.md/{f=1} f && /^```/{exit} f' "$SPREADME")
+miss=""
+for s in $SKILLS; do has "$sl_layout" "$s" || miss="$miss $s"; done
+ck "the plugin README lists the five session skills in the layout" "missing:$miss" test -z "$miss"
 
 # The status line flowchart: a second mermaid block that carries every node id of plan 3.15.
 blocks=$(grep -c '^```mermaid$' "$SPREADME")
@@ -3472,7 +3486,7 @@ done
 ck "the status line flowchart has nodes A to L" "missing:$miss" test -z "$miss"
 miss=""
 for lbl in 'statusline-install.sh --status' 'install: copy files, set statusLine' 'current: say so, change nothing' \
-           'stale: refresh the copied files' 'refuse: show it, point at /gu:statusline' \
+           'stale: refresh the copied files' 'refuse: show it, point at /gu-claude-statusline' \
            'AskUserQuestion: compose, replace or keep' 'install with --compose' 'install with --replace' 'change nothing'; do
   printf '%s\n' "$sl_block" | grep -F -- "$lbl" >/dev/null || miss="$miss [$lbl]"
 done
@@ -3485,7 +3499,7 @@ ck "the status line flowchart has eleven edges" "" eq "$(printf '%s\n' "$sl_bloc
 # --- the guide ---------------------------------------------------------------
 ck "the guide has a status line chapter" "" grep -q '^## The status line$' "$SGUIDE"
 miss=""
-for w in 'statusline-install.sh' '/gu:statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
+for w in 'statusline-install.sh' '/gu-claude-statusline' 'setup.sh --statusline' 'CLAUDE_CONFIG_DIR' 'disableAllHooks' \
          'allowManagedHooksOnly' '300 ms' 'previous-statusline.json' 'first line'; do
   grep -qF -- "$w" "$SGUIDE" || miss="$miss [$w]"
 done
@@ -3500,8 +3514,8 @@ ck "the guide says the docs list no way for a plugin to set statusLine" "" grep 
 ck "the guide counts nine settings keys" "" grep -qF 'lists the nine keys' "$SGUIDE"
 
 # --- the root README ---------------------------------------------------------
-ck "the root README names /gu:statusline" "" grep -qF '/gu:statusline' "$SRREADME"
-ck "the root README skills table has a statusline row" "" grep -q '^| `statusline` |' "$SRREADME"
+ck "the root README names /gu-claude-statusline" "" grep -qF '/gu-claude-statusline' "$SRREADME"
+ck "the root README skills table has a gu-claude-statusline row" "" grep -q '^| `gu-claude-statusline` |' "$SRREADME"
 ck "the root README mentions setup.sh --statusline" "" sh -c 'grep -qF -e "--statusline" "$1"' _ "$SRREADME"
 
 # --- links, hygiene ----------------------------------------------------------
@@ -3536,9 +3550,9 @@ banned=$(printf 'move%sout' ' ')
 ck "no document holds the banned phrase (status line)" "" sh -c '! grep -qF "$1" "$2" "$3" "$4"' _ "$banned" $SDOCS3
 ck "no document holds a personal path (status line)" "" sh -c '! grep -qE "/Users/[A-Za-z]|/home/[a-z]" "$@"' _ $SDOCS3
 ck "no document holds an email address (status line)" "" sh -c '! grep -qE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "$@"' _ $SDOCS3
-# The /gu-<name> guard of tests/test-gu-docs.sh, applied to the three files.
-sl_old=$(for f in $SDOCS3; do grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
-ck "no document uses the old /gu-<name> spelling" "$sl_old" test -z "$sl_old"
+# The old-spelling guard of tests/test-gu-docs.sh, applied to the three files.
+sl_old=$(for f in $SDOCS3; do sed 's#/gu:gu-#/#g' "$f" | grep -nE '(^|[^A-Za-z0-9_/:.>)}~-])/gu:[a-z<{*]'; done | head -3 | tr '\n' ' ')
+ck "no document uses the old /gu:<name> spelling" "$sl_old" test -z "$sl_old"
 
 echo
 echo "passed: $pass   failed: $fail"

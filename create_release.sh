@@ -496,7 +496,7 @@ GH_NEEDED=1
 if [ "$GH_NEEDED" -eq 1 ]; then release_backend_resolve_gh; fi
 release_backend_select "Nothing was created, changed or merged."
 if [ "$GH_NEEDED" -eq 1 ]; then
-    gh auth status >/dev/null 2>&1 || die "gh is not logged in. Run: gh auth login   (see /gu:auth)"
+    gh auth status >/dev/null 2>&1 || die "gh is not logged in. Run: gh auth login   (see /gu-gh-login)"
 fi
 backend_op open
 

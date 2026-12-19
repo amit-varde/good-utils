@@ -2,14 +2,14 @@
 
 Claude Code skills for GitHub and multi-repo work under `$WORK`, built as one kit:
 
-- **Skills** (`../skills/*/SKILL.md`, run as `/gu:<name>`) hold the judgement: which question to ask, what to recommend, when to stop.
+- **Skills** (`../skills/*/SKILL.md`, run as `/gu-<category>-<function>`) hold the judgement: which question to ask, what to recommend, when to stop.
 - **`gu`** (`../bin/gu` + `cmd/*.sh` + `lib.sh`) holds the mechanics: gathering facts, classifying them, safety checks.
   It prints compact `|`-separated rows or `key: value` lines, so a skill makes one call instead of ten.
 - **`CONVENTIONS.md`** holds the rules every skill shares (scope, options, questions, safety, sandbox,
   handoffs), written once.
 
-**One convention, everywhere.** A skill's name says what it covers: `/gu:<fn>` is the repo you are
-in, `/gu:<fn> <repo>...` the ones you name, `/gu:<fn>-all` every repo under `$WORK` (it passes
+**One convention, everywhere.** A skill's name says what it covers: `/gu-<category>-<fn>` is the repo you are
+in, `/gu-<category>-<fn> <repo>...` the ones you name, `/gu-<category>-<fn>-all` every repo under `$WORK` (it passes
 `--all-repos`). Every option is a `--long-flag`, verbs included: `gu br --switch`, `gu fork --pull`,
 `gu worktree --cleanup`, `gu lock --status`, `gu prs --mine`. The positional verbs still work, so
 nothing anyone has typed before breaks. `lib.sh` owns both halves of this - `repos_from_args` for the
@@ -26,33 +26,33 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 
 | Skill | For | gu |
 |---|---|---|
-| /gu:status, /gu:status-all | status of a repo, or of every repo and submodule | `ws` |
-| /gu:update, /gu:update-all | safely update this repo, named repos, or all, optionally switching branch | `ws --plan`, `update` |
-| /gu:lock, /gu:lock-all, /gu:unlock, /gu:unlock-all | freeze or unfreeze repos | `lock`, `unlock` (`lock --status`) |
-| /gu:push, /gu:push-all | commit and push to the right branch | `push`, `ctx`, `readme`, `ws` |
-| /gu:pr-create | open a PR (titled after its worktree) | `ctx`, `push`, `pr` |
-| /gu:pr-status, /gu:pr-status-all | PR and CI state, failure diagnosis | `prs`, `pr`, `threads`, `ci` |
-| /gu:pr-feedback | update, address review comments, push | `pr`, `ctx`, `threads`, `push` |
-| /gu:pr-review | review someone's PR | `prs --review`, `pr` |
-| /gu:merge | merge a PR or branch, then clean up its worktree | `prs --here`, `br`, `pr`, `readme`, `ci`, `worktree` |
-| /gu:actions | runs, logs, reruns, dispatch, YAML | `ctx`, `ci` |
-| /gu:release | versions, notes, releases | `release`, `ci` |
-| /gu:br, /gu:br-all | branches: list, switch, create, delete (local and remote) | `br` |
-| /gu:repo | clone, fork, repo info, submodules | `ctx` |
-| /gu:worktree, /gu:worktree-all | add, list, rename, and clean up linked worktrees | `worktree`, `ctx` |
-| /gu:fork-sync, /gu:fork-sync-all | pull the original into a fork, send commits back, take from forks (PRs) | `fork`, `worktree`, `readme`, `pr` |
-| /gu:issues | find, file and triage issues | `ctx` |
-| /gu:auth | fix gh/git authentication | `auth` |
-| /gu:dev | branch, version and release workflow for a product repo and the submodules its `workspace.yaml` lists | `dev` |
-| /gu:pins | audit a repo's submodule pointers: pinned or tracking, and pushed | `pins` |
-| /gu:start, /gu:plan, /gu:ask, /gu:spawn, /gu:close, /gu:statusline | one name for a session, its worktree and its branch; child sessions; close; a status line | none: they run `scripts/` and `bin/spawn` |
-| /gu:wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
-| /gu:surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
+| /gu-git-status, /gu-git-status-all | status of a repo, or of every repo and submodule | `ws` |
+| /gu-git-update, /gu-git-update-all | safely update this repo, named repos, or all, optionally switching branch | `ws --plan`, `update` |
+| /gu-git-lock, /gu-git-lock-all, /gu-git-unlock, /gu-git-unlock-all | freeze or unfreeze repos | `lock`, `unlock` (`lock --status`) |
+| /gu-git-push, /gu-git-push-all | commit and push to the right branch | `push`, `ctx`, `readme`, `ws` |
+| /gu-gh-pr-create | open a PR (titled after its worktree) | `ctx`, `push`, `pr` |
+| /gu-gh-pr-status, /gu-gh-pr-status-all | PR and CI state, failure diagnosis | `prs`, `pr`, `threads`, `ci` |
+| /gu-gh-pr-feedback | update, address review comments, push | `pr`, `ctx`, `threads`, `push` |
+| /gu-gh-pr-review | review someone's PR | `prs --review`, `pr` |
+| /gu-gh-merge | merge a PR or branch, then clean up its worktree | `prs --here`, `br`, `pr`, `readme`, `ci`, `worktree` |
+| /gu-gh-actions | runs, logs, reruns, dispatch, YAML | `ctx`, `ci` |
+| /gu-gh-release | versions, notes, releases | `release`, `ci` |
+| /gu-git-br, /gu-git-br-all | branches: list, switch, create, delete (local and remote) | `br` |
+| /gu-gh-repo | clone, fork, repo info, submodules | `ctx` |
+| /gu-git-worktree, /gu-git-worktree-all | add, list, rename, and clean up linked worktrees | `worktree`, `ctx` |
+| /gu-gh-fork-sync, /gu-gh-fork-sync-all | pull the original into a fork, send commits back, take from forks (PRs) | `fork`, `worktree`, `readme`, `pr` |
+| /gu-gh-issues | find, file and triage issues | `ctx` |
+| /gu-gh-login | fix gh/git authentication | `auth` |
+| /gu-git-dev | branch, version and release workflow for a product repo and the submodules its `workspace.yaml` lists | `dev` |
+| /gu-git-pins | audit a repo's submodule pointers: pinned or tracking, and pushed | `pins` |
+| /gu-wtf-plan, /gu-wtf-ask, /gu-wtf-spawn, /gu-wtf-close, /gu-claude-statusline | one name for a session, its worktree and its branch; child sessions; close; a status line | none: they run `scripts/` and `bin/spawn` |
+| /gu-claude-wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
+| /gu-claude-surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
 
 The session skills call the scripts in `scripts/`, not `gu`. The last two rows are general helpers and do not call `gu` either. A `-all` skill is ten lines: it reads its parent's SKILL.md and sets the scope. It exists only where
-a tree-wide sweep means something; `merge`, `pr-create`, `pr-feedback`, `pr-review`, `actions`,
-`release`, `issues`, `repo`, `auth`, `dev` and `pins` act on one PR, run, release, checkout or workspace, so they
-have none.
+a tree-wide sweep means something; `gu-gh-merge`, `gu-gh-pr-create`, `gu-gh-pr-feedback`, `gu-gh-pr-review`,
+`gu-gh-actions`, `gu-gh-release`, `gu-gh-issues`, `gu-gh-repo`, `gu-gh-login`, `gu-git-dev` and `gu-git-pins` act on
+one PR, run, release, checkout or workspace, so they have none.
 
 `gu help` lists every command with its usage.
 

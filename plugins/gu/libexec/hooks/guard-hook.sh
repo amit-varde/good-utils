@@ -26,7 +26,7 @@ say() {
   esac
   reason=$(sed -n 's/^reason=//p' "$state")
   echo "gu-lock: $top is locked${reason:+ ($reason)}. $1" >&2
-  echo "gu-lock: unlock with /gu:unlock $(basename "$top")  (or: gu unlock $(basename "$top"))" >&2
+  echo "gu-lock: unlock with /gu-git-unlock $(basename "$top")  (or: gu unlock $(basename "$top"))" >&2
 }
 case "$hook" in
   reference-transaction)

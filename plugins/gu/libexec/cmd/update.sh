@@ -74,7 +74,7 @@ sync_subs_in() {
     [ -n "$rel" ] || continue
     abs="$repo/$rel"; sub="${abs#$top/}"
     case "$st" in
-      -) SUB_UNINIT="$SUB_UNINIT $sub"; continue ;;   # never initialize here: /gu:repo --submodules
+      -) SUB_UNINIT="$SUB_UNINIT $sub"; continue ;;   # never initialize here: /gu-gh-repo --submodules
       U) SUB_BUSY="$SUB_BUSY $sub"; continue ;;       # conflicted gitlink: the user resolves it
     esac
     if [ "$st" = + ]; then
@@ -108,7 +108,7 @@ sync_submodules() { # $1 top, $2 depth: 0 none, N levels, -1 every level
   [ -n "$SUB_UPDATED" ] && echo "submodules updated:$SUB_UPDATED"
   [ -n "$SUB_SKIPPED" ] && echo "submodules skipped:$SUB_SKIPPED (depth $depth; --recursive -1 for every level)"
   [ -n "$SUB_BUSY" ] && echo "SUBMODULE_NEEDS_DECISION:$SUB_BUSY (local changes or unpushed commits; left as is)"
-  [ -n "$SUB_UNINIT" ] && echo "submodules uninitialized:$SUB_UNINIT (left as is; /gu:repo --submodules)"
+  [ -n "$SUB_UNINIT" ] && echo "submodules uninitialized:$SUB_UNINIT (left as is; /gu-gh-repo --submodules)"
   [ -n "$SUB_FAILED" ] && echo "SUBMODULE_FAILED:$SUB_FAILED"
   return 0
 }
@@ -250,7 +250,7 @@ main() {
     [ -n "$action" ] || die "usage: gu update --ff|--default|--stash-pull|--to <branch> [repo] [--rebase] [--recursive|-r <depth>]"
   fi
   top=$(resolve_repo "$repo")
-  [ -n "$(lock_level "$top")" ] && { echo "REFUSED: locked ($(lock_level "$top")) - /gu:unlock first"; exit 2; }
+  [ -n "$(lock_level "$top")" ] && { echo "REFUSED: locked ($(lock_level "$top")) - /gu-git-unlock first"; exit 2; }
   [ "$(op_in_progress "$top")" != - ] && { echo "REFUSED: $(op_in_progress "$top") in progress"; exit 2; }
   if [ -n "$to" ]; then
     update_to "$top" "$to" "$depth" "$dry" "$fetch" "$rflag"

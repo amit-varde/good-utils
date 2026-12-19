@@ -278,7 +278,7 @@ echo local-edit > "$DEMO/conflict"
 gu br switch main demo
 check "a carry git refuses is refused here too" "$([ "$RC" = 2 ] && echo 0 || echo 1)"
 check "git's own words are shown" "$(has "$OUT" "REFUSED: git would not switch")"
-check "it offers push or a worktree" "$(has "$OUT" "/gu:push")"
+check "it offers push or a worktree" "$(has "$OUT" "/gu-git-push")"
 check "HEAD did not move" "$(is "$(on)" other)"
 check "the edit is still there" "$(is "$(cat "$DEMO/conflict")" local-edit)"
 git -C "$DEMO" checkout -q -- conflict
@@ -300,7 +300,7 @@ gu lock demo --level git
 check "lock demo" "$RC" "$(cat "$T/err")"
 gu br switch feat demo
 check "a locked switch is refused" "$([ "$RC" = 2 ] && echo 0 || echo 1)"
-check "and points at /gu:unlock" "$(has "$OUT" "/gu:unlock")"
+check "and points at /gu-git-unlock" "$(has "$OUT" "/gu-git-unlock")"
 check "HEAD did not move" "$(is "$(on)" main)"
 gu br create whilelocked demo
 check "a locked create is refused" "$([ "$RC" = 2 ] && echo 0 || echo 1)"

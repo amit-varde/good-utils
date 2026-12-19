@@ -63,8 +63,8 @@ character, a leading or trailing `-`, a double `-`, longer than 50) and `suggest
 
 ## How a session runs
 
-When a session starts, the SessionStart hook adds a message: run `/gu:start` first, and which kind of folder
-the session is in. `/gu:start` (alias `/gu:plan`) then:
+When a session starts, the SessionStart hook adds a message: run `/gu-wtf-plan` first, and which kind of folder
+the session is in. `/gu-wtf-plan` then:
 
 1. Asks "What would you like to name this claude session?" with up to a few names from `naming.sh`, the
    recommended one first. If you type your own text it is slugged again, and the skill says when the result differs.
@@ -101,7 +101,7 @@ pushed: the branch goes out through your usual pull-request flow. A worktree of 
 
 The work folder is `work_root` (`~/work` as shipped; the `WORK` environment variable overrides it), and it is not
 itself a repo. The skill never builds there. It asks which repo (the git repos under it, up to four) and hands off
-to `/gu:spawn` with the name and the plan as the brief: a new session in that repo, in its own worktree.
+to `/gu-wtf-spawn` with the name and the plan as the brief: a new session in that repo, in its own worktree.
 
 ### Starting in a worktree (kind `worktree`)
 
@@ -135,21 +135,21 @@ flowchart TD
   H --> I["Check each child's diff stays in the files it owned"]
   I --> J["Ask, then git merge each child branch into the parent branch"]
   J --> K["Run the final check"]
-  K --> L["/gu:close each child"]
+  K --> L["/gu-wtf-close each child"]
 ```
 
 Children are named `building-<n>-<step>` (for example `building-1-parser`). Your yes to the one question is the
 request for the children. They are cut from the parent's branch tip, not from the default branch, so the parent's
-work must be committed first. The merge is a real merge, not a squash, so `close` can see the child as merged.
+work must be committed first. The merge is a real merge, not a squash, so `gu-wtf-close` can see the child as merged.
 
-`/gu:ask` does the same for one child at any time, and `/gu:spawn` starts an independent session that does
+`/gu-wtf-ask` does the same for one child at any time, and `/gu-wtf-spawn` starts an independent session that does
 not see this branch at all.
 
 ## Close
 
 ```mermaid
 flowchart TD
-  A["/gu:close NAME"] --> B["Find the session and read its real branch and worktree path"]
+  A["/gu-wtf-close NAME"] --> B["Find the session and read its real branch and worktree path"]
   B --> C{"Working or waiting for input?"}
   C -->|"yes"| X["Refuse and say what it is doing"]
   C -->|"no"| D["wtf-state close-check, and gh pr list for the branch"]
@@ -185,7 +185,7 @@ The plugin README has the field-by-field table.
 
 You choose; nothing installs it for you.
 
-- `/gu:statusline` is the guided way. It only runs when you type it. It looks at your settings, shows the
+- `/gu-claude-statusline` is the guided way. It only runs when you type it. It looks at your settings, shows the
   change it would make, asks, and installs.
 - `./setup.sh --statusline` is the scripted way, in the same single question as the plugin upgrades.
 
@@ -199,18 +199,18 @@ one of three states:
 | other | You already have a `statusLine` | One question: compose, replace or keep |
 
 `setup.sh --statusline` handles none and ours the same way. For other it refuses, shows your status line and tells
-you to run `/gu:statusline`: a script that asks one yes-or-no question is the wrong place to decide how two
+you to run `/gu-claude-statusline`: a script that asks one yes-or-no question is the wrong place to decide how two
 status lines should live together.
 
 ```mermaid
 flowchart TD
-  A["/gu:statusline or setup.sh --statusline"] --> B["statusline-install.sh --status"]
+  A["/gu-claude-statusline or setup.sh --statusline"] --> B["statusline-install.sh --status"]
   B --> C{"statusLine in settings.json"}
   C -->|"none"| D["install: copy files, set statusLine"]
   C -->|"ours, files equal"| E["current: say so, change nothing"]
   C -->|"ours, files differ"| F["stale: refresh the copied files"]
   C -->|"other"| G{"which entry point"}
-  G -->|"setup.sh"| H["refuse: show it, point at /gu:statusline"]
+  G -->|"setup.sh"| H["refuse: show it, point at /gu-claude-statusline"]
   G -->|"skill"| I["AskUserQuestion: compose, replace or keep"]
   I -->|"compose"| J["install with --compose"]
   I -->|"replace"| K["install with --replace"]
@@ -252,18 +252,18 @@ a restart; and updates are debounced at 300 ms. Each update starts `python3` onc
 | What goes wrong | State left behind | Recovery |
 |---|---|---|
 | The name is invalid or taken | Nothing | Pick another name; the message gives the reason and a suggested slug |
-| `WorktreeCreate` fails (git error, bad name, no `python3`) | Claude Code aborts creating the worktree; at most a half-made entry that the next run prunes | Fix the cause and rerun; the hook finishes the job. A repo locked with `/gu:lock` makes `git worktree add` fail: the hook relays git's message and `/gu:unlock` clears it |
+| `WorktreeCreate` fails (git error, bad name, no `python3`) | Claude Code aborts creating the worktree; at most a half-made entry that the next run prunes | Fix the cause and rerun; the hook finishes the job. A repo locked with `/gu-git-lock` makes `git worktree add` fail: the hook relays git's message and `/gu-git-unlock` clears it |
 | The fetch hangs | Nothing | A watchdog drops it after `fetch_timeout_seconds`; the worktree is cut from the local `origin/HEAD`, which may be stale, and the hook says so |
 | `python3` is missing or broken | SessionStart prints a plain-text message and exits 0; the worktree hooks fail closed | Install it (on a Mac, the Xcode command line tools) |
 | `WorktreeRemove` meets a dirty worktree | The folder stays | Commit or discard the changes yourself, then remove it |
-| A child is still working | Nothing | Wait; `close` never stops a session to close it |
-| `close` finds unmerged or unpushed work | Nothing | Merge the branch into its parent, or push it after your yes, then close again |
+| A child is still working | Nothing | Wait; `gu-wtf-close` never stops a session to close it |
+| `gu-wtf-close` finds unmerged or unpushed work | Nothing | Merge the branch into its parent, or push it after your yes, then close again |
 | The sandbox blocks a git command that writes under `.git/worktrees` | Possibly nothing, possibly the step before it | The skill prints the exact command; run it outside the sandbox with your approval, and continue |
 | A session is stopped part way | Whatever was already printed or done: a title, a renamed local branch, a worktree | Run the skill again: it starts from the facts (`wtf-state.sh`, `git status`) |
 | `statusline-install.sh` is stopped after copying files | Unused files in `<config dir>/gu-wtf/`, the old `settings.json` | Run the same command again; every step is idempotent |
 | `settings.json` is not valid JSON | Nothing; the installer prints `file:line: reason` | Fix the file, run again |
 | The status line stays blank | Nothing | Trust the workspace; check `disableAllHooks` and `allowManagedHooksOnly`; run `statusline-install.sh --status` |
-| The status line runs old code after a plugin update | Old copies in `<config dir>/gu-wtf/` | `--status` says `stale`; run `/gu:statusline` or `./setup.sh --statusline` |
+| The status line runs old code after a plugin update | Old copies in `<config dir>/gu-wtf/` | `--status` says `stale`; run `/gu-claude-statusline` or `./setup.sh --statusline` |
 
 Hooks and skills never use `--force`, `--no-verify`, `reset --hard` or `git clean`.
 
@@ -278,7 +278,7 @@ Hooks and skills never use `--force`, `--no-verify`, `reset --hard` or `git clea
 - Every session the plugin starts uses the `default` permission mode, and the mode guard forbids raising it
   without a question that names the target mode (see the plugin README).
 - The status line installer changes one key of one settings file after making a timestamped backup, uses no
-  network, and runs only when you ask: through `/gu:statusline`, which asks first, or `./setup.sh --statusline`.
+  network, and runs only when you ask: through `/gu-claude-statusline`, which asks first, or `./setup.sh --statusline`.
 - A child session commits on its own branch and never pushes. The session skills write no pull request and no remote ref
   without a question that names it.
 - Revocation: `claude plugin uninstall gu@gu`, or `./setup.sh --uninstall` from a checkout. Claude Code then
@@ -289,13 +289,13 @@ State, and who changes it:
 
 | State | Lives in | Changed by | Rolled back by |
 |---|---|---|---|
-| Worktree and branch | the repo's `.git` | the hooks, and `git branch -m` in `start` | `git worktree remove`, `git branch -m` back |
+| Worktree and branch | the repo's `.git` | the hooks, and `git branch -m` in `gu-wtf-plan` | `git worktree remove`, `git branch -m` back |
 | Session title | the Claude app | `set_session_title` or `/rename` | rename again |
 | The name rule | `scripts/naming.sh` | the plugin's developers | the plugin version |
 | Settings | `wtf.yaml`, three levels | developers and you | edit the file |
 | The install | `~/.claude` (user scope) | `setup.sh` or `/plugin` | `setup.sh --uninstall` |
 | The status line | `<config dir>/gu-wtf/` and the `statusLine` key of `<config dir>/settings.json` | `statusline-install.sh` only | `statusline-install.sh --uninstall` |
-| Plans | the plans directory | `start` | git |
+| Plans | the plans directory | `gu-wtf-plan` | git |
 
 ## FAQ
 
@@ -303,18 +303,18 @@ State, and who changes it:
 runs the `WorktreeCreate` hook: the folder is `.claude/worktrees/<name>` and the branch is `<name>`, not
 `worktree-<name>`. The desktop app names worktrees itself: its branch is `<prefix>/<name>-<suffix>` (for example
 `claude/<name>-ab12cd`), and only the session title is exactly your name. Claude Code's documentation does not say
-the app runs the `WorktreeCreate` hook. They cope either way: `fork-check` rejects the app's branch form, `close`
-reads the real branch and path from the session, and `start` asks before renaming a desktop worktree's branch.
+the app runs the `WorktreeCreate` hook. They cope either way: `fork-check` rejects the app's branch form, `gu-wtf-close`
+reads the real branch and path from the session, and `gu-wtf-plan` asks before renaming a desktop worktree's branch.
 
 **Can I use `gu worktree` too?** Yes. Both tools use the same folder layout, so each lists and cleans up the
-other's worktrees. `gu worktree --add` still names a worktree by whatever text you give it; `/gu:start` is the
+other's worktrees. `gu worktree --add` still names a worktree by whatever text you give it; `/gu-wtf-plan` is the
 flow that names it by the rule.
 
 **Why did my `.worktreeinclude` stop working?** While the plugin is on, the `WorktreeCreate` hook replaces Claude
 Code's own creation, and files a repo lists in `.worktreeinclude` are not copied into a worktree the hook makes.
 The hook warns on stderr when the file exists.
 
-**Why a different branch name than the app gave me?** `start` renames a worktree's branch to the name with
+**Why a different branch name than the app gave me?** `gu-wtf-plan` renames a worktree's branch to the name with
 `git branch -m` only locally, and only after a question when the branch has an app prefix. Renaming a pushed
 branch splits it from its pull request; deleting a pull request's head branch closes the pull request.
 
@@ -323,7 +323,7 @@ update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the nine 
 
 **Why is `spawn` on my PATH?** The plugin's `bin/` is on the PATH of Claude's Bash tool while the plugin is
 enabled. It comes after your own PATH, so it never shadows a tool you have, but a `spawn` of yours shadows
-ours: use `/gu:spawn` or the script's full path. `wt-new` is the same program under another name.
+ours: use `/gu-wtf-spawn` or the script's full path. `wt-new` is the same program under another name.
 
 **Does it work without the desktop app?** The naming, the hooks, `spawn` and `wtf-state.sh` do. The skills that
 start or close sessions print the `claude` command for you to run instead of running it.
@@ -334,7 +334,7 @@ fields in one call, so a refresh costs one `python3` start.
 
 **Why does `claude plugin install` not turn the status line on?** Claude Code's documentation lists no way for a
 plugin to set the `statusLine` setting for you, and a status line a plugin set silently could compete with your own.
-So you opt in, with `/gu:statusline` or `./setup.sh --statusline`.
+So you opt in, with `/gu-claude-statusline` or `./setup.sh --statusline`.
 
 **Why is there a copy of the scripts under the config folder?** A plugin's install folder changes with each version,
 so a `statusLine` command that pointed into it would break at the next update. The installer copies the two scripts to
@@ -347,7 +347,7 @@ at 500 characters, and puts ours after it on the same line. If you want every li
 **Is the cost on the status line my bill?** No. It is Claude Code's client-side estimate for the session. The
 script only formats the number Claude Code sends and makes no network call.
 
-**How do I turn it off?** To silence only the "run /gu:start first" reminder, set `session_start_hint: off` (see the
+**How do I turn it off?** To silence only the "run /gu-wtf-plan first" reminder, set `session_start_hint: off` (see the
 plugin README). `claude plugin disable gu@gu` for a while, `claude plugin uninstall gu@gu` for good, switch off every
 `gu` skill as well as these. Neither touches the status line; remove that with
 `./setup.sh --uninstall --statusline` or `statusline-install.sh --uninstall`.
@@ -361,7 +361,7 @@ The files that make the session skills work, all under `plugins/gu/`:
 
 | File | What it does |
 |---|---|
-| `hooks/session-start.sh` | The SessionStart hook: tells Claude to run `/gu:start` first, unless `session_start_hint` is `off` |
+| `hooks/session-start.sh` | The SessionStart hook: tells Claude to run `/gu-wtf-plan` first, unless `session_start_hint` is `off` |
 | `hooks/worktree-create.sh` | The WorktreeCreate hook: creates `.claude/worktrees/<name>` on branch `<name>` |
 | `hooks/worktree-remove.sh` | The WorktreeRemove hook: removes what `worktree-create` made |
 | `scripts/wtf-conf.sh` | Reads `config/wtf.yaml` (or `GU_WTF_CONFIG`) and checks every key |

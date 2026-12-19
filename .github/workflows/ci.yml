@@ -210,7 +210,7 @@ jobs:
         run: ./tests/test-gu-worktree.sh
 
       # The plan row of `gu ws --plan` decides how deep an update goes into
-      # submodules, and the update skill passes that depth on.
+      # submodules, and the gu-git-update skill passes that depth on.
       - name: gu update plan depth
         run: ./tests/test-update-plan.sh
 
@@ -244,6 +244,11 @@ jobs:
       # install commands to the marketplace and plugin names.
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
+
+      # scripts/rename-skills.sh on throwaway repositories: dry run, apply,
+      # rerun, resume, the lock folder name it must not touch, and the refusals.
+      - name: the skill rename script
+        run: ./tests/test-rename-skills.sh
 
       # bootstrap.sh against a fake setup.sh, a fake python3 and a throwaway prefix:
       # the prerequisite report, the links (only when no gu is on PATH), the list

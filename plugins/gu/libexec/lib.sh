@@ -423,7 +423,7 @@ gu_precheck_refs() {  # $1 top. REFUSED + exit 2 when this repo must not change 
   local top="$1" lv op
   lv=$(lock_level "$top")
   if [ -n "$lv" ]; then
-    echo "REFUSED: locked ($lv) - /gu:unlock first"
+    echo "REFUSED: locked ($lv) - /gu-git-unlock first"
     exit 2
   fi
   op=$(op_in_progress "$top")
@@ -455,8 +455,8 @@ ghq() {
     case "$e" in
       *x509*|*tls*|*TLS*|*"CONNECT tunnel"*|*proxy*|*"dial tcp"*|*"no such host"*)
         echo "gh: NET: GitHub unreachable from here (sandbox/proxy). Run it yourself: ! gu ${GU_CMDLINE:-...}" >&2 ;;
-      *SAML*|*SSO*) echo "gh: SSO: token not authorized for this org -> /gu:auth" >&2 ;;
-      *"not logged"*|*"token"*"invalid"*|*"HTTP 401"*|*"authentication"*) echo "gh: AUTH: gh login broken -> /gu:auth" >&2 ;;
+      *SAML*|*SSO*) echo "gh: SSO: token not authorized for this org -> /gu-gh-login" >&2 ;;
+      *"not logged"*|*"token"*"invalid"*|*"HTTP 401"*|*"authentication"*) echo "gh: AUTH: gh login broken -> /gu-gh-login" >&2 ;;
       *"HTTP 404"*|*"Could not resolve"*|*"no pull requests found"*) echo "gh: NOTFOUND: ${e%%$'\n'*}" >&2 ;;
       *) echo "gh: ERROR: ${e%%$'\n'*}" >&2 ;;
     esac

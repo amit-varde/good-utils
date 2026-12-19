@@ -34,6 +34,58 @@ act once. Nothing here affects a first-time user.
 - **`fu-open` has no built-in editor.** A mapped app that is not installed falls back to the system
   opener.
 
+## Skill names in 0.3.0
+
+Every skill is now named `gu-<category>-<function>`, so you type `/gu-<category>-<function>`; the full id
+`gu:gu-<category>-<function>` works too. The categories are `git` (local repositories and worktrees), `gh` (a
+GitHub object or account), `wtf` (a session, its worktree and branch) and `claude` (other Claude Code helpers).
+
+- **The old names are removed.** There are no stubs or aliases, so an old command no longer answers. Update any
+  note, script or prompt that types one.
+- **`/gu:plan` is gone as a skill of its own.** `/gu-wtf-plan` replaces both it and `/gu:start`.
+- **`gu` subcommands are unchanged.** `gu auth`, `gu worktree` and the rest keep their names; `/gu-gh-login` runs
+  `gu auth`.
+
+| Old | New |
+|---|---|
+| `/gu:status` | `/gu-git-status` |
+| `/gu:status-all` | `/gu-git-status-all` |
+| `/gu:update` | `/gu-git-update` |
+| `/gu:update-all` | `/gu-git-update-all` |
+| `/gu:push` | `/gu-git-push` |
+| `/gu:push-all` | `/gu-git-push-all` |
+| `/gu:br` | `/gu-git-br` |
+| `/gu:br-all` | `/gu-git-br-all` |
+| `/gu:worktree` | `/gu-git-worktree` |
+| `/gu:worktree-all` | `/gu-git-worktree-all` |
+| `/gu:lock` | `/gu-git-lock` |
+| `/gu:lock-all` | `/gu-git-lock-all` |
+| `/gu:unlock` | `/gu-git-unlock` |
+| `/gu:unlock-all` | `/gu-git-unlock-all` |
+| `/gu:dev` | `/gu-git-dev` |
+| `/gu:pins` | `/gu-git-pins` |
+| `/gu:pr-create` | `/gu-gh-pr-create` |
+| `/gu:pr-feedback` | `/gu-gh-pr-feedback` |
+| `/gu:pr-review` | `/gu-gh-pr-review` |
+| `/gu:pr-status` | `/gu-gh-pr-status` |
+| `/gu:pr-status-all` | `/gu-gh-pr-status-all` |
+| `/gu:actions` | `/gu-gh-actions` |
+| `/gu:auth` | `/gu-gh-login` |
+| `/gu:issues` | `/gu-gh-issues` |
+| `/gu:release` | `/gu-gh-release` |
+| `/gu:repo` | `/gu-gh-repo` |
+| `/gu:merge` | `/gu-gh-merge` |
+| `/gu:fork-sync` | `/gu-gh-fork-sync` |
+| `/gu:fork-sync-all` | `/gu-gh-fork-sync-all` |
+| `/gu:plan` | `/gu-wtf-plan` |
+| `/gu:start` | `/gu-wtf-plan` |
+| `/gu:ask` | `/gu-wtf-ask` |
+| `/gu:spawn` | `/gu-wtf-spawn` |
+| `/gu:close` | `/gu-wtf-close` |
+| `/gu:statusline` | `/gu-claude-statusline` |
+| `/gu:surface-for-decisions` | `/gu-claude-surface-for-decisions` |
+| `/gu:wizard` | `/gu-claude-wizard` |
+
 ## Known gaps
 
 - Some of env's tests were not imported because they depended on env-only files. Those of `gu br`,

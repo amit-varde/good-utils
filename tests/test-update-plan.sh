@@ -33,7 +33,7 @@ check "DECIDE never carries a depth" '[ "$(plan_depth DECIDE 4)" = 0 ]'
 check "CURRENT never carries a depth" '[ "$(plan_depth CURRENT 3)" = 0 ]'
 
 check "the plan row ends in bucket and depth" "grep -q '|bucket|depth' '$GU/libexec/cmd/ws.sh'"
-check "the skill passes the depth column" "grep -q 'depth column' '$GU/skills/update/SKILL.md'"
+check "the skill passes the depth column" "grep -q 'depth column' '$GU/skills/gu-git-update/SKILL.md'"
 
 if [ "$fail" -eq 0 ]; then echo "$pass checks passed"; exit 0; fi
 echo "$fail failed, $pass passed"

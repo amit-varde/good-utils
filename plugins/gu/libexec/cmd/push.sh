@@ -1,14 +1,14 @@
 # shellcheck shell=bash  # sourced by bin/gu, so no shebang of its own
 #: push [repo] [--message TEXT]... [--branch NAME] [--path P]... [--staged-only] [--sync rebase|merge|none] [--to-default] [--no-gh] [--dry-run] - commit the working tree and push it to a safe branch; refuses anything risky
-# The action half of /gu:push. One repo at a time: a single --message cannot serve several,
-# so a sweep is /gu:push-all, which loops this per repo.
+# The action half of /gu-git-push. One repo at a time: a single --message cannot serve several,
+# so a sweep is /gu-git-push-all, which loops this per repo.
 #
 # message TEXT   the commit message; repeatable, each one a further paragraph. Required when
 #                there is something to commit. --message-file PATH reads it from a file.
 #                -f does not invent one: without it, a commit is refused, never guessed.
 # branch NAME    commit on NAME instead of the current branch, created from HEAD (carrying
 #                the uncommitted work) with --no-track, so a later bare `git push` cannot
-#                target the default branch. An existing branch is refused: /gu:br switches.
+#                target the default branch. An existing branch is refused: /gu-git-br switches.
 # path P         stage exactly this path; repeatable, and everything after `--` is a path.
 #                Without it only tracked modifications and deletions are staged (`git add -u`),
 #                so an untracked file is never committed unless it was named. There is no
@@ -118,7 +118,7 @@ main() {
       --no-gh) usegh=0 ;;
       --no-fetch) fetch=0 ;;
       -n|--dry-run) dry=1 ;;
-      --all-repos) die "push: one repo at a time; /gu:push-all loops it per repo (each needs its own message)" ;;
+      --all-repos) die "push: one repo at a time; /gu-git-push-all loops it per repo (each needs its own message)" ;;
       -*) die "push: unknown option $1" ;;
       *) [ -n "$repo" ] && die "push: unexpected argument $1 (one repo at a time)"; repo=$1 ;;
     esac
@@ -140,7 +140,7 @@ main() {
   ba="-"; [ "$up" != - ] && ba=$(behind_ahead "$top" '@{u}' HEAD)
   kv repo "$(repo_label "$top")  $sl$fork"
   kv branch "$b -> $up  behind/ahead=$ba  default=$def$( [ "$b" = "$def" ] && echo '  ON DEFAULT')"
-  case "$b" in DETACHED@*) push_refuse "detached HEAD ($b)" "check out a branch first (/gu:br --switch <b>)" ;; esac
+  case "$b" in DETACHED@*) push_refuse "detached HEAD ($b)" "check out a branch first (/gu-git-br --switch <b>)" ;; esac
   prot=unknown; protdef=unknown
   if [ "$usegh" = 1 ]; then prot=$(protected "$sl" "$b"); protdef=$(protected "$sl" "$def"); fi
   kv protected "$b=$prot $def=$protdef"
@@ -177,7 +177,7 @@ main() {
   if [ -n "$tbranch" ]; then
     target="$tbranch"
   elif [ "$prot" = yes ]; then
-    push_refuse "$b is protected" "gu push --branch <type>/<topic> --message \"...\", then /gu:pr-create"
+    push_refuse "$b is protected" "gu push --branch <type>/<topic> --message \"...\", then /gu-gh-pr-create"
   elif [ "$b" = "$def" ] && [ "$willcommit" = 1 ] && [ "$todefault" = 0 ]; then
     push_refuse "$b is the default branch" "gu push --branch <type>/<topic> --message \"...\" (or --to-default to commit here)"
   else
@@ -391,11 +391,11 @@ main() {
     if out=$(cd "$top" && ghq pr view --json number,state,isDraft,baseRefName,url \
              --jq '"#\(.number) \(.state)\(if .isDraft then " DRAFT" else "" end) base=\(.baseRefName) \(.url)"' 2>&1); then
       kv pr "$out"
-      kv next "the PR is open; /gu:pr-status for its CI"
+      kv next "the PR is open; /gu-gh-pr-status for its CI"
     else
       case "$out" in *NOTFOUND*) kv pr none ;; *) kv pr "unknown - $out" ;; esac
       [ "$(branch "$top")" = "$def" ] && kv next "pushed to $def; nothing else to do" \
-        || kv next "open a pull request: /gu:pr-create"
+        || kv next "open a pull request: /gu-gh-pr-create"
     fi
   fi
   return 0

@@ -117,7 +117,7 @@
 #   settings.json (config dir: $CLAUDE_CONFIG_DIR, else ~/.claude; a timestamped
 #   backup of settings.json comes first) and is run in the caller's environment.
 #   It is asked first with --status. A statusLine that is not ours (installer
-#   exit 3) is shown and left alone: setup.sh points at /gu:statusline,
+#   exit 3) is shown and left alone: setup.sh points at /gu-claude-statusline,
 #   says so in its last line, and the exit status stays 0. An installer failure
 #   counts like a failed claude call: the run continues, the exit status is 1.
 #   A stop leaves the installer's own recoverable state (its header); rerun.
@@ -132,7 +132,7 @@ CLAUDE_DOCS_URL="https://code.claude.com/docs"
 SETUP_FILE="setup.yaml"               # beside setup.sh: legacy_plugins
 YAML_LIB="lib/yaml-subset.bash"       # the one YAML parser of this repo
 STATUSLINE_INSTALLER="plugins/gu/scripts/statusline-install.sh"   # under the checkout
-STATUSLINE_SKILL="/gu:statusline"
+STATUSLINE_SKILL="/gu-claude-statusline"
 
 # --- state of this run -------------------------------------------------------
 ROOT=""             # physical path of the folder holding setup.sh

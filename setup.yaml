@@ -9,7 +9,7 @@
 #                    that is installed from this marketplace (the same question
 #                    as the upgrades), and --uninstall removes it too. A name may
 #                    not also be a plugin the marketplace lists.
-#                    gu-wtf: its skills moved into the gu plugin (/gu:start and
+#                    gu-wtf: its skills moved into the gu plugin (/gu-wtf-plan and
 #                    the rest); the plugin was merged to main on 2026-12-18 and
 #                    never released.
 #   link_prefix      Read by bootstrap.sh, not by setup.sh: the folder whose

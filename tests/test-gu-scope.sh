@@ -192,18 +192,19 @@ for c in "ws" "locks" "lock --status" "unlock --status" "ctx --no-fetch --no-gh"
 done
 out=$(cd "$WORK/beta" && gu push --all-repos --message m 2>&1)
 check "gu push refuses --all-repos"  "$(has "$out" "one repo at a time")" "$out"
-check "  and names the skill"        "$(has "$out" "/gu:push-all")" "$out"
+check "  and names the skill"        "$(has "$out" "/gu-git-push-all")" "$out"
 out=$(cd "$WORK/beta" && gu ws --force-defaults 2>&1)
 check "--force-defaults is the long spelling" "$(is "$(rows "$out")" 1)" "$out"
 out=$(cd "$WORK/beta" && gu -f ws 2>&1)
 check "-f before the command works too"       "$(is "$(rows "$out")" 1)" "$out"
 
 echo "skills: every -all twin exists, and only where a sweep means something"
-for s in status update lock unlock br worktree push pr-status fork-sync; do
-  check "/gu:$s-all exists" "$([ -f "$SK/$s-all/SKILL.md" ] && echo 0 || echo 1)"
+for s in git-status git-update git-lock git-unlock git-br git-worktree git-push gh-pr-status gh-fork-sync; do
+  check "/gu-$s-all exists" "$([ -f "$SK/gu-$s-all/SKILL.md" ] && echo 0 || echo 1)"
 done
-for s in merge pr-create pr-feedback pr-review actions release issues repo auth dev pins; do
-  check "/gu:$s-all does not exist" "$([ -e "$SK/$s-all" ] && echo 1 || echo 0)"
+# The skill itself must exist, or "no twin" would pass for a misspelled name.
+for s in gh-merge gh-pr-create gh-pr-feedback gh-pr-review gh-actions gh-release gh-issues gh-repo gh-login git-dev git-pins; do
+  check "/gu-$s exists and has no -all twin" "$([ -f "$SK/gu-$s/SKILL.md" ] && [ ! -e "$SK/gu-$s-all" ] && echo 0 || echo 1)"
 done
 for d in "$SK"/*/; do
   d="${d%/}"; n=$(basename "$d")

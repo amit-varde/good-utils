@@ -1,0 +1,79 @@
+# -----------------------------------------------------------------------------
+# File:        packaging/skill-rename.yaml
+# Description: The rename of every gu skill to gu-<category>-<function>.
+# -----------------------------------------------------------------------------
+# Read by scripts/rename-skills.sh through lib/yaml-subset.bash: it is data,
+# never sourced. The only place the old and new names are listed for the script.
+#
+#   skills      old folder name -> new folder name. Categories: git (local
+#               repositories and worktrees), gh (a GitHub object or account),
+#               wtf (a session, its worktree and its branch), claude (other
+#               Claude Code helpers).
+#   drop        old skills whose folder is deleted, not moved: another skill
+#               takes their place under the same new name.
+#   exclude     paths that are never rewritten (shell patterns): history, and
+#               the files that name the old spellings on purpose.
+#   include     paths that are rewritten although an exclude pattern matches.
+#   keep_bare   "<path> <token>": in that file the token, written without a
+#               slash, is not a skill id. gu:lock is the folder the broken lock
+#               of an earlier version left behind; renaming it would leave those
+#               repositories stuck.
+# -----------------------------------------------------------------------------
+
+skills:
+  status: gu-git-status
+  status-all: gu-git-status-all
+  update: gu-git-update
+  update-all: gu-git-update-all
+  push: gu-git-push
+  push-all: gu-git-push-all
+  br: gu-git-br
+  br-all: gu-git-br-all
+  worktree: gu-git-worktree
+  worktree-all: gu-git-worktree-all
+  lock: gu-git-lock
+  lock-all: gu-git-lock-all
+  unlock: gu-git-unlock
+  unlock-all: gu-git-unlock-all
+  dev: gu-git-dev
+  pins: gu-git-pins
+  pr-create: gu-gh-pr-create
+  pr-feedback: gu-gh-pr-feedback
+  pr-review: gu-gh-pr-review
+  pr-status: gu-gh-pr-status
+  pr-status-all: gu-gh-pr-status-all
+  actions: gu-gh-actions
+  auth: gu-gh-login
+  issues: gu-gh-issues
+  release: gu-gh-release
+  repo: gu-gh-repo
+  merge: gu-gh-merge
+  fork-sync: gu-gh-fork-sync
+  fork-sync-all: gu-gh-fork-sync-all
+  plan: gu-wtf-plan
+  start: gu-wtf-plan
+  ask: gu-wtf-ask
+  spawn: gu-wtf-spawn
+  close: gu-wtf-close
+  statusline: gu-claude-statusline
+  surface-for-decisions: gu-claude-surface-for-decisions
+  wizard: gu-claude-wizard
+
+drop:
+  - plan
+
+exclude:
+  - CHANGELOG.md
+  - docs/imported-from-env.md
+  - docs/migrating-from-env.md
+  - plans/*
+  - packaging/skill-rename.yaml
+  - scripts/rename-skills.sh
+  - tests/test-rename-skills.sh
+
+include:
+  - plans/README.md
+
+keep_bare:
+  - "plugins/gu/libexec/cmd/lock.sh gu:lock"
+  - "tests/test-gu-lock.sh gu:lock"

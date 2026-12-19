@@ -5,8 +5,8 @@
 `gu dev` drives the branch, version and release workflow of one **product repo** and the
 repos it lists (usually its submodules) in a `workspace.yaml` at its root. `gu pins` audits
 a repo's submodule pointers. Both are Python (`plugins/gu/libexec/py/release_mgt`); `gu`
-checks the interpreter first. The skills are [`/gu:dev`](../plugins/gu/skills/dev/SKILL.md)
-and [`/gu:pins`](../plugins/gu/skills/pins/SKILL.md).
+checks the interpreter first. The skills are [`/gu-git-dev`](../plugins/gu/skills/gu-git-dev/SKILL.md)
+and [`/gu-git-pins`](../plugins/gu/skills/gu-git-pins/SKILL.md).
 
 ## Requirements
 
