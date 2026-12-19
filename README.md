@@ -14,14 +14,33 @@ one name, start every session by asking for it, and fan independent steps out to
 `gu@gu` is the only plugin in this repository. Every feature built from now on is a skill, a command or a script
 in it.
 
-Status: **0.1.0** (tag `v0.1.0`; the session skills are merged since and are in the next release). Coming from env? Read
-[docs/migrating-from-env.md](docs/migrating-from-env.md) first. The release history is [CHANGELOG.md](CHANGELOG.md).
+The current version is on the [latest release](https://github.com/amit-varde/good-utils/releases/latest) page, and the
+release history is [CHANGELOG.md](CHANGELOG.md). Coming from env? Read
+[docs/migrating-from-env.md](docs/migrating-from-env.md) first.
 The command line (`gu` and the tools in `bin/`) also builds into a tarball; see
 [Command-line package](#command-line-package).
 
 ## Install
 
-In Claude Code:
+The `gu` command (with [Homebrew](https://brew.sh)) and the Claude Code plugin are two installs. One line does
+both, from a shell:
+
+```bash
+brew install amit-varde/tap/gu && claude plugin marketplace add amit-varde/good-utils && claude plugin install gu@gu
+```
+
+To upgrade both later:
+
+```bash
+brew update && brew upgrade amit-varde/tap/gu && claude plugin marketplace update gu && claude plugin update gu@gu
+```
+
+Then start a new Claude Code session, so that it loads the plugin. `gu --version` prints the version of the
+command and `claude plugin list` that of the plugin. The upgrade line is for this GitHub install; if you installed
+from a checkout, pull it and run `./setup.sh --upgrade`. Without Homebrew, see
+[Command-line package](#command-line-package).
+
+To install the plugin alone, in Claude Code:
 
 ```text
 /plugin marketplace add amit-varde/good-utils
