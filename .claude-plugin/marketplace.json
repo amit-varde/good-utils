@@ -5,13 +5,13 @@
     "url": "https://github.com/amit-varde"
   },
   "metadata": {
-    "description": "good-utils: git and GitHub workflow skills for Claude Code."
+    "description": "good-utils: git and GitHub workflow skills for Claude Code, and sessions that share one name with their worktree and branch."
   },
   "plugins": [
     {
       "name": "gu",
       "source": "./plugins/gu",
-      "description": "Git and GitHub workflow skills for Claude Code, backed by a gu command."
+      "description": "Git and GitHub workflow skills for Claude Code, session skills that give a session, its worktree and its branch one name, and a gu command behind them."
     }
   ]
 }

@@ -107,6 +107,28 @@ for bad in /etc/VERSION ../VERSION a/../VERSION .git/VERSION; do
   check "a guard refused: $bad" '! release_conf_guards "$T/gbad.yaml" >/dev/null 2>&1'
 done
 
+echo "release.version_json_extra is an optional list of more JSON version files"
+check "no version_json_extra gives nothing" \
+      '[ -z "$(release_conf_version_json_extra "$T/vf.yaml")" ] && [ -z "$(release_conf_version_json_extra "$T/none.yaml")" ]'
+printf 'release:\n  version_file: plugins/x/VERSION\n  version_json: plugins/x/plugin.json\n  version_json_extra:\n    - plugins/y/plugin.json\n    - plugins/z/plugin.json   # a trailing comment\n' > "$T/vx.yaml"
+check "the extra files read as json_extra, after the others, in order" \
+      '[ "$(release_conf_version_files "$T/vx.yaml" | tr "\t\n" "=|")" = "file=plugins/x/VERSION|json=plugins/x/plugin.json|json_extra=plugins/y/plugin.json|json_extra=plugins/z/plugin.json|" ]'
+check "and as a list of their own" \
+      '[ "$(release_conf_version_json_extra "$T/vx.yaml" | tr "\n" "|")" = "plugins/y/plugin.json|plugins/z/plugin.json|" ]'
+printf 'release:\n  version_json_extra:\n    - plugins/y/plugin.json\n' > "$T/vxonly.yaml"
+check "the list works without the other two keys" \
+      '[ "$(release_conf_version_files "$T/vxonly.yaml" | tr "\t\n" "=|")" = "json_extra=plugins/y/plugin.json|" ]'
+printf 'release:\n  version_json_extra: plugins/y/plugin.json\n' > "$T/vxscalar.yaml"
+release_conf_version_files "$T/vxscalar.yaml" >/dev/null 2>"$T/vxscalar.err"; rc=$?
+check "a single value instead of a list is refused, saying so" \
+      '[ "$rc" -ne 0 ] && grep "must be a list" "$T/vxscalar.err" >/dev/null'
+for bad in /etc/plugin.json ../plugin.json a/../plugin.json .git/plugin.json ..; do
+  printf 'release:\n  version_json_extra:\n    - plugins/y/plugin.json\n    - %s\n' "$bad" > "$T/vxbad.yaml"
+  release_conf_version_files "$T/vxbad.yaml" >/dev/null 2>"$T/vxbad.err"; rc=$?
+  check "version_json_extra refused: $bad" \
+        '[ "$rc" -ne 0 ] && grep "release.version_json_extra: \"$bad\" is not allowed" "$T/vxbad.err" >/dev/null'
+done
+
 echo "the aside round trip"
 R="$T/repo"; mkdir -p "$R"
 git -C "$R" init -q -b main

@@ -228,7 +228,10 @@ jobs:
         run: ./tests/test-cli-manifest.sh
 
       # The release.yaml reader, its YAML subset, the tag filter and the
-      # release-notes rule behind `gu release` and create_release.sh.
+      # release-notes rule behind `gu release` and create_release.sh. These take
+      # about a second each. The three slow release tests (create_release.sh,
+      # its backends, and publish-release.sh) are their own jobs at the end of
+      # this file, so they run at the same time instead of one after the other.
       - name: release config, YAML subset, tags and notes
         run: |
           ./tests/test-release-conf.sh
@@ -236,18 +239,17 @@ jobs:
           ./tests/test-release-tag.sh
           ./tests/test-release-notes.sh
           ./tests/test-release-libs.sh
-          ./tests/test-release-backends.sh
-          ./tests/test-create-release.sh
-
-      # What release.yml runs on a tag, against a fake GitHub: no tag is pushed
-      # anywhere. It fails each gh call in turn and runs the job again.
-      - name: a tag is published once, and a re-run finishes it
-        run: ./tests/test-publish-release.sh
 
       # The docs name only skills that exist, list every skill, and match the
       # install commands to the marketplace and plugin names.
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
+
+      # bootstrap.sh against a fake setup.sh, a fake python3 and a throwaway prefix:
+      # the prerequisite report, the links (only when no gu is on PATH), the list
+      # written before them, a second run that changes nothing, and --uninstall.
+      - name: bootstrap.sh checks, runs setup.sh, links and unlinks
+        run: ./tests/test-bootstrap.sh
 
       # gu dev and gu pins run plugins/gu/libexec/py on Python 3.11+ with pyyaml.
       # 3.11 is the oldest Python they accept, so it is the one tested.
@@ -265,11 +267,11 @@ jobs:
           python -m pytest -q tests/py
           GU_PYTHON="$(command -v python)" ./tests/test-gu-dev.sh
 
-  # A marketplace install copies plugins/gu alone into a cache. This job does what
-  # a user does, on a runner that has never seen the plugin: validate the manifests
-  # with the claude CLI, add this checkout as a marketplace, install gu@gu into a
-  # throwaway HOME, and run the installed copy. A file gu reaches outside
-  # plugins/gu passes every other job and breaks only here.
+  # A marketplace install copies one plugin folder (plugins/gu) alone into a cache.
+  # This job does what a user does, on a runner that has never seen the plugin:
+  # validate the manifests with the claude CLI, add this checkout as a marketplace,
+  # install gu@gu into a throwaway HOME, and run the installed copy. A file a plugin reaches outside its own folder passes every
+  # other job and breaks only here.
   plugin:
     name: plugin install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -294,8 +296,15 @@ jobs:
           npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
           claude --version
 
-      # CI is set by the runner, so a missing claude CLI fails this test instead of
-      # skipping it.
+      # The session skills' tests run here, and not in the tests job, because they also
+      # run `claude plugin validate` on the plugin and this is the job that has the
+      # claude CLI at the pinned version. CI is set by the runner, so a missing claude
+      # CLI fails the test instead of skipping it.
+      - name: session skills (naming, config, state, spawn, hooks, status line, setup.sh)
+        run: ./tests/test-gu-wtf.sh
+
+      # The same CI rule applies. The test installs gu@gu from this checkout and from
+      # a git clone of it, and runs the installed copies.
       - name: validate, install on a clean HOME, run the installed copy
         run: ./tests/test-plugin-install.sh
 
@@ -341,3 +350,65 @@ jobs:
 
       - name: audit, install, test and uninstall the formula
         run: ./scripts/test-formula.sh --allow-upgrades
+
+  # ---- The three slow release tests, one job each ---------------------------
+  # Run as steps of one job they took the sum of their times (27 minutes on the
+  # macOS runner); as jobs they take the longest one. Each check starts a
+  # create_release.sh run, and the secret scan gate has no off switch, so every
+  # run pays for the scan. The job names are required checks: gh/branchset_rules.yaml
+  # lists them, and tests/test-gh-ruleset.sh fails when a name there is no job here.
+  # The release tests that run a real lint gate need shellcheck: the Ubuntu image
+  # has it, the macOS image does not.
+
+  release-create:
+    name: release create (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: create_release.sh gates, tags and refusals
+        run: ./tests/test-create-release.sh
+
+  release-backends:
+    name: release backends (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: the release backends (git_local, git_homebrew, gh)
+        run: ./tests/test-release-backends.sh
+
+  # What release.yml runs on a tag, against a fake GitHub: no tag is pushed
+  # anywhere. It fails each gh call in turn and runs the job again.
+  release-publish:
+    name: release publish (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: a tag is published once, and a re-run finishes it
+        run: ./tests/test-publish-release.sh

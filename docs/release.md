@@ -16,7 +16,9 @@ The version is written in three places, which must agree: the tag, `plugins/gu/V
 and `version` in `plugins/gu/.claude-plugin/plugin.json`. The release pull request
 writes the new version into the last two (`release.version_file` and
 `release.version_json`), so they are the tag's version by construction, and
-`claude plugin` users receive an update only when that `version` changes.
+`claude plugin` users receive an update only when the plugin's `version` changes.
+`gu` is the only plugin in this repository, so one version covers the skills, the
+session skills and the `gu` command.
 
 | I want to | Run |
 |---|---|
@@ -39,6 +41,7 @@ in `release.yaml` of that fork.
 | `release.draft`, `prerelease`, `notes_from` | how the GitHub release is created and where its notes come from |
 | `release.version_file` | a file that holds the version and nothing else, rewritten in the release pull request |
 | `release.version_json` | a JSON file with exactly one line that sets `"version"`; only that value changes |
+| `release.version_json_extra` | a list of more JSON files of the same form, each rewritten and checked like `version_json`. Optional; leave it out and nothing else changes |
 | `release.aside` | untracked local paths moved out of the worktree for the run |
 | `release.guards` | scripts run before the tag as fast checks on the gates (each must exit 0) |
 | `release.repo` | `OWNER/NAME` when `origin` is not a github.com URL |
@@ -50,7 +53,7 @@ Every path is relative to the top of the repo, and the reader refuses an
 absolute path, a `..`, and anything inside `.git`, because the release moves
 or rewrites what they name. The **gh backend cannot write version files** (it
 commits `CHANGELOG.md` alone, through the API), so it refuses to run while
-`version_file` or `version_json` is set; use a git backend.
+`version_file`, `version_json` or `version_json_extra` is set; use a git backend.
 
 A version file at the new version already is left alone, which is what makes a
 re-run safe. A file that is missing, or a JSON file with no `"version"` line or
@@ -441,7 +444,7 @@ jobs each run one command of
 
 | Job | What it does | Token and permission |
 |---|---|---|
-| `check` | The tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file` and `release.version_json` hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
+| `check` | The tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file`, `release.version_json` and every `release.version_json_extra` file hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
 | `release` | Builds the tarball, creates a **draft** release with the changelog section as its notes, attaches the four assets and publishes it. `release.draft` leaves it a draft; `release.prerelease` marks it | the workflow's token, `contents: write` |
 | `formula` | Downloads the published tarball, renders the formula with its checksum and opens the pull request `gu X.Y.Z` in `release.tap`, from the branch `gu-X.Y.Z`. **It never writes to the tap's `main`**: you merge the pull request. A draft or a prerelease gets none | `TAP_TOKEN`, a repository secret, in this step only |
 

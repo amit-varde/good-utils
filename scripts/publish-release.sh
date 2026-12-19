@@ -7,8 +7,9 @@
 #   runs it, one command per job, in this order:
 #
 #     check    the tag is vX.Y.Z and names the checked-out commit, that commit is
-#              on the default branch, release.version_file and
-#              release.version_json hold X.Y.Z, CHANGELOG.md has a section for
+#              on the default branch, release.version_file,
+#              release.version_json and every release.version_json_extra
+#              file hold X.Y.Z, CHANGELOG.md has a section for
 #              the tag, and release.workflow is green for the commit. A run that
 #              is queued, going or not listed yet is waited for.
 #     release  build the tarball and create the GitHub release with four assets:
@@ -40,7 +41,7 @@
 #   default branch is there to compare with.
 #
 # CONFIG: release.yaml: release_schema.tag_prefix, release.version_file,
-#   version_json, tarball_manifest, workflow, ci_wait_seconds, ci_poll_seconds,
+#   version_json, version_json_extra, tarball_manifest, workflow, ci_wait_seconds, ci_poll_seconds,
 #   draft, prerelease, tap, tap_formula, tap_commit_name, tap_commit_email.
 #
 # EXIT CODES:
@@ -222,16 +223,30 @@ require_green_ci() {
     done
 }
 
+# check_json_version PATH: die unless the JSON file PATH, as committed in $SHA,
+# sets "version" to $VERSION.
+check_json_version() {
+    local path="$1" n
+    git show "$SHA:$path" > "$WORK/version.json" 2>/dev/null || die "there is no $path in $TAG"
+    n="$(sed -n -E 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$WORK/version.json")"
+    [ "$n" = "$VERSION" ] || die "$TAG does not match $path, whose version is ${n:-missing}"
+}
+
 do_check() {
-    local held json n
+    local held json extra p
     require_tag_here
     held="$(git show "$SHA:$VERSION_FILE" 2>/dev/null | tr -d '[:space:]')" || die "there is no $VERSION_FILE in $TAG"
     [ "$held" = "$VERSION" ] || die "$TAG does not match $VERSION_FILE, which holds ${held:-nothing}"
     json="$(release_conf_get release.version_json)" || exit 1
-    if [ -n "$json" ]; then
-        git show "$SHA:$json" > "$WORK/version.json" 2>/dev/null || die "there is no $json in $TAG"
-        n="$(sed -n -E 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$WORK/version.json")"
-        [ "$n" = "$VERSION" ] || die "$TAG does not match $json, whose version is ${n:-missing}"
+    [ -z "$json" ] || check_json_version "$json"
+    # Every file in release.version_json_extra must agree too: a plugin whose
+    # manifest the release did not bump would ship the old version to users.
+    extra="$(release_conf_version_json_extra)" || exit 1
+    if [ -n "$extra" ]; then
+        while IFS= read -r p; do
+            check_json_version "$p"
+            json="${json:+$json, }$p"
+        done <<< "$extra"
     fi
     changelog_section "$WORK/notes.md"
     DEF="$(default_branch)" || exit 1

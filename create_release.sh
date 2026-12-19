@@ -124,7 +124,8 @@
 #   is ignored, with a warning.
 #   release.version_file and release.version_json, when set, name the files
 #   that hold the version (a plain file, and a JSON file with a top-level
-#   "version"); the release pull request rewrites them to the new version in
+#   "version"), and the release.version_json_extra list names more JSON files
+#   of that form; the release pull request rewrites them to the new version in
 #   the same commit as the changelog, so the tag, the files and the changelog
 #   agree. release.tarball_manifest, when set, names the file list and the
 #   package name of the tarball; the gh backend refuses to run while it is set.
@@ -504,7 +505,7 @@ backend_op open
 # the git backends do, so refuse rather than tag a version the files disagree with.
 if [ "$BACKEND_KIND" = gh ] && [ -n "$(release_pr_version_paths)" ]; then
     die "release.yaml names version files, and the gh backend cannot write them (it commits CHANGELOG.md only).
-       Use a git backend, or remove release.version_file and release.version_json. Nothing was created."
+       Use a git backend, or remove release.version_file, release.version_json and release.version_json_extra. Nothing was created."
 fi
 # The tarball is built after the tag is public, so a manifest it cannot use is
 # refused here. GitHub's tarball endpoint has no path filter.
@@ -1106,7 +1107,8 @@ write_notes() {
 # what must not be published.
 notes_sanity() {
     local f="$1" hits pat
-    pat="$(blocklist_pattern "$_REL_DIR" 2>/dev/null || true)"
+    pat="$(blocklist_pattern "$_REL_DIR")" \
+        || die "stopped: the blocklist cannot be used (above), so the notes are unchecked. They are at $f; fix the list and re-run."
     hits=""
     [ -n "$pat" ] && hits="$(grep -nEi -- "$pat" "$f" 2>/dev/null || true)"
     hits="$hits$(grep -nE -- "$EMAIL_RE" "$f" 2>/dev/null || true)"

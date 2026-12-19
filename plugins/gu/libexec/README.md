@@ -45,10 +45,11 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 | /gu:auth | fix gh/git authentication | `auth` |
 | /gu:dev | branch, version and release workflow for a product repo and the submodules its `workspace.yaml` lists | `dev` |
 | /gu:pins | audit a repo's submodule pointers: pinned or tracking, and pushed | `pins` |
+| /gu:start, /gu:plan, /gu:ask, /gu:spawn, /gu:close, /gu:statusline | one name for a session, its worktree and its branch; child sessions; close; a status line | none: they run `scripts/` and `bin/spawn` |
 | /gu:wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
 | /gu:surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
 
-The last two skills are general helpers and do not call `gu`. A `-all` skill is ten lines: it reads its parent's SKILL.md and sets the scope. It exists only where
+The session skills call the scripts in `scripts/`, not `gu`. The last two rows are general helpers and do not call `gu` either. A `-all` skill is ten lines: it reads its parent's SKILL.md and sets the scope. It exists only where
 a tree-wide sweep means something; `merge`, `pr-create`, `pr-feedback`, `pr-review`, `actions`,
 `release`, `issues`, `repo`, `auth`, `dev` and `pins` act on one PR, run, release, checkout or workspace, so they
 have none.

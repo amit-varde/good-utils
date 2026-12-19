@@ -63,6 +63,9 @@
 #   identities.yaml missing or unparseable  exit 2, scan nothing. Fails CLOSED:
 #                                           an unreadable allow list must never
 #                                           read as "allow everything".
+#   .blocklist.local unreadable, or a term  exit 2, scan nothing. Fails CLOSED:
+#   that is not a valid regex               the line numbers are named, never
+#                                           the term.
 #   .blocklist.local absent                 identity check still runs, message
 #                                           check is skipped and says so. This
 #                                           is the state of every pull request
@@ -140,7 +143,7 @@ if [ "${#ALLOW[@]}" -eq 0 ]; then
     exit 2
 fi
 
-BLOCK_RE="$(blocklist_pattern "$TARGET")"
+BLOCK_RE="$(blocklist_pattern "$TARGET")" || exit 2   # fail closed; it has said why
 
 # --- the commits --------------------------------------------------------------
 # Two sources, one set of checks: a git range, or records handed in (see

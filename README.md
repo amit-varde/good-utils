@@ -1,19 +1,46 @@
 # good-utils
 
-Reusable developer tools, packaged as a Claude Code plugin.
+Reusable developer tools, packaged as one Claude Code plugin.
 
 **gu** is a set of Claude Code skills for everyday git and GitHub work, and the `gu` command behind
 them. A skill holds the judgement (which question to ask, what to recommend, when to stop). `gu` holds the
 mechanics: it gathers facts, classifies them and runs the safety checks, so a skill makes one call
 instead of ten.
 
-Status: **pre-release (0.1.0, not yet tagged).** Coming from env? Read [docs/migrating-from-env.md](docs/migrating-from-env.md) first. The release history is [CHANGELOG.md](CHANGELOG.md).
-A tarball, an installer and a Homebrew formula for the command line (`gu` and the tools in `bin/`) are not
-published yet; see [Command-line package](#command-line-package).
+It also holds the **session skills** ("WorkTree with Forks"): they give a session, its worktree and its branch
+one name, start every session by asking for it, and fan independent steps out to child sessions. See
+[plugins/gu/README.md](plugins/gu/README.md#session-skills).
+
+`gu@gu` is the only plugin in this repository. Every feature built from now on is a skill, a command or a script
+in it.
+
+The current version is on the [latest release](https://github.com/amit-varde/good-utils/releases/latest) page, and the
+release history is [CHANGELOG.md](CHANGELOG.md). Coming from env? Read
+[docs/migrating-from-env.md](docs/migrating-from-env.md) first.
+The command line (`gu` and the tools in `bin/`) also builds into a tarball; see
+[Command-line package](#command-line-package).
 
 ## Install
 
-In Claude Code:
+The `gu` command (with [Homebrew](https://brew.sh)) and the Claude Code plugin are two installs. One line does
+both, from a shell:
+
+```bash
+brew install amit-varde/tap/gu && claude plugin marketplace add amit-varde/good-utils && claude plugin install gu@gu
+```
+
+To upgrade both later:
+
+```bash
+brew update && brew upgrade amit-varde/tap/gu && claude plugin marketplace update gu && claude plugin update gu@gu
+```
+
+Then start a new Claude Code session, so that it loads the plugin. `gu --version` prints the version of the
+command and `claude plugin list` that of the plugin. The upgrade line is for this GitHub install; if you installed
+from a checkout, pull it and run `./setup.sh --upgrade`. Without Homebrew, see
+[Command-line package](#command-line-package).
+
+To install the plugin alone, in Claude Code:
 
 ```text
 /plugin marketplace add amit-varde/good-utils
@@ -22,18 +49,57 @@ In Claude Code:
 
 The plugin is named `gu` (shown as "good-utils"), so every skill runs as `/gu:<name>`, for example
 `/gu:status`. While the plugin is enabled, the `gu` command is on the PATH of Claude's Bash tool.
+The session skills (`/gu:start`, `/gu:close` and so on) are part of the same plugin.
 
-From a checkout, to try a change before it is merged:
+From a checkout, to try a change before it is merged, add the marketplace by its **full path** (a relative
+`./` depends on where you happen to be):
 
 ```bash
-claude plugin marketplace add ./
+claude plugin marketplace add /full/path/to/good-utils
 claude plugin install gu@gu
+```
+
+Or let the checkout do it, with one of two scripts:
+
+- [bootstrap.sh](#bootstrapsh) installs everything: the plugin, and the `gu` command and the tools on your PATH.
+- [setup.sh](setup.sh) installs the marketplace and `gu@gu` at user scope, and when they are already installed it
+  offers to upgrade them (`--upgrade` takes the offer without asking, `--dry-run` prints every command and runs
+  none, `--uninstall` removes them). `--statusline` also installs the status line, or refreshes a stale copy, and
+  never replaces a status line you already have. If the `gu` marketplace is already added from another source (the
+  GitHub URL, say), it shows both sources and asks once before swapping it; `--replace-source` answers yes. It also
+  offers to remove a leftover `gu-wtf@gu`, the name the session skills were first published under, because beside
+  `gu@gu` it would run the same hooks twice. What it removes is listed in [setup.yaml](setup.yaml).
+
+```bash
+./setup.sh
 ```
 
 Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. `/gu:dev` and
 `/gu:pins` also need Python 3.11 or newer, and `/gu:dev` needs pyyaml; they say how to install
-whichever is missing. Claude Code only:
+whichever is missing. The session skills' hooks and status line need `python3`. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
+
+## bootstrap.sh
+
+[bootstrap.sh](bootstrap.sh) installs everything this repository offers, from a checkout. Run it from the main
+checkout, not from a worktree: the marketplace and the links point into that folder.
+
+```bash
+./bootstrap.sh
+```
+
+| Step | What it does | Skipped by |
+|---|---|---|
+| Prerequisites | Checks `git`, `gh`, `python3` (3.11 or newer), `pyyaml` and `claude`, and prints the install command for each one that is missing. It installs none of them. | never |
+| The plugin | Runs `setup.sh`: the marketplace by full path, `gu@gu`, upgrades, the swap of another source (one question), a leftover `gu-wtf@gu`, and the status line as one more item of that question | `--no-plugin`, `--no-statusline` |
+| The commands | Links `gu` and every tool in `bin/` into `~/.local/bin`, **only when no `gu` is on your PATH** (so a Homebrew `gu` is never shadowed), after writing the list of links to `~/.local/share/gu/bootstrap-links.txt` | `--no-link` (`--link` forces it) |
+
+Options: `-f` takes the recommended answers (it does not answer the marketplace swap; pass `--replace-source`),
+`-n` prints every change and makes none, `--from checkout|github` picks the marketplace source, `--prefix DIR`
+links into `DIR/bin`, `-h` prints the usage. `./bootstrap.sh --uninstall` removes the links it made, then runs
+`setup.sh --uninstall`. It edits no shell startup file: if `~/.local/bin` is not on your PATH it says what to
+add. Exit status: 0 done, 1 not done (the reason is printed; a missing prerequisite counts), 2 bad usage.
+Its settings (`link_prefix`, `min_python`) are in [setup.yaml](setup.yaml).
 
 ## Command-line package
 
@@ -71,7 +137,19 @@ under `$WORK`.
 
 [plugins/gu/libexec/README.md](plugins/gu/libexec/README.md) says which `gu` command each skill uses.
 [plugins/gu/libexec/CONVENTIONS.md](plugins/gu/libexec/CONVENTIONS.md) holds the rules every skill
-shares: scope, options, questions, safety and the sandbox.
+shares: scope, options, questions, safety and the sandbox, then the rules of the session skills.
+
+### Session skills
+
+The [plugin README](plugins/gu/README.md#session-skills) and the [guide](docs/wtf.md) say more.
+
+| Skill | Does |
+|---|---|
+| `start`, `plan` | Names the session, its worktree and its branch once, plans in rounds of questions, then builds in the right place (`plan` is an alias of `start`) |
+| `ask` | Starts a child session cut from this branch's tip; it commits and never pushes |
+| `spawn` | Starts an independent session in its own worktree, from the default branch |
+| `close` | Archives a finished session and, after one question, removes its worktree and branch |
+| `statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu:statusline`) |
 
 ## Safety
 
@@ -85,14 +163,16 @@ The full rules are in CONVENTIONS.md, linked above.
 
 | Path | Holds |
 |---|---|
-| `plugins/gu/` | The plugin: skills, the `gu` command and what it runs. See [plugins/gu/README.md](plugins/gu/README.md) |
-| `.claude-plugin/marketplace.json` | The marketplace that lists the plugin |
+| `plugins/gu/` | The plugin: skills (including the session skills), the `gu` command, the hooks and what they run. See [plugins/gu/README.md](plugins/gu/README.md) |
+| `.claude-plugin/marketplace.json` | The marketplace, which lists the one plugin |
 | `bin/`, `lib/`, `tools/`, `gh/` | Standalone shell utilities, and the libraries and templates they use |
 | `packaging/` | What goes into the command-line tarball, and the Homebrew formula template |
 | `install.sh` | The installer for that tarball, attached to each release |
+| `bootstrap.sh` | Installs everything from a checkout: `setup.sh`, then the `gu` command and the tools on your PATH |
+| `setup.sh`, `setup.yaml` | Installs the marketplace and the plugin at user scope, and offers to upgrade it; `setup.yaml` holds the leftover plugins to remove and bootstrap's settings |
 | `.github/workflows/release.yml` | Publishes a pushed `v*` tag: the GitHub release and the Homebrew tap's pull request |
-| `tests/`, `scripts/` | Tests and the scripts CI runs |
-| `docs/` | Installing, releasing and provenance notes |
+| `tests/`, `scripts/` | Tests and the scripts CI runs; [docs/tests.md](docs/tests.md) lists the shell tests |
+| `docs/` | Installing, releasing and provenance notes; [docs/wtf.md](docs/wtf.md) is the guide to the session skills |
 
 ## Contributing
 

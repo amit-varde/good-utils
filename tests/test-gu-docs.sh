@@ -37,8 +37,45 @@ done
 check "every /gu:<name> in the docs is a skill" "$([ -z "$bad" ]; echo $?)" "$bad"
 
 # A slash after >, ) or } is inside a path such as <gitdir>/gu-lock, not a command.
-hits=$(for f in $docs; do grep -HnE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f"; done | head -3 | tr '\n' ' ')
+old_spelling_hits() { # FILE... -> file:line:text for each line that uses /gu-<name>
+  local f
+  for f in "$@"; do
+    grep -nE '(^|[^A-Za-z0-9/:.>)}-])/gu-[a-z]' "$f" | sed "s#^#$f:#"
+  done
+}
+# shellcheck disable=SC2086  # $docs is a list of file names, split on purpose
+hits=$(old_spelling_hits $docs | head -3 | tr '\n' ' ')
 check "no doc uses the old /gu-<name> spelling" "$([ -z "$hits" ]; echo $?)" "$hits"
+
+# The guard must still catch the old spelling.
+guard_tmp=$(mktemp "${TMPDIR:-/tmp}/gu-docs-guard.XXXXXX") || exit 1
+trap 'rm -f "$guard_tmp"' EXIT
+printf 'Run /gu:start now.\nUse /gu-status here.\n' > "$guard_tmp"
+got=$(old_spelling_hits "$guard_tmp")
+# No case inside $( ): bash 3.2 cannot parse it.
+rc=1; [ "${got#*"gu-status here"}" = "$got" ] || rc=0
+check "the guard rejects /gu-status" "$rc" "$got"
+rc=0; [ "${got#*"start now"}" = "$got" ] || rc=1
+check "the guard passes /gu:start" "$rc" "$got"
+
+# The session skills were a plugin of their own (gu-wtf) for one day, never released. Their
+# commands are /gu:<name> now, so the old namespace must not come back in any tracked file.
+# The pattern is built from two pieces so this file does not match itself.
+old_ns="gu-wt""f"
+old_namespace_hits() { # FILE... -> file:line:text for each use of the old plugin namespace
+  grep -nE "(/${old_ns}:|${old_ns}:(start|plan|ask|spawn|close|statusline)([^A-Za-z-]|$))" "$@" 2>/dev/null
+}
+printf 'Run /%s:start now.\nRun %s:close now.\nRun /gu:start now.\n' "$old_ns" "$old_ns" > "$guard_tmp"
+got=$(old_namespace_hits "$guard_tmp" | tr '\n' ' ')
+rc=1; [ "${got#*"/${old_ns}:start"}" = "$got" ] || rc=0
+check "the namespace guard rejects the old /<plugin>:start command" "$rc" "$got"
+rc=1; [ "${got#*"${old_ns}:close"}" = "$got" ] || rc=0
+check "the namespace guard rejects the old skill id" "$rc" "$got"
+rc=0; [ "${got#*"/gu:start"}" = "$got" ] || rc=1
+check "the namespace guard passes /gu:start" "$rc" "$got"
+# shellcheck disable=SC2046  # tracked file names have no spaces
+hits=$(old_namespace_hits $(git ls-files | grep -v '^CHANGELOG.md$') | head -3 | tr '\n' ' ')
+check "no tracked file uses the old /<plugin>:<skill> namespace" "$([ -z "$hits" ]; echo $?)" "$hits"
 
 bad=""
 for s in $skills; do

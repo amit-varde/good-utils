@@ -205,6 +205,12 @@ required_ci:
     - cli package (macos-latest)
     - homebrew formula (ubuntu-latest)
     - homebrew formula (macos-latest)
+    - release create (ubuntu-latest)
+    - release create (macos-latest)
+    - release backends (ubuntu-latest)
+    - release backends (macos-latest)
+    - release publish (ubuntu-latest)
+    - release publish (macos-latest)
   # Off, as above: a branch need not be up to date with the trunk to merge.
   status_checks_strict: false
   bypass_actors:

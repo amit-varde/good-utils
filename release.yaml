@@ -13,7 +13,8 @@
 #   * a value may be bare, 'single-quoted' or "double-quoted"
 #   * on a bare value, whitespace followed by "#" starts a trailing comment
 #   * "  key:" then "    - value" lines indented four spaces      -> a list
-#     (release_backend.* and release.aside; read with release_conf_list)
+#     (release_backend.*, release.guards, release.aside and
+#     release.version_json_extra; read with release_conf_list)
 #
 # No anchors, no flow collections ({} []), no multi-line scalars, no tabs,
 # no third level of nesting, no duplicate keys, and no empty values:
@@ -187,9 +188,12 @@ release:
   # the new version into each of them, in the same commit as the changelog, so
   # the tag, these files and the changelog agree. Relative to the top of the
   # repo. version_file holds the version and nothing else; version_json is a
-  # JSON file with exactly one line that sets "version". Leave both out when the
-  # version lives only in the tag. The gh backend cannot write them and refuses
-  # to run while they are set.
+  # JSON file with exactly one line that sets "version". version_json_extra is
+  # a list of more JSON files of that same form, for plugins that ship with the
+  # same version (lock-step); each is written, and checked before the release
+  # is published, like version_json. Leave all three out when the version lives
+  # only in the tag. The gh backend cannot write them and refuses to run while
+  # any of them is set.
   version_file: plugins/gu/VERSION
   version_json: plugins/gu/.claude-plugin/plugin.json
 

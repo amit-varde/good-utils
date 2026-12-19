@@ -62,6 +62,62 @@ printf '%s' "$REAL" >> "$SRC/long-line.txt"
 out="$(scan)"; rc=$?
 check "is reported"                 '[ "$rc" -eq 1 ] && contains "$out" "long-line.txt"'
 
+# grep rejects the whole alternation for one bad term, so a scan that carried on
+# would check no term at all and report clean.
+echo "a blocklist term that is not a valid regex"
+rm "$SRC/long-line.txt"
+printf 'a line holding zzgoodterm\n' > "$SRC/probe.txt"
+# A good term on line 2, then one bad term per case on line 3.
+for bad in '(zzbadterm' 'zzbadterm[' 'zzbadterm\'; do
+    printf '# comment\nzzgoodterm\n%s\n' "$bad" > "$SRC/.blocklist.local"
+    out="$(env BU="$SRC" bash "$SRC/bin/env-scan" 2>&1)"; rc=$?
+    check "$bad: exit 2, not clean"     '[ "$rc" -eq 2 ] && ! contains "$out" "clean"'
+    check "$bad: names the line"        'contains "$out" "on line(s): 3"'
+    check "$bad: never prints a term"   '! contains "$out" "zzbadterm" && ! contains "$out" "zzgoodterm"'
+done
+out="$(scan)"; rc=$?
+check "--only another category still refuses the list" '[ "$rc" -eq 2 ]'
+
+printf 'zzgoodterm\n' > "$SRC/.blocklist.local"
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only blocklist 2>&1)"; rc=$?
+check "the good term alone is found" '[ "$rc" -eq 1 ] && contains "$out" "[blocklist] probe.txt:1"'
+printf 'zzgoodterm' > "$SRC/.blocklist.local"
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only blocklist 2>&1)"; rc=$?
+check "and with no newline at the end of the list" '[ "$rc" -eq 1 ]'
+
+# A CR left on a term matches no LF line, so the scan would report clean.
+echo "a blocklist with CRLF line endings"
+printf '# comment\r\n\r\nzzgoodterm\r\nzzotherterm\r\n' > "$SRC/.blocklist.local"
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only blocklist 2>&1)"; rc=$?
+check "the term is still found" '[ "$rc" -eq 1 ] && contains "$out" "[blocklist] probe.txt:1"'
+
+# root reads a file whatever its mode, so there is nothing to check there.
+if [ "$(id -u)" -ne 0 ]; then
+    echo "a blocklist that cannot be read"
+    chmod 000 "$SRC/.blocklist.local"
+    out="$(env BU="$SRC" bash "$SRC/bin/env-scan" 2>&1)"; rc=$?
+    check "is exit 2, not clean" '[ "$rc" -eq 2 ] && contains "$out" "cannot read"'
+    chmod 600 "$SRC/.blocklist.local"
+fi
+
+# The release notes are checked against the same list. The function is taken
+# from create_release.sh alone; a whole release run takes minutes.
+echo "create_release.sh: notes checked against an unusable blocklist"
+printf 'zzgoodterm\n(zzbadterm\n' > "$SRC/.blocklist.local"
+printf 'notes mentioning zzgoodterm\n' > "$T/notes.md"
+out="$(
+    _REL_DIR="$SRC"
+    . "$SRC/lib/scan-patterns.bash"
+    die()     { echo "DIED: $*"; exit 1; }
+    warn()    { echo "WARNED: $*"; }
+    confirm() { return 0; }
+    eval "$(sed -n '/^notes_sanity() {/,/^}/p' "$SRC/create_release.sh")"
+    notes_sanity "$T/notes.md" 2>&1 && echo "PASSED"
+)"; rc=$?
+check "stops the release"      '[ "$rc" -eq 1 ] && contains "$out" "DIED:" && ! contains "$out" "PASSED"'
+check "never prints a term"    '! contains "$out" "zzbadterm" && ! contains "$out" "zzgoodterm"'
+rm "$SRC/.blocklist.local" "$SRC/probe.txt"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
