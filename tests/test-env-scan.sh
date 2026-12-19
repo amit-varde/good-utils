@@ -85,6 +85,12 @@ printf 'zzgoodterm' > "$SRC/.blocklist.local"
 out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only blocklist 2>&1)"; rc=$?
 check "and with no newline at the end of the list" '[ "$rc" -eq 1 ]'
 
+# A CR left on a term matches no LF line, so the scan would report clean.
+echo "a blocklist with CRLF line endings"
+printf '# comment\r\n\r\nzzgoodterm\r\nzzotherterm\r\n' > "$SRC/.blocklist.local"
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only blocklist 2>&1)"; rc=$?
+check "the term is still found" '[ "$rc" -eq 1 ] && contains "$out" "[blocklist] probe.txt:1"'
+
 # root reads a file whatever its mode, so there is nothing to check there.
 if [ "$(id -u)" -ne 0 ]; then
     echo "a blocklist that cannot be read"

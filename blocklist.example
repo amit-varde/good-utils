@@ -1,6 +1,7 @@
 # Terms the scan should flag, one case-insensitive extended regex per line.
 # Copy this file to .blocklist.local (git-ignored, per machine) and edit it. Lines
-# starting with # and empty lines are ignored. The terms below are placeholders.
+# starting with # and empty lines are ignored, and CRLF line endings are accepted.
+# The terms below are placeholders.
 # A line that is not a valid regex stops every scan (exit 2, the line number is
 # named), so escape a literal ( [ or \ with a backslash.
 #

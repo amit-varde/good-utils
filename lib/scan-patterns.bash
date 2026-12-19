@@ -121,6 +121,9 @@ blocklist_file() {
 # term: the terms are the private names, and CI logs on a public repo are public.
 # Each term is compiled on its own, so that the lines can be named and so that
 # a term such as "name\" cannot turn the "|" after it into a literal.
+# A trailing carriage return is dropped: a list with CRLF line endings (an
+# editor on Windows, or a CI secret pasted that way) would otherwise hold terms
+# that match no LF line, and the scan would report clean.
 blocklist_pattern() {
     local f line n=0 rc bad="" pat="" skip_re='^[[:space:]]*(#|$)'
     f="$(blocklist_file "${1:-}")"
@@ -131,6 +134,7 @@ blocklist_pattern() {
     fi
     while IFS= read -r line || [ -n "$line" ]; do
         n=$((n + 1))
+        line="${line%$'\r'}"
         [[ $line =~ $skip_re ]] && continue
         # No input, so the status is 1 for a usable term and 2 for one grep
         # cannot compile. grep's own message is dropped: it may quote the term.

@@ -105,6 +105,12 @@ check "and its terms are the ones used" \
     '[ "$(blocklist_pattern "$T/wt")" = ownterm ]'
 rm "$T/wt/.blocklist.local"
 
+# CRLF endings must not become part of a term; the last line may have no LF.
+printf '# c\r\n\r\none\r\ntwo\r' > "$T/wt/.blocklist.local"
+check "CRLF line endings are dropped from the terms" \
+    '[ "$(blocklist_pattern "$T/wt")" = "one|two" ]'
+rm "$T/wt/.blocklist.local"
+
 # A list that cannot be applied is a failure the caller can see, never "no terms".
 printf '%s\n(zzbadterm\n' "$TERM" > "$T/wt/.blocklist.local"
 bad_out="$(blocklist_pattern "$T/wt" 2>/dev/null)"; bad_rc=$?
