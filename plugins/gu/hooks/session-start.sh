@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------------------
 # File:        plugins/gu/hooks/session-start.sh
 # DESCRIPTION: SessionStart hook (matcher "startup"). Tells Claude, as injected
-#   context, to run /gu:start before anything else, and says what kind of
+#   context, to run /gu-wtf-plan before anything else, and says what kind of
 #   folder the session started in so the skill does not have to rediscover it:
 #     work      the work folder itself ($WORK, else work_root), not a repository
 #     home      the main checkout of a home repo (one with a home_markers file)
@@ -58,13 +58,13 @@ _ss_hint_on() {
 _ss_text() {
   local kind="$1" what
   case $kind in
-    work) what="the work folder, which is not a repository. /gu:start will ask which repository to work in." ;;
-    home) what="the main checkout of a home repo. A home repo may use a worktree or a short-lived branch in place; /gu:start asks which." ;;
+    work) what="the work folder, which is not a repository. /gu-wtf-plan will ask which repository to work in." ;;
+    home) what="the main checkout of a home repo. A home repo may use a worktree or a short-lived branch in place; /gu-wtf-plan asks which." ;;
     main) what="the main checkout of a repository. Building starts in a worktree named after the session." ;;
     worktree) what="a linked worktree." ;;
-    *) what="a folder that is neither the work folder nor inside a git repository. /gu:start will ask where to work." ;;
+    *) what="a folder that is neither the work folder nor inside a git repository. /gu-wtf-plan will ask where to work." ;;
   esac
-  printf 'gu: before anything else in this session, run /gu:start (alias /gu:plan). '
+  printf 'gu: before anything else in this session, run /gu-wtf-plan. '
   printf 'It names the session once and keeps the session, its worktree and its branch on that one name. '
   printf 'Folder kind: %s. This session started in %s' "$kind" "$what"
   printf '\n'

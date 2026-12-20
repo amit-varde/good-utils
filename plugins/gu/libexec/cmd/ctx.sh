@@ -15,7 +15,7 @@ main() {
   kv repo "${top/#$HOME/~}  $sl$fork"
   local wgd wroot wn
   wgd=$(gitdir "$top")
-  if [ -f "$wgd/commondir" ]; then           # a linked worktree: name it (the PR title /gu:pr-create offers)
+  if [ -f "$wgd/commondir" ]; then           # a linked worktree: name it (the PR title /gu-gh-pr-create offers)
     wroot="$(cd "$(dirname "$(commondir "$top")")" && pwd -P)/.claude/worktrees/"
     case "$(cd "$top" && pwd -P)/" in
       "$wroot"*/*) wn=$(cd "$top" && pwd -P); wn=${wn#"$wroot"}; kv worktree "$wn  (main checkout: $(dirname "$(commondir "$top")"))" ;;

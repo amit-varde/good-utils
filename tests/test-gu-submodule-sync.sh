@@ -285,7 +285,7 @@ check "gu help lists the depth"    "$(has "$out" "[--recursive|-r <depth>]")" "$
 check "gu help drops --no-submodules" "$(lacks "$out" "--no-submodules")" "$out"
 out=$(gu update --ff "$C" --bogus)
 check "an unknown option still dies" "$(has "$out" "unknown option --bogus")" "$out"
-sk="$REPO/plugins/gu/skills/update/SKILL.md"
+sk="$REPO/plugins/gu/skills/gu-git-update/SKILL.md"
 check "the skill takes --recursive" "$(has "$(sed -n '2,/^---$/p' "$sk")" "--recursive")"
 check "the skill reads SUBMODULE_FAILED" "$(has "$(cat "$sk")" "SUBMODULE_FAILED")"
 

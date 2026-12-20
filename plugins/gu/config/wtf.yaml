@@ -24,7 +24,7 @@ worktrees_dir: .claude/worktrees
 
 # File names whose presence at the top level of a repo's main checkout marks it
 # as a home repo (a repo whose session may build on a short-lived branch in the
-# main checkout, or in a worktree; /gu:start asks which).
+# main checkout, or in a worktree; /gu-wtf-plan asks which).
 home_markers:
   - repos.yaml
 
@@ -42,9 +42,9 @@ app_branch_suffix_regex: '[0-9a-f]{6}'
 # Most child sessions one fan-out may start. A positive integer.
 max_fan_out: 4
 
-# Whether the SessionStart hook tells Claude to run /gu:start first. on or off.
+# Whether the SessionStart hook tells Claude to run /gu-wtf-plan first. on or off.
 # off makes the hook print nothing and exit 0, for people who start sessions
-# with /gu:start themselves and do not want the reminder in every session.
+# with /gu-wtf-plan themselves and do not want the reminder in every session.
 session_start_hint: on
 
 # Width, in blocks, of the context bar that scripts/statusline.sh prints. A

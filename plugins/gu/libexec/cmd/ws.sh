@@ -4,7 +4,7 @@
 # default_behind/ahead|dirty|untracked|stash|op|last commit|notes[|bucket|depth]. Submodule rows are indented and
 # shown only when they need attention, unless --all.
 # --all (every submodule) and --all-repos (every repo under $WORK) are different flags on purpose.
-# Buckets (--plan): LOCKED BLOCKED CURRENT FF DEFAULT DECIDE - see skills/update/SKILL.md.
+# Buckets (--plan): LOCKED BLOCKED CURRENT FF DEFAULT DECIDE - see skills/gu-git-update/SKILL.md.
 
 sub_rows() {   # stdin: submodules() output; $1 all -> indented rows (flagged ones, or all)
   local all="$1" st p notes d u s o

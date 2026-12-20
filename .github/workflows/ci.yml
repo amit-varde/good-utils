@@ -210,7 +210,7 @@ jobs:
         run: ./tests/test-gu-worktree.sh
 
       # The plan row of `gu ws --plan` decides how deep an update goes into
-      # submodules, and the update skill passes that depth on.
+      # submodules, and the gu-git-update skill passes that depth on.
       - name: gu update plan depth
         run: ./tests/test-update-plan.sh
 
@@ -245,6 +245,11 @@ jobs:
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
 
+      # scripts/rename-skills.sh on throwaway repositories: dry run, apply,
+      # rerun, resume, the lock folder name it must not touch, and the refusals.
+      - name: the skill rename script
+        run: ./tests/test-rename-skills.sh
+
       # bootstrap.sh against a fake setup.sh, a fake python3 and a throwaway prefix:
       # the prerequisite report, the links (only when no gu is on PATH), the list
       # written before them, a second run that changes nothing, and --uninstall.
@@ -270,7 +275,7 @@ jobs:
   # A marketplace install copies one plugin folder (plugins/gu) alone into a cache.
   # This job does what a user does, on a runner that has never seen the plugin:
   # validate the manifests with the claude CLI, add this checkout as a marketplace,
-  # install gu@gu into a throwaway HOME, and run the installed copy. A file a plugin reaches outside its own folder passes every
+  # install gu@good-utils into a throwaway HOME, and run the installed copy. A file a plugin reaches outside its own folder passes every
   # other job and breaks only here.
   plugin:
     name: plugin install (${{ matrix.os }})
@@ -303,7 +308,7 @@ jobs:
       - name: session skills (naming, config, state, spawn, hooks, status line, setup.sh)
         run: ./tests/test-gu-wtf.sh
 
-      # The same CI rule applies. The test installs gu@gu from this checkout and from
+      # The same CI rule applies. The test installs gu@good-utils from this checkout and from
       # a git clone of it, and runs the installed copies.
       - name: validate, install on a clean HOME, run the installed copy
         run: ./tests/test-plugin-install.sh

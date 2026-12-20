@@ -58,7 +58,7 @@
 #   before git finishes leaves at most a half-made worktree entry, which the
 #   next run prunes, or a new branch with no worktree, which the next run
 #   attaches (a refusal by git, in contrast, removes the branch it just made). A repo locked by `gu lock` makes `git worktree add` fail; git's
-#   message is relayed with a pointer to /gu:unlock. Recovery is to rerun, or
+#   message is relayed with a pointer to /gu-git-unlock. Recovery is to rerun, or
 #   `git worktree remove <path>` and `git branch -d <name>` by hand.
 # -----------------------------------------------------------------------------
 
@@ -217,7 +217,7 @@ _wc_add() {
     git -C "$MAIN" branch -D -- "$WC_NAME" >/dev/null 2>&1 \
       && _wc_note "removed the branch $WC_NAME that this run had just made"
   fi
-  _wc_die "git could not create the worktree (a locked repo? try /gu:unlock)"
+  _wc_die "git could not create the worktree (a locked repo? try /gu-git-unlock)"
 }
 
 _wc_main() {
@@ -239,7 +239,7 @@ _wc_main() {
   rc=$?
   case $rc in
     0) ;;
-    3) _wc_die "no usable python3, so the hook input cannot be read and no worktree is created (fail closed). Install python3, or disable the plugin (claude plugin disable gu@gu) to get Claude Code's own worktree creation back." ;;
+    3) _wc_die "no usable python3, so the hook input cannot be read and no worktree is created (fail closed). Install python3, or disable the plugin (claude plugin disable gu@good-utils) to get Claude Code's own worktree creation back." ;;
     *) _wc_die "the hook input has no \"name\" (it must be a JSON object with a string name)" ;;
   esac
   cwd=$(hj_get cwd) || cwd=""

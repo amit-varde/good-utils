@@ -3,7 +3,7 @@
 # File:        plugins/gu/scripts/statusline-install.sh
 # DESCRIPTION: The one implementation that installs, refreshes and removes the
 #   gu status line in the user's Claude Code settings. Both entry points
-#   call it: the /gu:statusline skill and `setup.sh --statusline`.
+#   call it: the /gu-claude-statusline skill and `setup.sh --statusline`.
 #
 #   A plugin's install folder changes with every version, so the statusLine
 #   command cannot point into it. This script copies statusline.sh and
@@ -742,7 +742,7 @@ refuse_other() {
   say "  $0 --compose"
   say "To save it (restorable with --uninstall) and use the gu line instead, run:"
   say "  $0 --replace"
-  say "Or run /gu:statusline in Claude Code, which asks which you want."
+  say "Or run /gu-claude-statusline in Claude Code, which asks which you want."
   if [ "$PREVIEW" -eq 1 ]; then exit 0; fi
   exit 3
 }

@@ -2,7 +2,7 @@
   "name": "gu",
   "displayName": "good-utils",
   "version": "0.2.1",
-  "description": "Git and GitHub workflow skills for Claude Code: status, push, pull requests, merge, worktrees, branches, releases, locks and multi-repo sweeps, and session skills (start, ask, spawn, close, statusline) that give a session, its worktree and its branch one name, backed by a gu command.",
+  "description": "Git and GitHub workflow skills for Claude Code: status, push, pull requests, merge, worktrees, branches, releases, locks and multi-repo sweeps, and session skills (gu-wtf-plan, gu-wtf-ask, gu-wtf-spawn, gu-wtf-close, gu-claude-statusline) that give a session, its worktree and its branch one name, backed by a gu command.",
   "author": {
     "name": "Amit Varde",
     "url": "https://github.com/amit-varde"

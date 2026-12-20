@@ -13,8 +13,8 @@
 #                        installed: that needs privileges this script does not
 #                        ask for. A missing prerequisite does not stop the run.
 #     2  the plugin      setup.sh (never re-implemented here): the marketplace
-#                        gu by this checkout's full path, the plugin gu@gu at
-#                        user scope, upgrades, a leftover gu-wtf@gu removed, a
+#                        gu by this checkout's full path, the plugin gu@good-utils at
+#                        user scope, upgrades, a leftover gu-wtf plugin removed, a
 #                        marketplace added from another source swapped after
 #                        one question, and the gu status line as one more item
 #                        of setup.sh's one question.
@@ -28,8 +28,8 @@
 #   removed. It says so when it finds itself in a worktree.
 #
 #   setup.yaml (beside this file; the subset lib/yaml-subset.bash accepts) holds
-#   link_prefix and min_python. It also holds legacy_plugins, which setup.sh
-#   reads.
+#   link_prefix and min_python. It also holds legacy_plugins and
+#   legacy_marketplaces, which setup.sh reads.
 #
 # USAGE:       bootstrap.sh [options]
 #              bootstrap.sh --uninstall [options]
@@ -206,7 +206,7 @@ load_conf() {
     case "$k" in
       link_prefix) LINK_PREFIX="$v" ;;
       min_python)  MIN_PYTHON="$v" ;;
-      legacy_plugins\[\]) ;;   # setup.sh's
+      legacy_plugins\[\]|legacy_marketplaces\[\]) ;;   # setup.sh's
       *) die "$SETUP_FILE: unknown key: $k" ;;
     esac
   done <<EOF

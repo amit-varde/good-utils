@@ -23,7 +23,7 @@
 # create <branch> [repo] [--repo R] [--from REF] [--no-switch] [--claude]
 #   New branch from origin/<default> (--from overrides), checked out unless --no-switch.
 #   --no-track always: a branch cut from origin/main must not track main, or a later bare
-#   `git push` would target main. Never pushes - that is /gu:push, which also checks the README.
+#   `git push` would target main. Never pushes - that is /gu-git-push, which also checks the README.
 #   Refuses claude/* without --claude: Claude Code desktop sessions own that namespace and
 #   track those branches by worktree path.
 # delete <branch>... [repo] [--repo R] [--base B] [--remote] [--yes] [--force]
@@ -179,7 +179,7 @@ br_switch() {
   br_precheck "$top"
   if where=$(wt_checked_out "$main" "$b"); then
     echo "REFUSED: $b is checked out at $where"
-    echo "next: cd $where, or /gu:worktree for a worktree of your own"
+    echo "next: cd $where, or /gu-git-worktree for a worktree of your own"
     exit 2
   fi
   n=$(n_dirty "$top"); nu=$(n_untracked "$top")
@@ -212,7 +212,7 @@ br_switch() {
     echo "REFUSED: git would not switch to $b"
     printf '%s\n' "$BR_OUT" | sed 's/^/  /'
     if [ "$n" != 0 ]; then
-      echo "next: commit your changes (/gu:push), or work on $b in a worktree (/gu:worktree)"
+      echo "next: commit your changes (/gu-git-push), or work on $b in a worktree (/gu-git-worktree)"
     fi
     exit 2
   fi
@@ -324,7 +324,7 @@ br_create() {
     kv next "gu br switch $b"
   else
     kv head "$b"
-    kv next "commit, then /gu:push"
+    kv next "commit, then /gu-git-push"
   fi
   return 0
 }

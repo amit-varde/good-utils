@@ -254,7 +254,7 @@ wt_add() {
     mkdir -p -- "$(dirname "$dest")" || die "worktree: cannot create $(dirname "$dest") $WT_HINT"
     git -C "$main" worktree add "$dest" "$branch" || die "worktree: add failed: $dest $WT_HINT"
   else
-    [ -z "$(lock_level "$main")" ] || die "REFUSED: $(basename "$main") is locked ($(lock_level "$main")); a new branch is a ref change. /gu:unlock first, or add --detach for a read-only worktree"
+    [ -z "$(lock_level "$main")" ] || die "REFUSED: $(basename "$main") is locked ($(lock_level "$main")); a new branch is a ref change. /gu-git-unlock first, or add --detach for a read-only worktree"
     if [ -n "$pr" ]; then
       wt_fetch_pr "$main" "$pr"
       start=FETCH_HEAD
@@ -292,7 +292,7 @@ wt_remove() {
   done
   [ -n "$path" ] || die "usage: gu worktree remove <path> [--force] [--delete-branch]"
   # -f takes --force (remove a dirty worktree). It never takes --delete-branch: that is a
-  # second target, not an answer, and /gu:br is where deleting a branch is decided.
+  # second target, not an answer, and /gu-git-br is where deleting a branch is decided.
   gu_force && force=1
   top=$(wt_linked_top "$path") || exit 1
   if [ "$force" -eq 0 ] && [ -n "$(git -C "$top" status --porcelain --ignore-submodules=all)" ]; then

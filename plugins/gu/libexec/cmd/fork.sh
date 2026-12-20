@@ -1,5 +1,5 @@
 # shellcheck shell=bash  # sourced by bin/gu, so no shebang of its own
-#: fork [--status|--wire|--pull|--land|--send|--forks|--take] [repo] - keep a GitHub fork and its original in step, always through PRs (/gu:fork-sync); the verbs also work positionally
+#: fork [--status|--wire|--pull|--land|--send|--forks|--take] [repo] - keep a GitHub fork and its original in step, always through PRs (/gu-gh-fork-sync); the verbs also work positionally
 # status [repo] [--no-fetch] [--no-gh]
 #   Read-only. Role (fork or original), the upstream remote and whether pushing to it is disabled,
 #   behind/ahead of origin/<default> vs upstream/<default>, incoming commits (in the original, not

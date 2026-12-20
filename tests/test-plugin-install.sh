@@ -7,14 +7,14 @@
 #   would pass every other test and break for users. This catches it.
 #
 #   It uses a throwaway HOME (no ~/.claude), adds this checkout as a local
-#   marketplace, installs gu@gu, then checks the installed copy: validation
+#   marketplace, installs gu@good-utils, then checks the installed copy: validation
 #   (--strict), version, --prefix, the skills, the bundled libraries, a few
 #   gu commands in a scratch repo, and that every `gu <command>` named in a
 #   skill is a command gu has.
 #
 #   The session skills (start, ask, spawn, close, statusline) are part of the same
 #   plugin. The installed copy is checked for them from this checkout, and again
-#   after installing gu@gu from a git clone of it on a second clean HOME (a clone
+#   after installing gu@good-utils from a git clone of it on a second clean HOME (a clone
 #   is what a git-hosted marketplace gives the installer, and git is what could
 #   turn a bin/ symlink into a file). Both are checked for: every skill, executable
 #   scripts, the bin/ symlinks (still links, still inside the installed plugin),
@@ -64,7 +64,7 @@ out=$(cd "$REPO" && claude plugin validate --strict . 2>&1);          check "mar
 
 echo "install on a clean HOME"
 out=$(claude plugin marketplace add "$REPO" 2>&1); check "marketplace add (local checkout)" "$?" "$out"
-out=$(claude plugin install gu@gu 2>&1);           check "install gu@gu"                    "$?" "$out"
+out=$(claude plugin install gu@good-utils 2>&1);           check "install gu@good-utils"                    "$?" "$out"
 json=$(claude plugin list --json 2>&1)
 PLUG=$(printf '%s\n' "$json" | sed -n 's/.*"installPath": *"\([^"]*\)".*/\1/p' | head -1)
 check "the install path exists" "$([ -n "$PLUG" ] && [ -d "$PLUG" ]; echo $?)" "$PLUG"
@@ -250,8 +250,8 @@ out=$(git clone -q --no-hardlinks "$REPO" "$CLONE" 2>&1); check "git clone of th
 if [ -d "$CLONE/plugins/gu" ]; then
   export HOME="$T/home-clone"; mkdir -p "$HOME"
   out=$(claude plugin marketplace add "$CLONE" 2>&1); check "marketplace add (the clone)" "$?" "$out"
-  out=$(claude plugin install gu@gu 2>&1);            check "install gu@gu from the clone" "$?" "$out"
-  PLUG_CLONE=$(install_path_of "gu@gu")
+  out=$(claude plugin install gu@good-utils 2>&1);            check "install gu@good-utils from the clone" "$?" "$out"
+  PLUG_CLONE=$(install_path_of "gu@good-utils")
   check "the gu install path exists (clone)" "$([ -n "$PLUG_CLONE" ] && [ -d "$PLUG_CLONE" ]; echo $?)" "$PLUG_CLONE"
   if [ -n "$PLUG_CLONE" ] && [ -d "$PLUG_CLONE" ]; then
     phys_clone=$(cd "$PLUG_CLONE" && pwd -P); phys_home2=$(cd "$HOME" && pwd -P)

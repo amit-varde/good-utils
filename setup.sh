@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # File:        setup.sh
-# DESCRIPTION: Install the `gu` Claude Code marketplace and every plugin listed
+# DESCRIPTION: Install the `good-utils` Claude Code marketplace and every plugin listed
 #   in .claude-plugin/marketplace.json at user scope, and offer to upgrade
 #   whatever is already installed. It is the plugin-side twin of install.sh
 #   (which installs the gu command line): it calls only the `claude plugin`
-#   commands, one call per action, and never edits ~/.claude itself.
+#   commands, one call per action, and never edits ~/.claude itself, with one
+#   exception: the settings copy of the marketplace rename below.
 #
 #   What it does, per situation:
 #     marketplace not added             claude plugin marketplace add <source> --scope user
 #                                       (source: this checkout, or with --from
 #                                       github, the GitHub repository)
-#     added, same source, GitHub        offers: claude plugin marketplace update gu
+#     added, same source, GitHub        offers: claude plugin marketplace update good-utils
 #     added, same source, checkout      says "run git pull in <path>"; runs nothing,
 #                                       because a checkout is read in place
 #     added from a DIFFERENT source     reports both sources and asks once (default no)
@@ -20,11 +21,25 @@
 #                                       --replace-source answers yes. No terminal and no
 #                                       answer: changes nothing, exits 1.
 #     a plugin of setup.yaml's          offered for removal in the one question:
-#     legacy_plugins is installed       claude plugin uninstall <plugin>@gu --scope user
-#     plugin not installed              claude plugin install <plugin>@gu --scope user
+#     legacy_plugins is installed       claude plugin uninstall <plugin>@good-utils --scope user
+#     plugin not installed              claude plugin install <plugin>@good-utils --scope user
 #     plugin installed, equals catalog  "up to date", no action
-#     plugin installed, differs         offers: claude plugin update <plugin>@gu --scope user
+#     plugin installed, differs         offers: claude plugin update <plugin>@good-utils --scope user
 #                                       (the CLI says a restart is required to apply)
+#
+#   An old marketplace name (setup.yaml legacy_marketplaces) that provides this
+#   repository is moved first, because the CLI cannot rename a marketplace:
+#     1 copy <config dir>/plugins/data/<plugin>-<old>/wtf.yaml to the new name's
+#       folder, when there is one and the new folder has none
+#     2 claude plugin uninstall <plugin>@<old> --scope user, for each installed
+#     3 claude plugin marketplace remove <old>
+#   then the run continues as for a marketplace not added. From this run's source
+#   it counts as an upgrade: --upgrade, -f, --replace-source or yes to the
+#   question (default yes) moves it; --no-upgrade, no, or no terminal changes
+#   nothing and exits 1, naming the commands. From another source it is a swap:
+#   default no, and only --replace-source or a yes moves it. A marketplace of
+#   that name which is not good-utils is left alone. --uninstall removes an old
+#   name added from this run's source.
 #
 #   Versions come from `claude plugin list --json` (installed) and
 #   `claude plugin list --available --json` (the catalog). A catalog entry whose
@@ -94,7 +109,7 @@
 #              2 usage error
 #
 # STATE:       Changed only through `claude plugin ...`, in the invoking user's
-#              ~/.claude (user scope): the `gu` marketplace entry (swapped only
+#              ~/.claude (user scope): the `good-utils` marketplace entry (swapped only
 #              on a yes) and the installed plugins (--statusline: and the installer's files, see
 #              FAILURE MODES). This script keeps no state, no lock and no temp
 #              file. --uninstall is the way back.
@@ -109,7 +124,7 @@
 #   user scope belongs to the invoking user. Restart Claude Code sessions after
 #   a change: running sessions do not pick up installs or updates.
 #   The swap is two calls (remove, then add). A failed remove changes nothing. A
-#   failed add leaves no gu marketplace: the output then names the one command
+#   failed add leaves no good-utils marketplace: the output then names the one command
 #   that adds the old source back, and a rerun starts from "not added". The
 #   plugins are read again after the swap and whatever is missing is installed,
 #   so it does not matter whether the CLI drops them with the marketplace.
@@ -117,7 +132,7 @@
 #   settings.json (config dir: $CLAUDE_CONFIG_DIR, else ~/.claude; a timestamped
 #   backup of settings.json comes first) and is run in the caller's environment.
 #   It is asked first with --status. A statusLine that is not ours (installer
-#   exit 3) is shown and left alone: setup.sh points at /gu:statusline,
+#   exit 3) is shown and left alone: setup.sh points at /gu-claude-statusline,
 #   says so in its last line, and the exit status stays 0. An installer failure
 #   counts like a failed claude call: the run continues, the exit status is 1.
 #   A stop leaves the installer's own recoverable state (its header); rerun.
@@ -129,10 +144,10 @@ GITHUB_SLUG="amit-varde/good-utils"   # same repository as install.sh
 MARKETPLACE_FILE=".claude-plugin/marketplace.json"
 SCOPE="user"
 CLAUDE_DOCS_URL="https://code.claude.com/docs"
-SETUP_FILE="setup.yaml"               # beside setup.sh: legacy_plugins
+SETUP_FILE="setup.yaml"               # beside setup.sh: legacy names
 YAML_LIB="lib/yaml-subset.bash"       # the one YAML parser of this repo
 STATUSLINE_INSTALLER="plugins/gu/scripts/statusline-install.sh"   # under the checkout
-STATUSLINE_SKILL="/gu:statusline"
+STATUSLINE_SKILL="/gu-claude-statusline"
 
 # --- state of this run -------------------------------------------------------
 ROOT=""             # physical path of the folder holding setup.sh
@@ -142,6 +157,7 @@ MP_NAME=""          # marketplace name, from marketplace.json
 PNAMES=()           # plugin names, from marketplace.json
 PSRCS=()            # their "source" strings, "-" when not a string
 LEGACY=()           # setup.yaml legacy_plugins
+LEGACY_MP=()        # setup.yaml legacy_marketplaces
 LEG_PENDING=()      # the ones installed at user scope, to be offered for removal
 REPLACE=0           # --replace-source
 OLD_DETAIL=""       # the source swapped away: what adds it back
@@ -181,7 +197,7 @@ usage_err() { printf 'setup.sh: %s\nTry: setup.sh --help\n' "$*" >&2; exit 2; }
 
 usage() {
   cat <<'EOF'
-Install the gu Claude Code marketplace and its plugins at user scope, and offer
+Install the good-utils Claude Code marketplace and its plugins at user scope, and offer
 to upgrade what is already installed.
 
 usage: setup.sh [--from checkout|github] [--only PLUGIN]... [options]
@@ -208,7 +224,8 @@ usage: setup.sh [--from checkout|github] [--only PLUGIN]... [options]
 
 With a terminal, one question lists every pending upgrade and removal of a
 leftover plugin (setup.yaml). With none, they are only reported with the
-command to run (or pass --upgrade). A different source is asked about first.
+command to run (or pass --upgrade). A different source is asked about first, and
+so is a marketplace still added under an old name (gu), which is moved.
 Exit: 0 done, 1 something failed or was left alone, 2 usage error.
 EOF
 }
@@ -416,7 +433,7 @@ EOF
   done
 }
 
-# load_setup: read legacy_plugins from setup.yaml with the shared parser. Strict:
+# load_setup: read the legacy names from setup.yaml with the shared parser. Strict:
 # a key it does not know, a bad name, or a name the marketplace still lists stops
 # the run before anything changes.
 load_setup() {
@@ -436,6 +453,10 @@ load_setup() {
           [ "$p" != "$v" ] || die "$SETUP_FILE: legacy_plugins names $v, which $MARKETPLACE_FILE lists"
         done
         LEGACY[${#LEGACY[@]}]="$v" ;;
+      legacy_marketplaces\[\])
+        [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "$SETUP_FILE: legacy_marketplaces has a bad name: $v"
+        [ "$v" != "$MP_NAME" ] || die "$SETUP_FILE: legacy_marketplaces names $v, the name $MARKETPLACE_FILE uses now"
+        LEGACY_MP[${#LEGACY_MP[@]}]="$v" ;;
       *) die "$SETUP_FILE: unknown key: $k" ;;
     esac
   done <<EOF
@@ -443,13 +464,13 @@ $out
 EOF
 }
 
-# read_marketplace: set MP_SRC, MP_DETAIL, MP_LOC for the marketplace (empty when
-# it is not added). Returns 1 when the CLI's answer cannot be read.
+# read_marketplace [NAME]: set MP_SRC, MP_DETAIL, MP_LOC for the marketplace NAME
+# (default: this one), empty when it is not added. Returns 1 when the CLI's answer cannot be read.
 read_marketplace() {
   local json line
   MP_SRC=""; MP_DETAIL=""; MP_LOC=""
   json=$("$CLAUDE" plugin marketplace list --json 2>/dev/null) || return 1
-  line=$(printf '%s' "$json" | py marketplace "$MP_NAME") || return 1
+  line=$(printf '%s' "$json" | py marketplace "${1:-$MP_NAME}") || return 1
   [ -n "$line" ] || return 0
   IFS=$'\t' read -r MP_SRC MP_DETAIL MP_LOC <<< "$line"
   [ "$MP_DETAIL" = "-" ] && MP_DETAIL=""
@@ -571,6 +592,123 @@ swap_source() {
   CHANGED=1
   MP_SRC=""; MP_DETAIL=""; MP_LOC=""
   return 0
+}
+
+# mp_is_ours: succeed when the marketplace read last is this repository: GitHub
+# GITHUB_SLUG, or a folder that is a good-utils checkout (this one or another).
+# Anything else only happens to share a name and is never touched.
+mp_is_ours() {
+  local got
+  if [ "$MP_SRC" = directory ]; then
+    [ -f "$MP_DETAIL/$SETUP_FILE" ] && [ -f "$MP_DETAIL/plugins/gu/.claude-plugin/plugin.json" ]
+  else
+    got=$(github_slug "$MP_SRC" "$MP_DETAIL") \
+      && [ "$got" = "$(printf '%s' "$GITHUB_SLUG" | tr '[:upper:]' '[:lower:]')" ]
+  fi
+}
+
+# old_ids OLD: print the ids installed at user scope from the marketplace OLD;
+# with --only, only the named plugins.
+old_ids() {
+  local old="$1" ids=() n json
+  for n in "${PNAMES[@]}"; do wanted "$n" && ids[${#ids[@]}]="$n@$old"; done
+  if [ "$ONLY" = " " ]; then
+    for ((n = 0; n < ${#LEGACY[@]}; n++)); do ids[${#ids[@]}]="${LEGACY[n]}@$old"; done
+  fi
+  json=$("$CLAUDE" plugin list --json 2>/dev/null) || return 1
+  printf '%s' "$json" | py installed "${ids[@]}" | cut -f1
+}
+
+# carry_settings OLD: the user's own wtf.yaml lives in a folder named after the
+# marketplace, so copy it to the new name's folder before the old one goes. An
+# existing file there is never overwritten.
+carry_settings() {
+  local data="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data" n from to
+  for n in "${PNAMES[@]}"; do
+    from="$data/$n-$1/wtf.yaml"; to="$data/$n-$MP_NAME/wtf.yaml"
+    { [ -f "$from" ] && [ ! -e "$to" ]; } || continue
+    if [ "$DRY" -eq 1 ]; then say "  [dry-run] copy $from to $to"; continue; fi
+    if mkdir -p "$data/$n-$MP_NAME" && cp -p "$from" "$to"; then
+      say "  copied your settings: $from -> $to"
+    else
+      FAILS=$((FAILS + 1))
+      printf '  FAILED: cannot copy %s to %s\n' "$from" "$to" >&2
+      return 1
+    fi
+  done
+}
+
+# drop_old OLD: uninstall what the marketplace OLD provides, then remove it (kept
+# with --only). Stops at the first failure; a rerun resumes from what is left.
+drop_old() {
+  local old="$1" id ids
+  ids=$(old_ids "$old") || { FAILS=$((FAILS + 1)); say "  FAILED: cannot read the installed plugins" >&2; return 1; }
+  for id in $ids; do
+    run_claude plugin uninstall "$id" --scope "$SCOPE" || return 1
+    CHANGED=1
+  done
+  [ "$ONLY" = " " ] || [ "$UNINSTALL" -eq 0 ] || return 0
+  run_claude plugin marketplace remove "$old" || return 1
+  CHANGED=1
+}
+
+# decide_move SAME: set ANSWER to yes, no or report for moving an old marketplace
+# name. SAME is 1 when it was added from this run's source. See the header.
+decide_move() {
+  if [ "$1" -eq 0 ]; then decide_swap; return; fi
+  if [ "$REPLACE" -eq 1 ]; then ANSWER=yes; return; fi
+  if [ "$NO_UPGRADE" -eq 1 ]; then ANSWER=no; return; fi
+  decide
+}
+
+# move_old: install runs. Move every old marketplace name that provides this
+# repository out of the way, so that main_install adds it under the new name.
+# Exits 1 when the user leaves it or a step fails: adding the new name beside
+# the old one would run the same hooks twice.
+move_old() {
+  local i old same src="$ROOT"
+  [ "$FROM" = github ] && src="$GITHUB_SLUG"
+  for ((i = 0; i < ${#LEGACY_MP[@]}; i++)); do
+    old="${LEGACY_MP[i]}"
+    read_marketplace "$old" || die "cannot read the marketplaces"
+    [ -n "$MP_SRC" ] || continue
+    if ! mp_is_ours; then
+      say "a marketplace named $old is added from $(describe_added), which is not good-utils; left alone"
+      continue
+    fi
+    same=0; mp_matches && same=1
+    say "setup.sh: the marketplace was renamed from $old to $MP_NAME, and $old is still added from $(describe_added)."
+    say "  Moving it runs:"
+    say "    claude plugin uninstall <plugin>@$old --scope $SCOPE"
+    say "    claude plugin marketplace remove $old"
+    say "    claude plugin marketplace add $src --scope $SCOPE"
+    say "    claude plugin install <plugin>@$MP_NAME --scope $SCOPE"
+    if [ "$DRY" -eq 0 ]; then
+      decide_move "$same"
+      case "$ANSWER" in
+        yes) ;;
+        no) say "Left as it is; nothing changed. Run setup.sh --replace-source to move it."; exit 1 ;;
+        *)  say "Nothing changed: there is no terminal to ask on. Run setup.sh --replace-source to move it."; exit 1 ;;
+      esac
+    fi
+    OLD_DETAIL="$MP_DETAIL"
+    { carry_settings "$old" && drop_old "$old"; } || die "$old was not moved; fix the failure above and run setup.sh again"
+  done
+}
+
+# remove_old: --uninstall. Remove an old name added from this run's source.
+remove_old() {
+  local i old
+  for ((i = 0; i < ${#LEGACY_MP[@]}; i++)); do
+    old="${LEGACY_MP[i]}"
+    read_marketplace "$old" || die "cannot read the marketplaces"
+    [ -n "$MP_SRC" ] || continue
+    if mp_is_ours && mp_matches; then
+      drop_old "$old" || true
+    else
+      say "a marketplace named $old is added from $(describe_added); left alone"
+    fi
+  done
 }
 
 # load_state: read installed and catalog versions into INST_TSV and CAT_TSV.
@@ -820,6 +958,8 @@ offer_upgrades() {
 main_install() {
   local i
   say "gu setup: marketplace $MP_NAME, user scope"
+  move_old
+  read_marketplace || die "cannot read the marketplaces"
   if [ -n "$MP_SRC" ] && ! mp_matches; then
     swap_source || return 0
   fi
@@ -859,6 +999,8 @@ main_uninstall() {
   local i n id
   say "gu setup: removing marketplace $MP_NAME and its plugins, user scope"
   [ -z "$MP_SRC" ] || check_source
+  remove_old
+  read_marketplace || die "cannot read the marketplaces"
   load_state
   for ((i = 0; i < ${#PNAMES[@]}; i++)); do
     n="${PNAMES[i]}"; wanted "$n" || continue

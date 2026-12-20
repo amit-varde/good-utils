@@ -253,7 +253,7 @@ git -C "$DEMO" checkout -q main
 echo "16. one repo at a time"
 gu push demo --all-repos --message m
 check "--all-repos is refused"   "$(has "$OUT" "one repo at a time")" "$OUT"
-check "  it names gu:push-all"   "$(has "$OUT" "gu:push-all")" "$OUT"
+check "  it names /gu-git-push-all"     "$(has "$OUT" "/gu-git-push-all")" "$OUT"
 check "  exit 1 (bad usage)"     "$(is "$RC" 1)" "$RC"
 
 echo "17. a failed push leaves the commit, and a re-run pushes it"

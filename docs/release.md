@@ -69,7 +69,7 @@ you which of these is missing. Each is needed on the machine that runs it:
 | Requirement | Needed for | How it is checked |
 |---|---|---|
 | `git` that actually runs, or the [gh backend](#backends-which-tool-does-the-release) | every step | Preflight runs `git --version` on each path in `release_backend`, and again just before the merge and before the tag. `have git` is not enough: see below. With none running the release stops, unless you choose `--backend gh` |
-| `gh`, logged in | CI status, the pull request, the merge, the GitHub release | Preflight: `gh auth status`. Only `--tag-only --skip-ci` runs without it. Log in with `gh auth login` (the `/gu:auth` skill walks through it) |
+| `gh`, logged in | CI status, the pull request, the merge, the GitHub release | Preflight: `gh auth status`. Only `--tag-only --skip-ci` runs without it. Log in with `gh auth login` (the `/gu-gh-login` skill walks through it) |
 | `shellcheck` | the lint gate | The gate refuses when it is missing. Install it (`brew install shellcheck`, `apt-get install shellcheck`), or `--skip-lint` on a machine that cannot have it |
 | bash 3.2 or newer | the script and `lib/*.bash` | They avoid bash 4 features because `/bin/bash` on macOS is 3.2, so no newer bash is needed on a Mac |
 | `awk`, `sed`, `grep`, `sort`, `tr`, `cut`, `head`, `tail`, `find`, `date`, `mktemp`, `mv`, `cp`, `sleep` | the gates, the notes and the changelog | The POSIX tools of macOS and Linux, used with options both have. Nothing else is installed for them |

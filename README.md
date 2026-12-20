@@ -11,7 +11,7 @@ It also holds the **session skills** ("WorkTree with Forks"): they give a sessio
 one name, start every session by asking for it, and fan independent steps out to child sessions. See
 [plugins/gu/README.md](plugins/gu/README.md#session-skills).
 
-`gu@gu` is the only plugin in this repository. Every feature built from now on is a skill, a command or a script
+`gu@good-utils` is the only plugin in this repository. Every feature built from now on is a skill, a command or a script
 in it.
 
 The current version is on the [latest release](https://github.com/amit-varde/good-utils/releases/latest) page, and the
@@ -26,13 +26,13 @@ The `gu` command (with [Homebrew](https://brew.sh)) and the Claude Code plugin a
 both, from a shell:
 
 ```bash
-brew install amit-varde/tap/gu && claude plugin marketplace add amit-varde/good-utils && claude plugin install gu@gu
+brew install amit-varde/tap/gu && claude plugin marketplace add amit-varde/good-utils && claude plugin install gu@good-utils
 ```
 
 To upgrade both later:
 
 ```bash
-brew update && brew upgrade amit-varde/tap/gu && claude plugin marketplace update gu && claude plugin update gu@gu
+brew update && brew upgrade amit-varde/tap/gu && claude plugin marketplace update good-utils && claude plugin update gu@good-utils
 ```
 
 Then start a new Claude Code session, so that it loads the plugin. `gu --version` prints the version of the
@@ -44,38 +44,44 @@ To install the plugin alone, in Claude Code:
 
 ```text
 /plugin marketplace add amit-varde/good-utils
-/plugin install gu@gu
+/plugin install gu@good-utils
 ```
 
-The plugin is named `gu` (shown as "good-utils"), so every skill runs as `/gu:<name>`, for example
-`/gu:status`. While the plugin is enabled, the `gu` command is on the PATH of Claude's Bash tool.
-The session skills (`/gu:start`, `/gu:close` and so on) are part of the same plugin.
+The marketplace was called `gu` before 0.3.0. An install made then stays under that name until it is moved:
+from a checkout run `./setup.sh --upgrade`, adding `--from github` if you added the marketplace from GitHub, or see
+[Coming from `gu@gu`](docs/migrating-from-env.md#coming-from-gugu).
+
+The plugin is named `gu` (shown as "good-utils"). Every skill is named `gu-<category>-<function>` and you type
+it as it is, for example `/gu-git-status` (the full id `gu:gu-git-status` works too). While the plugin is enabled,
+the `gu` command is on the PATH of Claude's Bash tool.
+The session skills (`/gu-wtf-plan`, `/gu-wtf-ask`, `/gu-wtf-spawn`, `/gu-wtf-close` and
+`/gu-claude-statusline`) are part of the same plugin.
 
 From a checkout, to try a change before it is merged, add the marketplace by its **full path** (a relative
 `./` depends on where you happen to be):
 
 ```bash
 claude plugin marketplace add /full/path/to/good-utils
-claude plugin install gu@gu
+claude plugin install gu@good-utils
 ```
 
 Or let the checkout do it, with one of two scripts:
 
 - [bootstrap.sh](#bootstrapsh) installs everything: the plugin, and the `gu` command and the tools on your PATH.
-- [setup.sh](setup.sh) installs the marketplace and `gu@gu` at user scope, and when they are already installed it
+- [setup.sh](setup.sh) installs the marketplace and `gu@good-utils` at user scope, and when they are already installed it
   offers to upgrade them (`--upgrade` takes the offer without asking, `--dry-run` prints every command and runs
   none, `--uninstall` removes them). `--statusline` also installs the status line, or refreshes a stale copy, and
-  never replaces a status line you already have. If the `gu` marketplace is already added from another source (the
+  never replaces a status line you already have. If the `good-utils` marketplace is already added from another source (the
   GitHub URL, say), it shows both sources and asks once before swapping it; `--replace-source` answers yes. It also
-  offers to remove a leftover `gu-wtf@gu`, the name the session skills were first published under, because beside
-  `gu@gu` it would run the same hooks twice. What it removes is listed in [setup.yaml](setup.yaml).
+  offers to remove a leftover `gu-wtf` plugin, the name the session skills were first published under, because beside
+  `gu@good-utils` it would run the same hooks twice. What it removes is listed in [setup.yaml](setup.yaml).
 
 ```bash
 ./setup.sh
 ```
 
-Requirements: `git` and `gh` (`/gu:auth` signs `gh` in), and bash 3.2 or newer. `/gu:dev` and
-`/gu:pins` also need Python 3.11 or newer, and `/gu:dev` needs pyyaml; they say how to install
+Requirements: `git` and `gh` (`/gu-gh-login` signs `gh` in), and bash 3.2 or newer. `/gu-git-dev` and
+`/gu-git-pins` also need Python 3.11 or newer, and `/gu-git-dev` needs pyyaml; they say how to install
 whichever is missing. The session skills' hooks and status line need `python3`. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
 
@@ -91,7 +97,7 @@ checkout, not from a worktree: the marketplace and the links point into that fol
 | Step | What it does | Skipped by |
 |---|---|---|
 | Prerequisites | Checks `git`, `gh`, `python3` (3.11 or newer), `pyyaml` and `claude`, and prints the install command for each one that is missing. It installs none of them. | never |
-| The plugin | Runs `setup.sh`: the marketplace by full path, `gu@gu`, upgrades, the swap of another source (one question), a leftover `gu-wtf@gu`, and the status line as one more item of that question | `--no-plugin`, `--no-statusline` |
+| The plugin | Runs `setup.sh`: the marketplace by full path, `gu@good-utils`, upgrades, the swap of another source (one question), a leftover `gu-wtf` plugin, and the status line as one more item of that question | `--no-plugin`, `--no-statusline` |
 | The commands | Links `gu` and every tool in `bin/` into `~/.local/bin`, **only when no `gu` is on your PATH** (so a Homebrew `gu` is never shadowed), after writing the list of links to `~/.local/share/gu/bootstrap-links.txt` | `--no-link` (`--link` forces it) |
 
 Options: `-f` takes the recommended answers (it does not answer the marketplace swap; pass `--replace-source`),
@@ -121,19 +127,20 @@ a release is published; it needs `git` and `gh` and edits no shell startup file.
 
 ## Skills
 
-Run `/gu:<name>`. Where a sweep means something, a skill has an `-all` twin that covers every repo
-under `$WORK`.
+Run `/gu-<category>-<function>`. The category says what a skill works on: `git` is local repositories and
+worktrees, `gh` a GitHub object or account, `wtf` a session, its worktree and branch, and `claude` other Claude
+Code helpers. Where a sweep means something, a skill has an `-all` twin that covers every repo under `$WORK`.
 
 | Area | Skills |
 |---|---|
-| See where things stand | `status`, `status-all`, `pr-status`, `pr-status-all` |
-| Keep repos current | `update`, `update-all`, `fork-sync`, `fork-sync-all` |
-| Ship a change | `push`, `push-all`, `pr-create`, `pr-feedback`, `merge`, `release` |
-| Product releases across submodules | `dev`, `pins` ([docs/dev.md](docs/dev.md)) |
-| Review | `pr-review`, `issues`, `actions` |
-| Branches and worktrees | `br`, `br-all`, `worktree`, `worktree-all`, `repo` |
-| Protect a repo | `lock`, `lock-all`, `unlock`, `unlock-all` |
-| Set up | `auth`, `wizard`, `surface-for-decisions` |
+| See where things stand | `gu-git-status`, `gu-git-status-all`, `gu-gh-pr-status`, `gu-gh-pr-status-all` |
+| Keep repos current | `gu-git-update`, `gu-git-update-all`, `gu-gh-fork-sync`, `gu-gh-fork-sync-all` |
+| Ship a change | `gu-git-push`, `gu-git-push-all`, `gu-gh-pr-create`, `gu-gh-pr-feedback`, `gu-gh-merge`, `gu-gh-release` |
+| Product releases across submodules | `gu-git-dev`, `gu-git-pins` ([docs/dev.md](docs/dev.md)) |
+| Review | `gu-gh-pr-review`, `gu-gh-issues`, `gu-gh-actions` |
+| Branches and worktrees | `gu-git-br`, `gu-git-br-all`, `gu-git-worktree`, `gu-git-worktree-all`, `gu-gh-repo` |
+| Protect a repo | `gu-git-lock`, `gu-git-lock-all`, `gu-git-unlock`, `gu-git-unlock-all` |
+| Set up | `gu-gh-login`, `gu-claude-wizard`, `gu-claude-surface-for-decisions` |
 
 [plugins/gu/libexec/README.md](plugins/gu/libexec/README.md) says which `gu` command each skill uses.
 [plugins/gu/libexec/CONVENTIONS.md](plugins/gu/libexec/CONVENTIONS.md) holds the rules every skill
@@ -145,11 +152,11 @@ The [plugin README](plugins/gu/README.md#session-skills) and the [guide](docs/wt
 
 | Skill | Does |
 |---|---|
-| `start`, `plan` | Names the session, its worktree and its branch once, plans in rounds of questions, then builds in the right place (`plan` is an alias of `start`) |
-| `ask` | Starts a child session cut from this branch's tip; it commits and never pushes |
-| `spawn` | Starts an independent session in its own worktree, from the default branch |
-| `close` | Archives a finished session and, after one question, removes its worktree and branch |
-| `statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu:statusline`) |
+| `gu-wtf-plan` | Names the session, its worktree and its branch once, plans in rounds of questions, then builds in the right place |
+| `gu-wtf-ask` | Starts a child session cut from this branch's tip; it commits and never pushes |
+| `gu-wtf-spawn` | Starts an independent session in its own worktree, from the default branch |
+| `gu-wtf-close` | Archives a finished session and, after one question, removes its worktree and branch |
+| `gu-claude-statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu-claude-statusline`) |
 
 ## Safety
 
@@ -182,6 +189,6 @@ and installs the plugin on a clean machine. Commits use the author's GitHub nore
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The `wizard` skill is adapted from
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The `gu-claude-wizard` skill is adapted from
 [mattpocock/skills](https://github.com/mattpocock/skills) under the MIT License; see
-`plugins/gu/skills/wizard/UPSTREAM-LICENSE`.
+`plugins/gu/skills/gu-claude-wizard/UPSTREAM-LICENSE`.

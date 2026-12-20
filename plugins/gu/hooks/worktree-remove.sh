@@ -30,7 +30,7 @@
 #              branch.
 # FAILURE MODES: Exit 1 leaves the worktree exactly as it was; git removes a
 #   worktree only when it is clean, so nothing is lost. Recovery for a dirty
-#   one: commit, stash or discard the changes, then remove it (/gu:worktree).
+#   one: commit, stash or discard the changes, then remove it (/gu-git-worktree).
 #   A kill part-way is recovered by `git worktree prune` (the next create or
 #   remove runs it).
 # -----------------------------------------------------------------------------
@@ -71,7 +71,7 @@ _wr_main() {
   rc=$?
   case $rc in
     0) ;;
-    3) _wr_die "no usable python3, so the hook input cannot be read and nothing is removed (fail closed). Install python3, or disable the plugin (claude plugin disable gu@gu) to get Claude Code's own worktree removal back." ;;
+    3) _wr_die "no usable python3, so the hook input cannot be read and nothing is removed (fail closed). Install python3, or disable the plugin (claude plugin disable gu@good-utils) to get Claude Code's own worktree removal back." ;;
     *) _wr_die "the hook input has no \"worktree_path\" (it must be a JSON object with a string worktree_path)" ;;
   esac
 
