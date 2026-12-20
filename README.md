@@ -82,7 +82,7 @@ Or let the checkout do it, with one of two scripts:
 
 Requirements: `git` and `gh` (`/gu-gh-login` signs `gh` in), and bash 3.2 or newer. `/gu-git-dev` and
 `/gu-git-pins` also need Python 3.11 or newer, and `/gu-git-dev` needs pyyaml; they say how to install
-whichever is missing. The session skills' hooks and status line need `python3`. Claude Code only:
+whichever is missing. `gu spend` needs the same Python and pyyaml, and `npm` for `gu spend setup`. The session skills' hooks and status line need `python3`. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
 
 ## bootstrap.sh
@@ -157,6 +157,12 @@ The [plugin README](plugins/gu/README.md#session-skills) and the [guide](docs/wt
 | `gu-wtf-spawn` | Starts an independent session in its own worktree, from the default branch |
 | `gu-wtf-close` | Archives a finished session and, after one question, removes its worktree and branch |
 | `gu-claude-statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu-claude-statusline`) |
+
+### Session cost
+
+`/my-claude-spend` (or `gu spend` in a terminal) shows the estimated cost of each session, with forks and started
+sessions nested under their parent. Run `gu spend setup` once first. The
+[plugin README](plugins/gu/README.md#session-cost) says what is counted and where it is kept.
 
 ## Safety
 

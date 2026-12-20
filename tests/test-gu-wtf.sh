@@ -2088,8 +2088,10 @@ import json, os, re, sys
 path, hooks_dir = sys.argv[1], sys.argv[2]
 d = json.load(open(path))
 problems = []
-if sorted(d) != ["hooks"]:
-    problems.append("top-level keys are %r, not [hooks]" % sorted(d))
+if sorted(d) != ["hooks", "modules"]:
+    problems.append("top-level keys are %r, not [hooks, modules]" % sorted(d))
+if d.get("modules") != ["./register.ts"] or not os.path.isfile(os.path.join(hooks_dir, "register.ts")):
+    problems.append("modules is not the one file ./register.ts: %r" % d.get("modules"))
 h = d.get("hooks", {})
 if sorted(h) != ["SessionStart", "WorktreeCreate", "WorktreeRemove"]:
     problems.append("events are %r" % sorted(h))

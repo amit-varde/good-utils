@@ -271,6 +271,7 @@ jobs:
           ruff format --check plugins/gu/libexec/py tests/py
           python -m pytest -q tests/py
           GU_PYTHON="$(command -v python)" ./tests/test-gu-dev.sh
+          GU_PYTHON="$(command -v python)" ./tests/test-gu-spend.sh
 
   # A marketplace install copies one plugin folder (plugins/gu) alone into a cache.
   # This job does what a user does, on a runner that has never seen the plugin:

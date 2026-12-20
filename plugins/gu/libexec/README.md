@@ -45,6 +45,7 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 | /gu-gh-login | fix gh/git authentication | `auth` |
 | /gu-git-dev | branch, version and release workflow for a product repo and the submodules its `workspace.yaml` lists | `dev` |
 | /gu-git-pins | audit a repo's submodule pointers: pinned or tracking, and pushed | `pins` |
+| /my-claude-spend (a command, not a skill) | estimated cost per session, as a tree | `spend` |
 | /gu-wtf-plan, /gu-wtf-ask, /gu-wtf-spawn, /gu-wtf-close, /gu-claude-statusline | one name for a session, its worktree and its branch; child sessions; close; a status line | none: they run `scripts/` and `bin/spawn` |
 | /gu-claude-wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
 | /gu-claude-surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
@@ -55,6 +56,9 @@ a tree-wide sweep means something; `gu-gh-merge`, `gu-gh-pr-create`, `gu-gh-pr-f
 one PR, run, release, checkout or workspace, so they have none.
 
 `gu help` lists every command with its usage.
+
+`spend` is also written in Python (`py/spend`, run through `py/run-spend.py`); see
+[Session cost](../README.md#session-cost).
 
 `dev` and `pins` are the two commands written in Python (`py/release_mgt`, run through
 `py/run-release-mgt.py`); `py/python.bash` checks for Python 3.11+ (and pyyaml, for `dev`) first and

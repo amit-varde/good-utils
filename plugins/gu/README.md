@@ -54,10 +54,10 @@ removal; see [Uninstall and rollback](#uninstall-and-rollback).
 | `skills/gu-<category>-<function>/SKILL.md` | One skill per folder, run as `/gu-<category>-<function>` (for example `/gu-git-status`, `/gu-git-push`, `/gu-gh-merge`, `/gu-wtf-plan`) |
 | `bin/gu` | The command. On Claude's PATH while the plugin is enabled; skills call plain `gu` |
 | `bin/spawn`, `bin/wt-new` | Links to `scripts/spawn`; on the same PATH |
-| `libexec/` | What `gu` runs: `cmd/` (one file per command), `lib.sh`, `lib/`, `hooks/` (git hooks for `gu lock`), `CONVENTIONS.md`, and `py/` (the Python behind `gu dev` and `gu pins`, with `workspace.example.yaml`) |
-| `hooks/` | `hooks.json` and the SessionStart, WorktreeCreate and WorktreeRemove hook scripts |
+| `libexec/` | What `gu` runs: `cmd/` (one file per command), `lib.sh`, `lib/`, `hooks/` (git hooks for `gu lock`), `CONVENTIONS.md`, and `py/` (the Python behind `gu dev`, `gu pins` and `gu spend`, with `workspace.example.yaml`) |
+| `hooks/` | `hooks.json`, the SessionStart, WorktreeCreate and WorktreeRemove hook scripts, and `register.ts` ([session cost](#session-cost)) |
 | `scripts/` | The session skills' scripts: naming, config, state, JSON, the status line |
-| `config/` | `wtf.yaml` (the settings) and `mode-guard.txt` |
+| `config/` | `wtf.yaml` (the settings), `spend.yaml` ([session cost](#session-cost)) and `mode-guard.txt` |
 | `VERSION` | The version `gu --version` prints. Must equal the version in `plugin.json` |
 
 `gu --prefix` prints the plugin directory (or the install prefix, for a Homebrew install).
@@ -70,8 +70,8 @@ Start with [libexec/README.md](libexec/README.md) for the commands and
 ## Requirements
 
 `git` and `gh`. `/gu-gh-login` signs `gh` in; `/gu-wtf-close` uses `gh` to see whether a branch's pull request was merged.
-bash 3.2 or newer. `python3` for the hooks and the status line (no `jq`). `gu dev` and `gu pins` also need Python
-3.11 or newer, and `gu dev` needs pyyaml; both check first and print the install command. Claude Code only:
+bash 3.2 or newer. `python3` for the hooks and the status line (no `jq`). `gu dev`, `gu pins` and `gu spend` also need Python
+3.11 or newer, and `gu dev` and `gu spend` need pyyaml; all check first and print the install command. Claude Code only:
 claude.ai and Cowork do not install a plugin that has a `bin/` directory.
 
 ## How a session runs
@@ -150,6 +150,63 @@ the PATH.
 `close-check` exits 0 when the branch is clean and either merged or pushed with nothing ahead, 1 when it is not
 safe to close, and 2 for an unknown branch. With `--into <ref>`, "merged" also counts a branch whose tip is
 reachable from `<ref>`, which is how a child's work counts as merged into its parent.
+
+## Session cost
+
+`/my-claude-spend` shows what your Claude Code sessions have cost, as a tree. In a terminal, run `gu spend`.
+
+```text
+Session                              Own  With children  Claude Code
+Plan the release                   $4.10          $6.35        $4.62
+ ├─ fork: Try the other layout     $1.05          $1.05            -
+ └─ started: Fix the failing test  $1.20          $1.20        $1.31
+
+Total: $6.35 in 3 session(s).
+```
+
+Run `gu spend setup` once. It installs the pinned version of [ccusage](https://ccusage.com) under
+`~/.claude/spend` with `npm ci --ignore-scripts`. `ccusage` then runs with `--offline` and its telemetry off.
+
+| Command | Shows |
+|---|---|
+| `/my-claude-spend` | The tree that holds this session |
+| `/my-claude-spend all` | Every tree |
+| `/my-claude-spend since YYYY-MM-DD` | Trees active since that date, at their whole cost, earlier days included |
+| `gu spend [--session ID] [--all] [--since DATE] [--json]` | The same from a terminal |
+
+**The figures are estimates at API list price, not a bill.**
+
+| Column | Meaning |
+|---|---|
+| `Own` | This session's messages alone, priced by `ccusage`. A message a fork inherited is charged to the parent only. |
+| `With children` | `Own` plus every fork and started session under it |
+| `Claude Code` | The figure Claude Code saved for the session. `-` when it saved none, saved it before the latest messages, or the session spans several logs. |
+
+**The cost line.** Where no terminal is attached, as in the desktop app, the plugin also shows
+`Session $X.XX (estimate)` under the prompt. In a terminal, use the [status line](#status-line). Turn the line off
+with the plugin's `cost_line` option. The line does not appear in cloud sessions or Cowork, because claude.ai and
+Cowork do not install a plugin that has a `bin/` directory. The report still counts Cowork sessions on your Mac.
+
+**What it reads and writes.** It reads Claude Code's session logs, and the desktop app's session records (macOS
+paths) for fork links, started sessions and Cowork. It writes only under `~/.claude/spend`: `ledger.jsonl` (totals,
+titles and message IDs, with no conversation text, readable by you alone) and the `ccusage` install. While it
+prices, it keeps a temporary copy of the usage numbers, with no conversation text, and deletes it afterwards.
+
+The ledger keeps a session's total after Claude Code deletes its log. It is refreshed at each session start and each
+report. A log deleted before either of them ran is not counted.
+
+| What goes wrong | State left behind | Recovery |
+|---|---|---|
+| `ccusage` is not installed, or is not the pinned version (exit 1) | Nothing changed | `gu spend setup` |
+| A log, record or setting cannot be read, or `ccusage` fails (exit 2) | No total is shown; the ledger is unchanged | Fix what the message names and run again |
+| The ledger is damaged (exit 2) | Left as it is | Restore `ledger.jsonl.bak`, the copy before the last save |
+| The run is killed | The old ledger stays whole; a temporary copy may remain | Run again, which removes old copies |
+| `setup` is interrupted | The previous install stays | Run `gu spend setup` again |
+
+To remove it all, delete `~/.claude/spend`. Totals for sessions whose logs are already gone are lost with it.
+
+Settings are in [config/spend.yaml](config/spend.yaml). To change one, put only that key in
+`~/.claude/spend/spend.yaml`, or in a file named by `$GU_SPEND_CONFIG`. An unknown key is an error.
 
 ## Status line
 

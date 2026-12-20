@@ -1,0 +1,39 @@
+# -----------------------------------------------------------------------------
+# File:        plugins/gu/config/spend.yaml
+# DESCRIPTION: Shipped defaults for `gu spend` and /my-claude-spend. Read by
+#   libexec/py/spend/config.py.
+#
+#   Lookup, per key, first file that defines the key wins:
+#     1. the file named by $GU_SPEND_CONFIG
+#     2. ~/.claude/spend/spend.yaml
+#     3. this file
+#   To change a setting, put only that key in file 1 or 2.
+#
+#   The pinned ccusage version is not here: it lives in
+#   libexec/py/spend/ccusage/package.json and its lock file.
+# -----------------------------------------------------------------------------
+
+# Claude Code's folder. The CLAUDE_CONFIG_DIR environment variable, when set,
+# overrides it.
+claude_dir: ~/.claude
+
+# Where the desktop app keeps its session records (macOS paths). Fork and
+# "started from" links come from the first; Cowork logs come from the second.
+# A folder that does not exist is skipped.
+desktop_sessions_dir: ~/Library/Application Support/Claude/claude-code-sessions
+cowork_sessions_dir: ~/Library/Application Support/Claude/local-agent-mode-sessions
+
+# The ledger of per-session totals and the ccusage install.
+state_dir: ~/.claude/spend
+
+# Which links make one session a child of another in the report: any of
+# "fork" and "started".
+tree_links:
+  - fork
+  - started
+
+# Longest session title shown in the report.
+title_width: 48
+
+# Longest one ccusage run may take.
+ccusage_timeout_seconds: 180

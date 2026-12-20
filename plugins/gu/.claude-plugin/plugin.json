@@ -10,5 +10,13 @@
   "homepage": "https://github.com/amit-varde/good-utils",
   "repository": "https://github.com/amit-varde/good-utils",
   "license": "Apache-2.0",
-  "keywords": ["git", "github", "pull-request", "worktree", "branch", "session", "workflow"]
+  "keywords": ["git", "github", "pull-request", "worktree", "branch", "session", "workflow"],
+  "userConfig": {
+    "cost_line": {
+      "type": "boolean",
+      "title": "Show the session cost line",
+      "description": "Where no terminal status line exists (desktop app, cloud), show this session's estimated cost.",
+      "default": true
+    }
+  }
 }
