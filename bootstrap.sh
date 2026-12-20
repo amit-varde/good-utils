@@ -28,8 +28,8 @@
 #   removed. It says so when it finds itself in a worktree.
 #
 #   setup.yaml (beside this file; the subset lib/yaml-subset.bash accepts) holds
-#   link_prefix and min_python. It also holds legacy_plugins, which setup.sh
-#   reads.
+#   link_prefix and min_python. It also holds legacy_plugins and
+#   legacy_marketplaces, which setup.sh reads.
 #
 # USAGE:       bootstrap.sh [options]
 #              bootstrap.sh --uninstall [options]
@@ -206,7 +206,7 @@ load_conf() {
     case "$k" in
       link_prefix) LINK_PREFIX="$v" ;;
       min_python)  MIN_PYTHON="$v" ;;
-      legacy_plugins\[\]) ;;   # setup.sh's
+      legacy_plugins\[\]|legacy_marketplaces\[\]) ;;   # setup.sh's
       *) die "$SETUP_FILE: unknown key: $k" ;;
     esac
   done <<EOF
