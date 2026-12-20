@@ -44,6 +44,12 @@ install has to be moved once. From a checkout:
 git pull && ./setup.sh --upgrade
 ```
 
+If you added the marketplace from GitHub rather than from this checkout, say so:
+
+```bash
+git pull && ./setup.sh --from github --upgrade
+```
+
 It removes the old marketplace and its plugins, adds `good-utils`, installs `gu` and keeps your own
 `wtf.yaml`. Without a checkout, run these in Claude Code (a `wtf.yaml` of your own in
 `~/.claude/plugins/data/gu-gu/` goes to `~/.claude/plugins/data/gu-good-utils/`, so copy it first):

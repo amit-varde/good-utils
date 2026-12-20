@@ -48,7 +48,7 @@ To install the plugin alone, in Claude Code:
 ```
 
 The marketplace was called `gu` before 0.3.0. An install made then stays under that name until it is moved:
-`./setup.sh --upgrade` from a checkout does it, or see
+from a checkout run `./setup.sh --upgrade`, adding `--from github` if you added the marketplace from GitHub, or see
 [Coming from `gu@gu`](docs/migrating-from-env.md#coming-from-gugu).
 
 The plugin is named `gu` (shown as "good-utils"). Every skill is named `gu-<category>-<function>` and you type
