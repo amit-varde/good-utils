@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.0
+
+### Breaking
+- feat!: name every skill gu-<category>-<function> #41 https://github.com/amit-varde/good-utils/pull/41 2026-12-20
+
+### Features
+- feat: gu spend and /my-claude-spend, estimated cost per session as a tree #42 https://github.com/amit-varde/good-utils/pull/42 2026-12-21
+
+### Other
+- gu-worktree-no-track #40 https://github.com/amit-varde/good-utils/pull/40 2026-12-19
+
+
 ## v0.2.1
 
 ### Fixes
