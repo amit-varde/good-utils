@@ -1,0 +1,10 @@
+{
+  "name": "gu-spend-ccusage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pins the ccusage that `gu spend` installs and runs.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "ccusage": "20.1.3"
+  }
+}

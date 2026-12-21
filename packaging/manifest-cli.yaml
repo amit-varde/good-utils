@@ -89,6 +89,7 @@ files:
   - plugins/gu/libexec/cmd/push.sh
   - plugins/gu/libexec/cmd/readme.sh
   - plugins/gu/libexec/cmd/release.sh
+  - plugins/gu/libexec/cmd/spend.sh
   - plugins/gu/libexec/cmd/threads.sh
   - plugins/gu/libexec/cmd/unlock.sh
   - plugins/gu/libexec/cmd/update.sh
@@ -113,5 +114,18 @@ files:
   - plugins/gu/libexec/py/release_mgt/versions.py
   - plugins/gu/libexec/py/release_mgt/workspace.py
   - plugins/gu/libexec/py/run-release-mgt.py
+  - plugins/gu/libexec/py/run-spend.py
+  - plugins/gu/libexec/py/spend/__init__.py
+  - plugins/gu/libexec/py/spend/ccusage/package-lock.json
+  - plugins/gu/libexec/py/spend/ccusage/package.json
+  - plugins/gu/libexec/py/spend/cli.py
+  - plugins/gu/libexec/py/spend/collect.py
+  - plugins/gu/libexec/py/spend/config.py
+  - plugins/gu/libexec/py/spend/errors.py
+  - plugins/gu/libexec/py/spend/ledger.py
+  - plugins/gu/libexec/py/spend/pricing.py
+  - plugins/gu/libexec/py/spend/report.py
+  # read by gu spend
+  - plugins/gu/config/spend.yaml
   - plugins/gu/libexec/py/workspace.example.yaml
   - plugins/gu/libexec/release-notes.bash

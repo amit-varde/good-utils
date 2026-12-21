@@ -11,6 +11,7 @@ suite is `tests/test-gu-wtf.sh` (see [the guide](wtf.md#development-and-release)
 |---|---|
 | `tests/test-bootstrap.sh` | `bootstrap.sh` with a fake `setup.sh`, fake `python3` and a throwaway prefix: prerequisites, links, uninstall, flags and exit codes |
 | `tests/test-gu-br.sh` | `gu br` against a throwaway repo and a local bare origin: list, switch, create, delete, and every refusal |
+| `tests/test-gu-spend.sh` | `gu spend` through `gu`: help, an empty home, the refusal when `ccusage` is not installed, and exit codes. The logic is in `tests/py/test_spend.py`, on synthetic logs with a fake `ccusage` |
 | `tests/test-gu-push.sh` | `gu push` against a throwaway repo and a local bare origin: the commit, the push and every refusal |
 | `tests/test-gu-update-to.sh` | `gu update --to`: switching branches, then fast-forwarding, in two clones with different default branches |
 | `tests/test-gu-worktree.sh` | `gu worktree`: add, list, remove, cleanup and the lock hook |
