@@ -6,7 +6,7 @@ session, its worktree and its branch one name.
 The plugin is `gu`, and it is the only plugin this repository ships: anything new is a skill, a command or a script
 in it. Its skills are named `gu-<category>-<function>` and run as `/gu-<category>-<function>`. A skill holds the
 judgement; `gu` holds the mechanics. The session skills
-(`/gu-wtf-plan`, `/gu-wtf-ask`, `/gu-wtf-spawn`, `/gu-wtf-close` and `/gu-claude-statusline`) are
+(`/gu-wtf-plan`, `/gu-wtf-ask`, `/gu-wtf-spawn`, `/gu-wtf-close`, `/gu-wtf-implement` and `/gu-claude-statusline`) are
 described from [Session skills](#session-skills) on, with the hooks, the configuration and the status line that go
 with them. They are also called wtf, "WorkTree with Forks".
 
@@ -118,7 +118,7 @@ The start phrases that end planning are `start building`, `build it`, `go build`
 
 ## Session skills
 
-The five session skills are slash commands like the rest of the plugin, such as `/gu-wtf-ask`.
+The six session skills are slash commands like the rest of the plugin, such as `/gu-wtf-ask`.
 
 | Skill | Use it when | What it does |
 |---|---|---|
@@ -126,6 +126,7 @@ The five session skills are slash commands like the rest of the plugin, such as 
 | `gu-wtf-ask` | A side task needs the work this session has already committed | Starts a child session cut from this session's branch tip, in its own worktree and branch, with a brief. The child commits on its own branch and never pushes. |
 | `gu-wtf-spawn` | A separate task that does not need this session's work, here or in another repo | Starts an independent session in its own worktree, cut from the default branch. Nothing merges back by itself. |
 | `gu-wtf-close` | A child or spawned session is finished | Refuses while it is working or waiting for input; stops and lists what would be lost when it has uncommitted or unpushed unmerged work; otherwise archives it and, after one question, removes its worktree and deletes its branch. |
+| `gu-wtf-implement` | A plan document is ready to build | Only you start it (`/gu-wtf-implement [plan.md]`). Runs a coordination session `implementation - <name>` that builds the plan in waves of child sessions and subagents, asks only before acting outside the repo, deleting or breaking compatibility, shows a tree of steps, time and estimated cost, and lists its assumptions at the end. State: `<git common dir>/gu-implement/<name>.json`; run it again to resume. |
 | `gu-claude-statusline` | You want the model, session cost, context use and time in Claude Code's status line | Only you start it (`/gu-claude-statusline`); Claude never runs it on its own. Shows what it would change, asks, then installs the [status line](#status-line). When you already have a status line it offers to compose with it, replace it or keep it. It starts no session. |
 
 `gu-wtf-ask` and `gu-wtf-spawn` start sessions with the desktop app's session tools. Without them (a plain `claude` in a
@@ -142,6 +143,7 @@ the PATH.
 | `scripts/naming.sh` | The one definition of a name. `slug "<title>"` prints the slug of a title (exit 1 when nothing is left), `check <name>` says why a name is invalid and prints `suggested: <slug>` on stderr. Sourceable: it defines `wtf_slug` and `wtf_check_name`. |
 | `scripts/spawn`, `scripts/wt-new` | `spawn <title> [-- claude options]` slugs the title and runs `claude --worktree <slug> --name <slug>`. `-n` or `--dry-run` prints the command and runs nothing. `wt-new` is a link to `spawn` and `bin/` holds links to both. |
 | `scripts/wtf-state.sh` | Read-only git answers: `fork-check <name>` (is the name free), `close-check <branch\|path> [--into <ref>]` (is it safe to close), `cwd-kind [dir]` (which kind of folder). It never writes and never fetches. |
+| `scripts/implement-progress.py` | The record and tree behind `/gu-wtf-implement`: `init`, `step`, `session`, `assume`, `pause`, `resume`, `show`, `assumptions`. Exit 0 done, 1 refused, 2 unreadable record. |
 | `scripts/wtf-conf.sh` | The one reader of `wtf.yaml`: `get KEY`, `list KEY`, `files`, `work-root`, `check`. |
 | `scripts/hook-json.sh` | Finds a working `python3` and reads and builds the JSON the hooks and the status line receive and print. `fields PATH...` prints the value at each dotted path of a JSON object, one line each, with one python3 start. |
 | `scripts/statusline.sh` | The status line itself: reads the session JSON Claude Code sends on stdin and prints one line. Always exits 0. |
@@ -352,6 +354,7 @@ Settings live in [config/wtf.yaml](config/wtf.yaml), a strict YAML subset: `key:
 | `fetch_timeout_seconds` | `10` | How long the hook's fetch may take before it is dropped. |
 | `app_branch_suffix_regex` | `'[0-9a-f]{6}'` | The suffix the desktop app adds to a branch, as in `<prefix>/<name>-ab12cd`. |
 | `max_fan_out` | `4` | The most child sessions one fan-out starts. |
+| `implement_title_prefix` | `"implementation - "` | The start of the title of the session `/gu-wtf-implement` coordinates from. |
 | `session_start_hint` | `on` | `on`: the SessionStart hook tells Claude to run `/gu-wtf-plan` first. `off`: the hook prints nothing. |
 | `statusline_bar_width` | `10` | The width, in blocks, of the context bar in the status line (1 to 40). |
 
@@ -412,7 +415,7 @@ plugins/gu/
 ├── libexec/                     what gu runs; README.md and CONVENTIONS.md
 ├── scripts/                     naming.sh, wtf-conf.sh, wtf-state.sh, hook-json.sh, statusline.sh,
 │                                statusline-install.sh, spawn, wt-new
-└── skills/                      one SKILL.md per skill; the session skills are gu-wtf-plan, gu-wtf-ask, gu-wtf-spawn, gu-wtf-close, gu-claude-statusline
+└── skills/                      one SKILL.md per skill; the session skills are gu-wtf-plan, gu-wtf-ask, gu-wtf-spawn, gu-wtf-close, gu-wtf-implement, gu-claude-statusline
 ```
 
 The hook scripts are in `hooks/`, next to `hooks.json`; `libexec/hooks/` holds the git hooks that `gu lock` installs.

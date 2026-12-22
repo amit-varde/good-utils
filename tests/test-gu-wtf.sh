@@ -607,7 +607,7 @@ conf_out() { # ENV... -- ARGS...: stdout of wtf-conf.sh; sets conf_rc
 # Shipped defaults, under each shell.
 for sh in $BASHES; do
   for kv in work_root=$cf/hm/work worktrees_dir=.claude/worktrees default_remote=origin \
-            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 session_start_hint=on statusline_bar_width=10; do
+            fetch_timeout_seconds=10 'app_branch_suffix_regex=[0-9a-f]{6}' max_fan_out=4 session_start_hint=on statusline_bar_width=10 "implement_title_prefix=implementation - "; do
     k=${kv%%=*}; want=${kv#*=}
     out=$(cenv HOME="$cf/hm" "$sh" "$CONF" get "$k" 2>&1); rc=$?
     ck "shipped default $k is $want ($sh)" "rc=$rc '$out'" eq "$rc:$out" "0:$want"
@@ -620,7 +620,7 @@ conf_out -- files
 ck "files with nothing set lists only the shipped config" "rc=$conf_rc '$conf_o'" eq "$conf_rc:$(cd -P "$PLUGIN/scripts/../config" && pwd)/wtf.yaml" "0:$conf_o"
 conf_out -- check
 ck "check passes on the shipped config" "rc=$conf_rc $conf_e" eq "$conf_rc" 0
-ck "the shipped config has exactly the nine keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 9
+ck "the shipped config has exactly the ten keys" "" eq "$(grep -c '^[a-z_]*:' "$shipped_cfg")" 10
 
 # GU_WTF_CONFIG overrides one key and leaves the rest.
 printf 'max_fan_out: 2\n' > "$cf/over.yaml"
@@ -1240,8 +1240,8 @@ ck "refs, config, HEAD and the index are unchanged" "" eq "$before_sum" "$(sum_o
 
 echo "skills"
 SK="$PLUGIN/skills"
-SKILLS="gu-wtf-plan gu-wtf-ask gu-wtf-spawn gu-wtf-close gu-claude-statusline"
-# plugins/gu holds the other skills too; the session checks cover these five files only.
+SKILLS="gu-wtf-plan gu-wtf-ask gu-wtf-spawn gu-wtf-close gu-wtf-implement gu-claude-statusline"
+# plugins/gu holds the other skills too; the session checks cover these six files only.
 SKFILES=""; for s in $SKILLS; do SKFILES="$SKFILES $SK/$s/SKILL.md"; done
 GUARD_FILE="$PLUGIN/config/mode-guard.txt"
 GUARD_TEXT='MODE GUARD. This session never switches itself, or any session it starts, to acceptEdits, auto or bypassPermissions unless the user has just said yes to an explicit AskUserQuestion that names the target mode. The app'"'"'s approval card is a second gate, not a replacement for that question.'
@@ -1301,7 +1301,7 @@ for s in $SKILLS; do
   ck "$s: argument-hint is safely quoted" "$hint" yaml_scalar_ok "$hint"
   dmi=$(fm_get "$f" disable-model-invocation)
   case "$s" in
-    gu-wtf-ask|gu-claude-statusline) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
+    gu-wtf-ask|gu-wtf-implement|gu-claude-statusline) ck "$s: user-driven (disable-model-invocation: true)" "'$dmi'" eq "$dmi" "true" ;;
     *)   ck "$s: model-invocable (no disable-model-invocation)" "'$dmi'" eq "$dmi" "" ;;
   esac
   # no field outside the documented set slipped in
@@ -1354,10 +1354,10 @@ echo "skills: mode guard"
 ck "mode-guard.txt is exactly the one paragraph and a final newline" "" \
   eq "$(od -An -c "$GUARD_FILE" | tr -d ' \n')" "$(printf '%s\n' "$GUARD_TEXT" | od -An -c | tr -d ' \n')"
 ck "mode-guard.txt is a single line" "" eq "$(wc -l < "$GUARD_FILE" | tr -d ' ')" 1
-for s in gu-wtf-plan gu-wtf-ask gu-wtf-spawn; do
+for s in gu-wtf-plan gu-wtf-ask gu-wtf-spawn gu-wtf-implement; do
   ck "$s: ends with the mode guard, verbatim, as its last paragraph" "" last_para_is_guard "$SK/$s/SKILL.md"
 done
-for s in gu-wtf-plan gu-wtf-ask gu-wtf-spawn; do
+for s in gu-wtf-plan gu-wtf-ask gu-wtf-spawn gu-wtf-implement; do
   ck "$s: tells Claude to append the guard to every brief" "" grep -q 'MODE GUARD paragraph' "$SK/$s/SKILL.md"
   ck "$s: starts children with permission_mode \"default\"" "" grep -q 'permission_mode: "default"' "$SK/$s/SKILL.md"
 done
@@ -1369,7 +1369,7 @@ done
 SESSION_CONV="$T/session-conventions.md"
 awk '/^## Session skills$/ { f = 1 } f' "$PLUGIN/libexec/CONVENTIONS.md" > "$SESSION_CONV"
 ck "CONVENTIONS.md has a Session skills section" "" test -s "$SESSION_CONV"
-ck "every session skill points at that section" "" eq "$(grep -lF 'Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`' $SKFILES | wc -l | tr -d ' ')" 5
+ck "every session skill points at that section" "" eq "$(grep -lF 'Session skills" section of `${CLAUDE_PLUGIN_ROOT}/libexec/CONVENTIONS.md`' $SKFILES | wc -l | tr -d ' ')" 6
 ck "the Session skills section has no elevated permission mode" "" \
   test -z "$(grep -nE 'acceptEdits|bypassPermissions|(^|[^A-Za-z-])auto([^A-Za-z-]|$)' "$SESSION_CONV" || true)"
 
@@ -1996,7 +1996,7 @@ skills=$(printf '%s\n' $SKILLS)
 miss=""
 for s in $skills; do typed_in "$s" "$PREADME" || miss="$miss $s"; done
 ck "the plugin README names every session skill (/gu-<name>)" "missing:$miss" test -z "$miss"
-ck "the plugin README lists five session skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 5
+ck "the plugin README lists six session skills" "$skills" eq "$(printf '%s\n' $skills | wc -l | tr -d ' ')" 6
 
 # Every script, by basename.
 scripts=$(doc_names "$PLUGIN/scripts")
@@ -2009,7 +2009,7 @@ keys=$(sed -n 's/^\([a-z_][a-z_0-9]*\):.*/\1/p' "$PLUGIN/config/wtf.yaml")
 miss=""
 for k in $keys; do grep -qF "\`$k\`" "$PREADME" || miss="$miss $k"; done
 ck "the plugin README names every key of config/wtf.yaml" "missing:$miss" test -z "$miss"
-ck "wtf.yaml has nine keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 9
+ck "wtf.yaml has ten keys" "$keys" eq "$(printf '%s\n' $keys | wc -l | tr -d ' ')" 10
 
 # Lookup chain.
 miss=""
@@ -3520,7 +3520,7 @@ ck "the plugin README has a skills row for gu-claude-statusline" "" grep -q '^| 
 sl_layout=$(awk '/skills\/ +one SKILL.md/{f=1} f && /^```/{exit} f' "$SPREADME")
 miss=""
 for s in $SKILLS; do has "$sl_layout" "$s" || miss="$miss $s"; done
-ck "the plugin README lists the five session skills in the layout" "missing:$miss" test -z "$miss"
+ck "the plugin README lists the six session skills in the layout" "missing:$miss" test -z "$miss"
 
 # The status line flowchart: a second mermaid block that carries every node id of plan 3.15.
 blocks=$(grep -c '^```mermaid$' "$SPREADME")
@@ -3559,7 +3559,7 @@ for q in 'Why not `jq`' 'Why does `claude plugin install` not turn the status li
 done
 ck "the guide says compose keeps only the first line" "" grep -qF 'loses every line after the' "$SGUIDE"
 ck "the guide says the docs list no way for a plugin to set statusLine" "" grep -qF 'lists no way for a' "$SGUIDE"
-ck "the guide counts nine settings keys" "" grep -qF 'lists the nine keys' "$SGUIDE"
+ck "the guide counts ten settings keys" "" grep -qF 'lists the ten keys' "$SGUIDE"
 
 # --- the root README ---------------------------------------------------------
 ck "the root README names /gu-claude-statusline" "" grep -qF '/gu-claude-statusline' "$SRREADME"

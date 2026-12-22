@@ -195,6 +195,9 @@ jobs:
       - name: gu scope and options
         run: ./tests/test-gu-scope.sh
 
+      - name: gu-wtf-implement progress record and tree
+        run: ./tests/test-gu-implement.sh
+
       # gu br, push, update --to and worktree against throwaway repos and local
       # bare origins: every refusal says so and changes nothing. gh is a fake.
       - name: gu br lists, switches, creates and deletes

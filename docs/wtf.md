@@ -145,6 +145,14 @@ work must be committed first. The merge is a real merge, not a squash, so `gu-wt
 `/gu-wtf-ask` does the same for one child at any time, and `/gu-wtf-spawn` starts an independent session that does
 not see this branch at all.
 
+## Implement a plan
+
+`/gu-wtf-implement [plan.md]` builds a plan document. It forks a coordination session named `implementation - <name>`,
+runs independent steps in parallel as child sessions and subagents, and keeps a tree of steps, time and estimated cost.
+It asks only before acting outside the repo, deleting something or breaking backward compatibility; other choices are
+recorded as assumptions and listed at the end. Running it again resumes from
+`<git common dir>/gu-implement/<name>.json`. The title prefix is `implement_title_prefix` in `wtf.yaml`.
+
 ## Close
 
 ```mermaid
@@ -319,7 +327,7 @@ The hook warns on stderr when the file exists.
 branch splits it from its pull request; deleting a pull request's head branch closes the pull request.
 
 **Where do I change a setting?** Put only that key in `${CLAUDE_PLUGIN_DATA}/wtf.yaml` (it survives a plugin
-update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the nine keys and the lookup order.
+update) or in the file `$GU_WTF_CONFIG` names. The plugin README lists the ten keys and the lookup order.
 
 **Why is `spawn` on my PATH?** The plugin's `bin/` is on the PATH of Claude's Bash tool while the plugin is
 enabled. It comes after your own PATH, so it never shadows a tool you have, but a `spawn` of yours shadows

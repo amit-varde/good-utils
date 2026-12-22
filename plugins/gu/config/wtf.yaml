@@ -42,6 +42,10 @@ app_branch_suffix_regex: '[0-9a-f]{6}'
 # Most child sessions one fan-out may start. A positive integer.
 max_fan_out: 4
 
+# Start of the title of the coordination session /gu-wtf-implement runs in,
+# followed by the plan's name. Quote it to keep a trailing space.
+implement_title_prefix: "implementation - "
+
 # Whether the SessionStart hook tells Claude to run /gu-wtf-plan first. on or off.
 # off makes the hook print nothing and exit 0, for people who start sessions
 # with /gu-wtf-plan themselves and do not want the reminder in every session.
