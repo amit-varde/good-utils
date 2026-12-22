@@ -13,6 +13,7 @@
 #   value, a list item under a scalar. Allowed keys: work_root, worktrees_dir,
 #   home_markers (the only list), default_remote, fetch_timeout_seconds,
 #   max_fan_out (both positive integers), session_start_hint (on or off),
+#   implement_title_prefix (text),
 #   statusline_bar_width (a positive integer, at most 40) and
 #   app_branch_suffix_regex (a valid extended regular expression).
 #
@@ -42,10 +43,10 @@
 #              an edited file takes effect on the next call.
 # -----------------------------------------------------------------------------
 
-# The nine keys and their shape: S is a scalar, L is a list.
+# The ten keys and their shape: S is a scalar, L is a list.
 _wtf_conf_kind() { # KEY: set _WTF_KIND to S or L; return 1 for an unknown key
   case "${1-}" in
-    work_root|worktrees_dir|default_remote|fetch_timeout_seconds|app_branch_suffix_regex|max_fan_out|session_start_hint|statusline_bar_width)
+    work_root|worktrees_dir|default_remote|fetch_timeout_seconds|app_branch_suffix_regex|max_fan_out|session_start_hint|statusline_bar_width|implement_title_prefix)
       _WTF_KIND=S ;;
     home_markers) _WTF_KIND=L ;;
     *) _WTF_KIND=""; return 1 ;;
