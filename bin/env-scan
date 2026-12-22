@@ -40,7 +40,8 @@
 #   2 - Bad usage, no repo to scan (not inside a git repository, and neither
 #       --repo nor $BU given), or a blocklist that cannot be used: unreadable,
 #       or a term that is not a valid regex. Nothing is scanned then, whatever
-#       --only or --skip says
+#       --only or --skip says. Also 2 when the scan could not read every file it
+#       listed (no temporary directory, an unreadable file): never "clean"
 #
 # USAGE:
 #   env-scan                         # everything git would commit
@@ -109,16 +110,75 @@ BLOCKLIST="$(blocklist_file)"
 BL="$(blocklist_pattern)" || exit 2   # fail closed; it has said why
 
 cd "$TARGET" || { err "Cannot enter $TARGET"; exit 2; }
+
+# Scratch space for the file lists. If it cannot be made the scan cannot be trusted
+# (bash itself needs a temporary file for a here-document), so refuse rather than
+# report "clean (0 files)".
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/env-scan.XXXXXX" 2>/dev/null)" \
+    || { err "Cannot create a temporary directory (TMPDIR=${TMPDIR:-/tmp}); nothing was scanned"; exit 2; }
+trap 'rm -rf "$WORK"' EXIT
+incomplete() { err "$1; the scan is incomplete, so nothing is reported clean"; exit 2; }
+
 # The files to look at: what git would commit, else everything.
 if git rev-parse --git-dir >/dev/null 2>&1; then
-    if [ "$STAGED" -eq 1 ]; then FILES="$(git diff --cached --name-only --diff-filter=ACMR)"
-    else FILES="$(git ls-files -co --exclude-standard)"; fi
+    if [ "$STAGED" -eq 1 ]; then
+        git diff --cached --name-only --diff-filter=ACMR > "$WORK/listed" || incomplete "git could not list the staged files"
+    else
+        git ls-files -co --exclude-standard > "$WORK/listed" || incomplete "git could not list the files"
+    fi
 else
     [ "$STAGED" -eq 0 ] || { err "--staged needs a git repository"; exit 2; }
-    FILES="$(find . -type f -not -path './.git/*' | sed 's#^\./##')"
+    { find . -type f -not -path './.git/*' | sed 's#^\./##'; } > "$WORK/listed" || incomplete "find could not list the files"
 fi
 
-NFILES=0; NFIND=0
+# Candidates: listed regular files that are not excluded. A listed path that is not a
+# file (deleted in the work tree, a submodule) has nothing to read and is skipped.
+: > "$WORK/candidates"
+while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$f" ] || continue
+    case "$f" in
+        ssh/config.d/*.conf|.blocklist.local|blocklist.example|bin/env-scan|lib/scan-patterns.bash|scripts/lib.sh) continue ;;
+    esac
+    printf '%s\n' "$f" >> "$WORK/candidates"
+done < "$WORK/listed"
+[ -r "$WORK/candidates" ] || incomplete "cannot read the file list"
+
+# batch OUT NULLIST GREP-ARGS...: run grep once over every file in NULLIST (a few
+# processes for a large tree, not one per file) and write the names it prints to OUT.
+# grep status 1 (no match) is fine; 2 (a file could not be read) is not.
+batch() {
+    local out="$1" list="$2"; shift 2
+    : > "$out"
+    [ -s "$list" ] || return 0
+    xargs -0 sh -c 'rc=0; grep "$@" || rc=$?; [ "$rc" -le 1 ]' _ "$@" < "$list" > "$out" 2> "$WORK/grep.err" \
+        || incomplete "cannot read every file listed"
+}
+tr '\n' '\0' < "$WORK/candidates" > "$WORK/candidates0"
+# Text files only: binary and empty files are skipped, as before.
+batch "$WORK/text" "$WORK/candidates0" -Il -e . --
+
+# One search per pattern over all text files; the per-line checks below then run only
+# on files that matched. The matching files are the same ones the per-line checks find.
+tr '\n' '\0' < "$WORK/text" > "$WORK/text0"
+: > "$WORK/matched"
+search() { # category REGEX [-i]
+    want "$1" || return 0
+    batch "$WORK/m.$1" "$WORK/text0" -lIE ${3:+-i} -e "$2" --
+    cat "$WORK/m.$1" >> "$WORK/matched"
+}
+search secret    "$SECRET_RE"
+search assign    "$ASSIGN_STRICT_RE" -i
+search abs-path  "$PATH_RE"
+search email     "$EMAIL_RE"
+[ -z "$BL" ] || search blocklist "$BL" -i
+# The text files that matched anything, in the order git listed them.
+: > "$WORK/hits"
+if [ -s "$WORK/matched" ] && [ -s "$WORK/text" ]; then
+    grep -Fx -f "$WORK/matched" "$WORK/text" > "$WORK/hits"
+    [ $? -le 1 ] || incomplete "cannot select the files that matched"
+fi
+
+NFILES=$(grep -c . "$WORK/text") || NFILES=0; NFIND=0
 hit() { # category file line
     want "$1" || return 0
     NFIND=$((NFIND + 1))
@@ -147,13 +207,9 @@ scan_re() {
     done < <(grep -InE ${ci:+-i} -e "$re" -- "$f" 2>/dev/null)
 }
 
+NREAD=0
 while IFS= read -r f; do
-    [ -n "$f" ] && [ -f "$f" ] || continue
-    case "$f" in
-        ssh/config.d/*.conf|.blocklist.local|blocklist.example|bin/env-scan|lib/scan-patterns.bash|scripts/lib.sh) continue ;;
-    esac
-    grep -Iq . "$f" 2>/dev/null || continue            # binary or empty
-    NFILES=$((NFILES + 1))
+    NREAD=$((NREAD + 1))
     # A public-key comment is a label (often user@host), not an account email.
     pubkey=0
     head -n 1 "$f" | grep -E '^(ssh-(ed25519|rsa)|ecdsa-sha2-|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-)[[:space:]]' >/dev/null && pubkey=1
@@ -164,7 +220,8 @@ while IFS= read -r f; do
         scan_re "$f" email "$EMAIL_RE" "" "$EMAIL_OK_RE"
         [ -z "$BL" ] || scan_re "$f" blocklist "$BL" -i
     fi
-done <<< "$FILES"
+done < "$WORK/hits"
+[ "$NREAD" -eq "$(grep -c . "$WORK/hits")" ] || incomplete "read $NREAD of the matching files"
 
 # Say when a whole category was skipped, on BOTH paths. This used to be
 # appended to the clean line alone, so a run that reported findings looked like

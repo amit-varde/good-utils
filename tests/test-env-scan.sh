@@ -118,6 +118,55 @@ check "stops the release"      '[ "$rc" -eq 1 ] && contains "$out" "DIED:" && ! 
 check "never prints a term"    '! contains "$out" "zzbadterm" && ! contains "$out" "zzgoodterm"'
 rm "$SRC/.blocklist.local" "$SRC/probe.txt"
 
+# One planted leak per category. Each is built from parts so this file holds nothing
+# the scanner would report. A batched scan that dropped a category would pass the
+# tests above and fail here.
+echo "one planted leak per category"
+KEYID="AK""IA"; KEYTAIL="ABCDEFGHIJKLMNOP"
+plant() { # CATEGORY LINE: a file holding only LINE, scanned for CATEGORY alone
+    printf '%s\n' "$2" > "$SRC/leak.txt"
+    out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only "$1" 2>&1)"; rc=$?
+}
+plant secret "$KEYID$KEYTAIL"
+check "secret is found"    '[ "$rc" -eq 1 ] && contains "$out" "[secret] leak.txt:1"'
+plant assign "pass""word = \"abc123def456\""
+check "assign is found"    '[ "$rc" -eq 1 ] && contains "$out" "[assign] leak.txt:1"'
+plant abs-path "$REAL/file"
+check "abs-path is found"  '[ "$rc" -eq 1 ] && contains "$out" "[abs-path] leak.txt:1"'
+plant email "someone@corp""example.io"
+check "email is found"     '[ "$rc" -eq 1 ] && contains "$out" "[email] leak.txt:1"'
+printf 'zzgoodterm\n' > "$SRC/.blocklist.local"
+plant blocklist "holds ZZGOODTERM here"
+check "blocklist is found (case-insensitive)" '[ "$rc" -eq 1 ] && contains "$out" "[blocklist] leak.txt:1"'
+rm "$SRC/.blocklist.local"
+printf 'password = "abc123def456" # env-scan:ignore\n' > "$SRC/leak.txt"
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --only assign 2>&1)"; rc=$?
+check "the ignore marker still silences a line" '[ "$rc" -eq 0 ]'
+printf '%s\n%s\n' "$KEYID$KEYTAIL" "$REAL" > "$SRC/leak.txt"
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --skip abs-path 2>&1)"; rc=$?
+check "--skip hides one category, not the other" '[ "$rc" -eq 1 ] && contains "$out" "[secret] leak.txt:1" && ! contains "$out" "[abs-path]"'
+# --staged scans the index, so a leak that is only in the work tree is not seen.
+git -C "$SRC" add -A >/dev/null 2>&1
+git -C "$SRC" reset -q leak.txt
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --staged 2>&1)"; rc=$?
+check "--staged ignores an unstaged leak" '[ "$rc" -eq 0 ]'
+git -C "$SRC" add leak.txt
+out="$(env BU="$SRC" bash "$SRC/bin/env-scan" --staged 2>&1)"; rc=$?
+check "--staged finds a staged leak"     '[ "$rc" -eq 1 ] && contains "$out" "[secret] leak.txt:1"'
+git -C "$SRC" reset -q leak.txt
+
+# A scan that could not read what it listed must fail, never print "clean (0 files)".
+echo "a scan that cannot read its file list"
+rm "$SRC/leak.txt"
+out="$(env BU="$SRC" TMPDIR="$T/no-such-dir" bash "$SRC/bin/env-scan" 2>&1)"; rc=$?
+check "no temp dir: exit 2, not clean" '[ "$rc" -eq 2 ] && ! contains "$out" "clean ("'
+if [ "$(id -u)" -ne 0 ]; then
+    printf 'plain text\n' > "$SRC/unreadable.txt"; chmod 000 "$SRC/unreadable.txt"
+    out="$(env BU="$SRC" bash "$SRC/bin/env-scan" 2>&1)"; rc=$?
+    check "an unreadable file: exit 2, not clean" '[ "$rc" -eq 2 ] && ! contains "$out" "clean ("'
+    chmod 600 "$SRC/unreadable.txt"; rm "$SRC/unreadable.txt"
+fi
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
