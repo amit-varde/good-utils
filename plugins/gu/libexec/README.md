@@ -46,7 +46,7 @@ run it, the output stays plain `|` rows. `GU_COLOR=always|never` or `NO_COLOR=1`
 | /gu-git-dev | branch, version and release workflow for a product repo and the submodules its `workspace.yaml` lists | `dev` |
 | /gu-git-pins | audit a repo's submodule pointers: pinned or tracking, and pushed | `pins` |
 | /my-claude-spend (a command, not a skill) | estimated cost per session, as a tree | `spend` |
-| /gu-wtf-plan, /gu-wtf-ask, /gu-wtf-spawn, /gu-wtf-close, /gu-claude-statusline | one name for a session, its worktree and its branch; child sessions; close; a status line | none: they run `scripts/` and `bin/spawn` |
+| /gu-wtf-plan, /gu-wtf-ask, /gu-wtf-spawn, /gu-wtf-close, /gu-wtf-implement, /gu-claude-statusline | one name for a session, its worktree and its branch; child sessions; close; implement a plan; a status line | none: they run `scripts/` and `bin/spawn` |
 | /gu-claude-wizard | write an interactive bash script for the steps only a person can do (credentials, CI secrets, dashboards) | none |
 | /gu-claude-surface-for-decisions | turn every open question in the work into a clickable choice with a recommendation | none |
 

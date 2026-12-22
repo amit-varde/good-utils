@@ -54,8 +54,8 @@ from a checkout run `./setup.sh --upgrade`, adding `--from github` if you added 
 The plugin is named `gu` (shown as "good-utils"). Every skill is named `gu-<category>-<function>` and you type
 it as it is, for example `/gu-git-status` (the full id `gu:gu-git-status` works too). While the plugin is enabled,
 the `gu` command is on the PATH of Claude's Bash tool.
-The session skills (`/gu-wtf-plan`, `/gu-wtf-ask`, `/gu-wtf-spawn`, `/gu-wtf-close` and
-`/gu-claude-statusline`) are part of the same plugin.
+The session skills (`/gu-wtf-plan`, `/gu-wtf-ask`, `/gu-wtf-spawn`, `/gu-wtf-close`,
+`/gu-wtf-implement` and `/gu-claude-statusline`) are part of the same plugin.
 
 From a checkout, to try a change before it is merged, add the marketplace by its **full path** (a relative
 `./` depends on where you happen to be):
@@ -156,6 +156,7 @@ The [plugin README](plugins/gu/README.md#session-skills) and the [guide](docs/wt
 | `gu-wtf-ask` | Starts a child session cut from this branch's tip; it commits and never pushes |
 | `gu-wtf-spawn` | Starts an independent session in its own worktree, from the default branch |
 | `gu-wtf-close` | Archives a finished session and, after one question, removes its worktree and branch |
+| `gu-wtf-implement` | Implements a plan document with parallel sessions and subagents, showing steps, time and estimated cost |
 | `gu-claude-statusline` | Adds a Claude Code status line (model, session cost, context bar, time, 5-hour limit), after a question; with a status line of your own it offers to compose, replace or keep (`/gu-claude-statusline`) |
 
 ### Session cost

@@ -108,6 +108,7 @@ GitHub object or account), `wtf` (a session, its worktree and branch) and `claud
 | `/gu:ask` | `/gu-wtf-ask` |
 | `/gu:spawn` | `/gu-wtf-spawn` |
 | `/gu:close` | `/gu-wtf-close` |
+| (new) | `/gu-wtf-implement` |
 | `/gu:statusline` | `/gu-claude-statusline` |
 | `/gu:surface-for-decisions` | `/gu-claude-surface-for-decisions` |
 | `/gu:wizard` | `/gu-claude-wizard` |
