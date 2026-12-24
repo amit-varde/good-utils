@@ -131,6 +131,7 @@ fresh() {
   git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
   : > "$T/gh.calls"; : > "$T/gh/runs"; : > "$T/gh/releases"; : > "$T/gh/fail"; : > "$T/gh/suites"
   rm -f "$T/gh/runs.next"      # no scripted transition unless a check queues one
+  rm -f "$T/gh/no-merge-run" "$T/gh/pr-run" "$T/gh/main-moves"
   rm -f "$T/gh/publish-run" "$T/gh/drafts"
   : > "$T/gh/prs"      # reset like the rest: a section must say what merged
   : > "$T/gh/open"; : > "$T/gh/created"

@@ -128,6 +128,15 @@ release:
   # completed, successful run for the exact commit being tagged.
   workflow: ci
 
+  # After the release pull request is merged, accept that pull request's green
+  # run of release.workflow when the merge commit's tree is identical to the
+  # pull request head's tree. The files being tagged are then the files CI
+  # already passed. Off by default: a merge commit is a new commit, and a
+  # repository that wants the run on main still gets it. A different tree, a
+  # red pull-request run, or this key left false still waits for the run on
+  # the default branch.
+  ci_reuse_pr_run: true
+
   # How long the ci gate waits for a run of that workflow that is queued or
   # still going before it refuses, and how often it asks GitHub, in seconds.
   # The wait is ON by default because CI is the one gate a developer cannot
