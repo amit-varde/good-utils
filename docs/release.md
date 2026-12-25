@@ -38,6 +38,7 @@ in `release.yaml` of that fork.
 |---|---|
 | `release_dirs`, `release_schema`, `release_backend` | what is released, how a version is chosen, and which tools do it (below) |
 | `release.workflow`, `ci_wait_seconds`, `ci_poll_seconds` | the CI workflow that gates a tag, and how long to wait for it |
+| `release.ci_reuse_pr_run` | after the release pull request merges, accept that pull request's green run when the merge commit's tree matches the pull request head. Default false; this repo sets true |
 | `release.draft`, `prerelease`, `notes_from` | how the GitHub release is created and where its notes come from |
 | `release.version_file` | a file that holds the version and nothing else, rewritten in the release pull request |
 | `release.version_json` | a JSON file with exactly one line that sets `"version"`; only that value changes |
@@ -226,7 +227,7 @@ everything else that is wrong.
 | scan | `bin/env-scan` clean | This repo is public. **There is no flag that skips this one** |
 | lint | `bash -n` and `shellcheck --severity=error` over `scripts/shell-files.sh` | Cheap, and it catches a break in the working tree that a CI run from an hour ago never saw |
 | gate guards | the scripts under `release.guards` (none by default) | The guards on the two gates above: without them a lint gate can go green while checking nothing |
-| ci | A completed, successful run of `release.workflow` for **the exact commit being tagged** — any of its runs, where it has several. A run that is queued or still going is **waited out**, for up to `release.ci_wait_seconds` (30 minutes) | CI is the test gate. It runs the suite on Linux *and* macOS, and a CI verdict binds the commit; a local run only binds your working tree on one OS |
+| ci | A completed, successful run of `release.workflow` for **the exact commit being tagged** — any of its runs, where it has several. A run that is queued or still going is **waited out**, for up to `release.ci_wait_seconds` (30 minutes). With `release.ci_reuse_pr_run` true, the merge commit may instead take the release pull request's green run when the two trees are identical | CI is the test gate. It runs the suite on Linux *and* macOS, and a CI verdict binds the commit; a local run only binds your working tree on one OS |
 | readme | `gu readme` over `<last tag>..origin/main` | The README rule in `plugins/gu/libexec/CONVENTIONS.md`. **Advisory**: it reports and asks, and a docs heuristic can never block a release |
 
 Untracked paths listed under `release.aside` are the exception. They are local
@@ -276,6 +277,16 @@ whether **this commit** passed, so among its runs it prefers, in order:
 So a cancelled dispatch after a green push run no longer refuses a commit the
 suite has passed. Nothing is hidden: when a commit has more than one run, the
 gate prints every one of them, newest first, above its verdict.
+
+### The release pull request run, when the trees match
+
+The tag is cut from the merge commit, which is a new commit, so CI on `main`
+starts again after the merge. When `release.ci_reuse_pr_run` is true, the gate
+accepts the release pull request's green run of `release.workflow` if the merge
+commit's tree is the same as the pull request head's tree: the files being
+tagged are the files that run already passed. It prints that run's URL and
+records it in the release log. A different tree, a red pull request run, or
+the key left false still waits for the run on the default branch.
 
 | You want | Pass |
 |---|---|
@@ -444,7 +455,7 @@ jobs each run one command of
 
 | Job | What it does | Token and permission |
 |---|---|---|
-| `check` | The tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file`, `release.version_json` and every `release.version_json_extra` file hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
+| `check` | The tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file`, `release.version_json` and every `release.version_json_extra` file hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. With `release.ci_reuse_pr_run` true, a merge commit whose tree matches the release pull request head may take that pull request's green run. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
 | `release` | Builds the tarball, creates a **draft** release with the changelog section as its notes, attaches the four assets and publishes it. `release.draft` leaves it a draft; `release.prerelease` marks it | the workflow's token, `contents: write` |
 | `formula` | Downloads the published tarball, renders the formula with its checksum and opens the pull request `gu X.Y.Z` in `release.tap`, from the branch `gu-X.Y.Z`. **It never writes to the tap's `main`**: you merge the pull request. A draft or a prerelease gets none | `TAP_TOKEN`, a repository secret, in this step only |
 

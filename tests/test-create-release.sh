@@ -1235,6 +1235,43 @@ with_workflow ../ci.yml
 out="$(rel $FAST --allow-push)"; rc=$?
 check "and a path is not a workflow name" '[ "$rc" -ne 0 ] && contains "$out" "file name in .github/workflows/" && [ -z "$(remote_tags)$(local_tags)" ]'
 
+echo "ci_reuse_pr_run: the release pull request run can gate the merge commit"
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+: > "$T/gh/no-merge-run"
+printf 'success\n' > "$T/gh/pr-run"
+out="$(rel $FAST --allow-push)"; rc=$?
+check "identical trees and a green PR run: the release proceeds" \
+      '[ "$rc" -eq 0 ] && contains "$out" "same tree as" && [ "$(remote_tags)" = "v0.1.0 " ]'
+check "and the accepted run is in the release log" \
+      'grep -q "CI reuse PR #" "$RELEASE_LOG"'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+: > "$T/gh/no-merge-run"
+printf 'success\n' > "$T/gh/pr-run"
+: > "$T/gh/main-moves"
+out="$(rel $FAST --allow-push)"; rc=$?
+check "a different tree does not take the PR run" \
+      '[ "$rc" -ne 0 ] && ! contains "$out" "same tree as" && [ -z "$(remote_tags)" ]'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+: > "$T/gh/no-merge-run"
+printf 'failure\n' > "$T/gh/pr-run"
+out="$(rel $FAST --allow-push)"; rc=$?
+check "a red PR run does not gate the merge" \
+      '[ "$rc" -ne 0 ] && ! contains "$out" "same tree as" && [ -z "$(remote_tags)" ]'
+
+fresh || exit 1; green
+printf '2|feat: a feature|\n' > "$T/gh/prs"
+: > "$T/gh/no-merge-run"
+printf 'success\n' > "$T/gh/pr-run"
+off="$(conf_edit reuse_off '/^  ci_reuse_pr_run:/ { print "  ci_reuse_pr_run: false"; next } { print }')"
+out="$(relc "$off" $FAST --allow-push)"; rc=$?
+check "the key off still waits for the run on main" \
+      '[ "$rc" -ne 0 ] && ! contains "$out" "same tree as" && [ -z "$(remote_tags)" ]'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -83,6 +83,7 @@ check "release.ci_wait_seconds is 0 or at least one poll" \
       '[ "$(release_conf_get release.ci_wait_seconds "$f")" -eq 0 ] ||
        [ "$(release_conf_get release.ci_wait_seconds "$f")" -ge "$(release_conf_get release.ci_poll_seconds "$f")" ]'
 check "release.draft is a boolean"     'release_conf_bool release.draft "$f" || [ $? -eq 1 ]'
+check "release.ci_reuse_pr_run is true here" 'release_conf_bool release.ci_reuse_pr_run "$f"'
 check "there is no pin section (this repo is installed, not pinned)" \
       '[ -z "$(release_conf_keys pin "$f")" ]'
 

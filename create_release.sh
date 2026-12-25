@@ -746,6 +746,74 @@ gate_tests() {
     [ "$rc" -eq 0 ] || gate_fail tests "a test failed; fix it before tagging"
 }
 
+# ci_reuse_pr_run -> 0 when release.ci_reuse_pr_run is true. Left out, it is
+# false: a merge commit is a new commit, and only a repository that opts in
+# may treat the release pull request's run as the verdict for that merge.
+ci_reuse_pr_run() {
+    local v
+    v="$(release_conf_get release.ci_reuse_pr_run)" || exit 1
+    case "$v" in
+        ''|false) return 1 ;;
+        true)     return 0 ;;
+        *) die "release.ci_reuse_pr_run must be true or false, not \"$v\"" ;;
+    esac
+}
+
+# commit_tree SHA -> the tree of that commit. The gh backend's git refuses to
+# run, so that backend asks GitHub; a git backend asks the checkout.
+commit_tree() {
+    local sha="$1" tree
+    if [ "${BACKEND_KIND:-}" = gh ]; then
+        tree="$(gh api "repos/$SLUG/commits/$sha" --jq .commit.tree.sha 2>/dev/null)" || return 1
+    else
+        tree="$(git rev-parse "$sha^{tree}" 2>/dev/null)" || return 1
+    fi
+    [ -n "$tree" ] || return 1
+    printf '%s' "$tree"
+}
+
+# ci_green_url_for SHA -> "URL<TAB>RUN-ID" of a completed successful run of
+# $WORKFLOW for that commit, any branch. Used for the release pull request's
+# run, whose head is not the default branch.
+ci_green_url_for() {
+    local sha="$1" rows status conclusion url runid tab
+    rows="$(gh run list --repo "$SLUG" --limit 100 \
+                --json workflowName,headSha,status,conclusion,url,databaseId \
+                --jq ".[] | select(.workflowName == \"$WORKFLOW\" and .headSha == \"$sha\") | [.status, (if ((.conclusion // \"\") == \"\") then \"-\" else .conclusion end), .url, .databaseId] | @tsv" 2>/dev/null)"
+    tab="$(printf '\t')"
+    while IFS="$tab" read -r status conclusion url runid; do
+        [ -n "$status" ] || continue
+        if [ "$status" = completed ] && [ "$conclusion" = success ]; then
+            printf '%s\t%s\n' "$url" "$runid"
+            return 0
+        fi
+    done <<EOF_PR_RUNS
+$rows
+EOF_PR_RUNS
+    return 1
+}
+
+# ci_try_reuse_pr_run -> 0 when the merge commit being tagged may take the
+# release pull request's green run. Needs the key on, a known pull request,
+# identical trees, and a green run for the pull request head. Anything else
+# returns 1 and the caller waits for the default-branch run as before.
+ci_try_reuse_pr_run() {
+    local head merge_tree head_tree green url runid
+    ci_reuse_pr_run || return 1
+    [ -n "${PR_NUM:-}" ] || return 1
+    head="$(gh pr view "$PR_NUM" --repo "$SLUG" --json headRefOid --jq .headRefOid 2>/dev/null)" || return 1
+    [ -n "$head" ] && [ "$head" != "$SHA" ] || return 1
+    merge_tree="$(commit_tree "$SHA")" || return 1
+    head_tree="$(commit_tree "$head")" || return 1
+    [ "$merge_tree" = "$head_tree" ] || return 1
+    green="$(ci_green_url_for "$head")" || return 1
+    url="${green%%$'\t'*}"
+    runid="${green#*$'\t'}"
+    ok "$WORKFLOW is green for the release pull request #$PR_NUM (same tree as $(printf '%.7s' "$SHA")): $url"
+    release_log "CI reuse PR #$PR_NUM run ${runid:-?} $url tree $merge_tree merge $SHA head $head"
+    return 0
+}
+
 # ci_probe -> one line, "STATE<TAB>DETAIL<TAB>URL<TAB>RUN-ID<TAB>NOTE", from a
 # single look at GitHub. STATE is the only thing gate_ci branches on:
 #   green    a completed, successful run for this exact commit
@@ -847,6 +915,9 @@ EOF_SUITES
 gate_ci() {
     local probe state detail url runid note nap left
     local waited=0 last_seen="" last_report=0 last_note=""
+    if ci_try_reuse_pr_run; then
+        return
+    fi
     while :; do
         probe="$(ci_probe)"
         IFS="$(printf '\t')" read -r state detail url runid note <<EOF_PROBE

@@ -41,7 +41,8 @@
 #   default branch is there to compare with.
 #
 # CONFIG: release.yaml: release_schema.tag_prefix, release.version_file,
-#   version_json, version_json_extra, tarball_manifest, workflow, ci_wait_seconds, ci_poll_seconds,
+#   version_json, version_json_extra, tarball_manifest, workflow, ci_reuse_pr_run,
+#   ci_wait_seconds, ci_poll_seconds,
 #   draft, prerelease, tap, tap_formula, tap_commit_name, tap_commit_email.
 #
 # EXIT CODES:
@@ -169,13 +170,53 @@ default_branch() {
     printf '%s' "$b"
 }
 
+# ci_reuse_pr_run -> 0 when release.ci_reuse_pr_run is true. Left out, false.
+ci_reuse_pr_run() {
+    local v
+    v="$(release_conf_get release.ci_reuse_pr_run)" || exit 1
+    case "$v" in
+        ''|false) return 1 ;;
+        true)     return 0 ;;
+        *) die "release.ci_reuse_pr_run must be true or false, not \"$v\"" ;;
+    esac
+}
+
+# ci_try_reuse_pr_run: if the tagged commit is a merge whose tree matches its
+# second parent, and that parent has a green run of the workflow, accept it.
+# GitHub's merge commits have the pull request head as the second parent.
+ci_try_reuse_pr_run() {
+    local head merge_tree head_tree rows status conclusion url id
+    ci_reuse_pr_run || return 1
+    head="$(git rev-parse --verify -q "$SHA^2" 2>/dev/null)" || return 1
+    merge_tree="$(git rev-parse "$SHA^{tree}" 2>/dev/null)" || return 1
+    head_tree="$(git rev-parse "$head^{tree}" 2>/dev/null)" || return 1
+    [ "$merge_tree" = "$head_tree" ] || return 1
+    rows="$(gh run list --repo "$SLUG" --commit "$head" --limit 100 \
+            --json workflowName,headSha,status,conclusion,url,databaseId \
+            --jq ".[] | select(.workflowName == \"$WORKFLOW\" and .headSha == \"$head\") | [.status, (if ((.conclusion // \"\") == \"\") then \"-\" else .conclusion end), .url, (.databaseId | tostring)] | @tsv")" \
+        || return 1
+    while IFS=$'\t' read -r status conclusion url id; do
+        [ -n "$status" ] || continue
+        if [ "$status" = completed ] && [ "$conclusion" = success ]; then
+            CI_STATE=green; CI_DETAIL="pull request run, same tree"; CI_URL="$url"; CI_ID="$id"
+            return 0
+        fi
+    done <<<"$rows"
+    return 1
+}
+
 # ci_look: set CI_STATE (green, red, pending, none or unknown), CI_DETAIL,
 # CI_URL and CI_ID from the runs of the workflow that the push of this commit to
 # the default branch started. A green run answers whatever came after it: same
 # commit, same tree. A run still going is worth more than a red one.
+# When release.ci_reuse_pr_run is true, a merge commit whose tree matches the
+# release pull request head may take that pull request's green run instead.
 ci_look() {
     local rows status conclusion url id
     CI_STATE=none; CI_DETAIL="not listed yet"; CI_URL=""; CI_ID=""
+    if ci_try_reuse_pr_run; then
+        return 0
+    fi
     if ! rows="$(gh run list --repo "$SLUG" --commit "$SHA" --limit 100 \
             --json workflowName,headBranch,event,status,conclusion,url,databaseId \
             --jq ".[] | select(.workflowName == \"$WORKFLOW\" and .headBranch == \"$DEF\" and .event == \"push\") | [.status, (if ((.conclusion // \"\") == \"\") then \"-\" else .conclusion end), .url, (.databaseId | tostring)] | @tsv")"; then

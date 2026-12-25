@@ -87,6 +87,7 @@ case "${1:-}" in
         r="${ep##*/commits/}"
         c="$(og rev-parse "$r^{commit}" 2>/dev/null)" || notfound
         case "$jq" in
+          *commit.tree.sha*|*tree.sha*) og rev-parse "$c^{tree}" ;;
           *committer.date*) og log -1 --format=%cs "$c" ;;
           *author.name*)
             ident="GitHub <noreply@github.com>"
@@ -156,6 +157,13 @@ case "${1:-}" in
             fi
             if [ -f "$D/checks.next" ]; then mv -f "$D/checks.next" "$D/checks"; fi
             ;;
+          *headRefOid*)
+            origin="${RELEASE_ORIGIN:-}"
+            [ -n "$origin" ] || exit 1
+            branch="$("$G" --git-dir="$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -1)"
+            [ -n "$branch" ] || exit 1
+            "$G" --git-dir="$origin" rev-parse "refs/heads/$branch"
+            ;;
           *)
             n="$(pr_num "$@")"
             [ -n "$n" ] || exit 1
@@ -207,10 +215,19 @@ case "${1:-}" in
         "$G" -C "$wt" checkout -q main
         branch="$("$G" -C "$wt" for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/*' | head -1)"
         [ -n "$branch" ] || { echo "fake gh: no release branch on origin" >&2; rm -rf "$wt"; exit 1; }
+        if [ -f "$D/main-moves" ]; then
+          printf 'main moved\n' > "$wt/MAIN_MOVED"
+          "$G" -C "$wt" add MAIN_MOVED
+          "$G" -C "$wt" -c user.name=GitHub -c user.email=noreply@github.com commit -q -m "main moved"
+        fi
         GIT_EDITOR=true "$G" -C "$wt" merge -q --no-ff "$branch" -m "Merge pull request #$n"
         "$G" -C "$wt" push -q origin HEAD:main
         sha="$("$G" -C "$wt" rev-parse HEAD)"
-        printf 'ci\t%s\tcompleted\tsuccess\thttps://example.invalid/run/merged\n' "$sha" >> "$D/runs"
+        prsha="$("$G" -C "$wt" rev-parse "$branch")"
+        if [ -s "$D/pr-run" ]; then
+          printf 'ci\t%s\tcompleted\t%s\thttps://example.invalid/run/pr\n' "$prsha" "$(cat "$D/pr-run")" >> "$D/runs"
+        fi
+        [ -f "$D/no-merge-run" ] || printf 'ci\t%s\tcompleted\tsuccess\thttps://example.invalid/run/merged\n' "$sha" >> "$D/runs"
         rm -rf "$wt"
         if [ -f "$D/open" ]; then
           awk -F'|' -v n="$n" '$1 != n' "$D/open" > "$D/open.tmp" && mv "$D/open.tmp" "$D/open"

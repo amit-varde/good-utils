@@ -222,6 +222,56 @@ pub check --wait-ci=2
 check "but not beyond the budget" '[ "$rc" -eq 1 ] && has "$out" "after 2s"'
 unset RELEASE_CONF
 
+# A merge commit whose tree matches the release pull request head may take
+# that pull request's green run when release.ci_reuse_pr_run is true.
+echo "== merge commit reuses the pull request run =="
+restore
+( cd "$WORK" && git branch -D release/v0.1.0 >/dev/null 2>&1 || true
+  git checkout -q -b release/v0.1.0 \
+  && printf 'reuse\n' > REUSE && git add REUSE && git commit -q -m "Release $TAG" \
+  && git checkout -q main \
+  && git merge -q --no-ff release/v0.1.0 -m "Merge pull request #1" \
+  && git push -q origin main release/v0.1.0 \
+  && git tag -f -a "$TAG" -m "$TAG" && git push -q -f origin "$TAG" && git fetch -q origin )
+MERGE_SHA="$(git -C "$WORK" rev-parse HEAD)"
+PR_SHA="$(git -C "$WORK" rev-parse release/v0.1.0)"
+reset_gh
+printf '[{"workflowName":"ci","headSha":"%s","headBranch":"release/v0.1.0","event":"pull_request","status":"completed","conclusion":"success","url":"https://example.invalid/run/pr","databaseId":11}]' "$PR_SHA" > "$FAKE_GH/runs.json"
+SHA="$MERGE_SHA"
+pub check --wait-ci=0
+check "identical trees: the pull request run is enough" \
+  '[ "$rc" -eq 0 ] && has "$out" "ci is green" && has "$out" "example.invalid/run/pr"'
+
+( cd "$WORK" && sed 's/^  ci_reuse_pr_run: .*/  ci_reuse_pr_run: false/' release.yaml > "$T/noreuse.yaml" )
+export RELEASE_CONF="$T/noreuse.yaml"
+pub check --wait-ci=0
+check "the key off still wants the run on main" '[ "$rc" -eq 1 ] && has "$out" "no green"'
+unset RELEASE_CONF
+
+printf '[{"workflowName":"ci","headSha":"%s","headBranch":"release/v0.1.0","event":"pull_request","status":"completed","conclusion":"failure","url":"https://example.invalid/run/pr","databaseId":11}]' "$PR_SHA" > "$FAKE_GH/runs.json"
+pub check --wait-ci=0
+check "a red pull request run does not count" '[ "$rc" -eq 1 ] && has "$out" "no green"'
+
+restore
+( cd "$WORK" && git branch -D release/v0.1.0 >/dev/null 2>&1 || true
+  git checkout -q -b release/v0.1.0 \
+  && printf 'reuse\n' > REUSE && git add REUSE && git commit -q -m "Release $TAG" \
+  && git checkout -q main \
+  && printf 'moved\n' > MAIN_MOVED && git add MAIN_MOVED && git commit -q -m "main moved" \
+  && git merge -q --no-ff release/v0.1.0 -m "Merge pull request #2" \
+  && git push -q -f origin main release/v0.1.0 \
+  && git tag -f -a "$TAG" -m "$TAG" && git push -q -f origin "$TAG" && git fetch -q origin )
+MERGE_SHA="$(git -C "$WORK" rev-parse HEAD)"
+PR_SHA="$(git -C "$WORK" rev-parse release/v0.1.0)"
+SHA="$MERGE_SHA"
+printf '[{"workflowName":"ci","headSha":"%s","headBranch":"release/v0.1.0","event":"pull_request","status":"completed","conclusion":"success","url":"https://example.invalid/run/pr","databaseId":11}]' "$PR_SHA" > "$FAKE_GH/runs.json"
+pub check --wait-ci=0
+check "a different tree does not take the pull request run" '[ "$rc" -eq 1 ] && has "$out" "no green"'
+restore
+( cd "$WORK" && git checkout -q main && git branch -D release/v0.1.0 >/dev/null 2>&1 || true
+  git push -q origin --delete release/v0.1.0 >/dev/null 2>&1 || true )
+SHA="$(git -C "$WORK" rev-parse HEAD)"
+
 # --- release -------------------------------------------------------------------
 echo "== release =="
 reset_gh
