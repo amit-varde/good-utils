@@ -396,11 +396,11 @@ files:
 
 `scripts/build-tarball.sh [--ref TAG] [--out DIR]` builds the same pair with no
 release: it reads `release.yaml`, the manifest and `release.version_file` from
-that commit, and calls the same function. CI's `cli package` job builds it,
-unpacks it on Ubuntu and macOS and runs every tool
-(`tests/test-cli-package.sh`). `tests/test-cli-manifest.sh` fails when a new
-tool, command or template is not listed, or when a listed script needs a file
-that is not.
+that commit, and calls the same function. CI builds it on Ubuntu in the
+`cli package` job, and on macOS in the tests job, then unpacks it and runs
+every tool (`tests/test-cli-package.sh`). `tests/test-cli-manifest.sh` fails
+when a new tool, command or template is not listed, or when a listed script
+needs a file that is not.
 
 ### What the installer expects of a release
 
@@ -428,7 +428,7 @@ installed and not linked. It depends on `git` and `gh`.
 
 `scripts/test-formula.sh` installs into this machine's Homebrew and uninstalls
 again; `--help` says what it changes and how it recovers from a killed run. CI's
-`homebrew formula` job runs it on Ubuntu and macOS.
+`homebrew formula` job runs it on Ubuntu, and the macOS tests job runs it there.
 
 The published copy is `Formula/gu.rb` in
 [amit-varde/homebrew-tap](https://github.com/amit-varde/homebrew-tap), and no

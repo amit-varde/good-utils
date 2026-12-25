@@ -141,12 +141,12 @@ fresh() {
     "secret and PII scan" \
     "shell syntax and shellcheck" \
     "tests (ubuntu-latest)" \
-    "tests (macos-latest)" > "$T/gh/required"
+    "tests, cli package and formula (macos-latest)" > "$T/gh/required"
   printf '%s\n' \
     "secret and PII scan	COMPLETED	SUCCESS" \
     "shell syntax and shellcheck	COMPLETED	SUCCESS" \
     "tests (ubuntu-latest)	COMPLETED	SUCCESS" \
-    "tests (macos-latest)	COMPLETED	SUCCESS" > "$T/gh/checks"
+    "tests, cli package and formula (macos-latest)	COMPLETED	SUCCESS" > "$T/gh/checks"
 }
 # push_here: commit everything in the clone and push, so it stays in sync
 push_here() { ( cd "$WORK" && git add -A && git commit -q -m "$1" && git push -q origin main ); }
