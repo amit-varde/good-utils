@@ -65,6 +65,7 @@ files:
   - tools/gh_pr_template.sh
   - tools/gh_ruleset.sh
   - gh/branchset_rules.yaml
+  - gh/release_tag_rules.yaml
   - gh/pr_templates.yaml
   - gh/pull_request_bugs_template.md
   - gh/pull_request_feature_template.md

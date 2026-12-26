@@ -15,7 +15,7 @@
 #   scripts/macos-checks.sh -h | --help
 #
 # REQUIRES: macOS, git, and what the listed checks need. For this repo:
-#   shellcheck, zsh, jq, Homebrew, the claude CLI, and python3 3.11+ with
+#   zsh, jq, shellcheck, Homebrew, the claude CLI, and python3 3.11+ with
 #   pyyaml, pytest and ruff.
 #
 # EXIT CODES:
