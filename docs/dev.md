@@ -155,5 +155,5 @@ default is the same.
 | `tests/test-gu-dev.sh` | `gu dev` and `gu pins` through `gu`: help, `--<verb>` spelling, `--dry-run` placement, the Python and pyyaml checks, a submodule audit |
 
 Run `python3 -m pytest tests/py` and `./tests/test-gu-dev.sh` from the repo root, with Python 3.11+,
-pyyaml and pytest. CI runs both on ubuntu and macOS, after `ruff check` and `ruff format --check`
-(settings in `ruff.toml`).
+pyyaml and pytest. `scripts/check-gu-python.sh` runs both, after `ruff check` and `ruff format --check`
+(settings in `ruff.toml`); CI runs it on ubuntu, and the release runs it on the releasing Mac.

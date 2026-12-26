@@ -36,6 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          RELEASE_ACTOR: ${{ github.actor }}
         run: ./scripts/publish-release.sh check "$TAG"
 
   release:

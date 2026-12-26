@@ -44,10 +44,9 @@ export RELEASE_CONF=/nonexistent/release.yaml
 source "$(dirname "${BASH_SOURCE[0]}")/fixtures/release-harness.bash"
 
 
-# CI runs this file as two jobs, so the macOS release-create work can finish
-# inside the five-job limit. Each half starts only where a fresh repo is built,
-# so the jobs share no state. No argument runs both, which is the local run and
-# the Ubuntu job.
+# The file can be run in two halves. Each half starts only where a fresh repo is
+# built, so they share no state and can run at the same time. No argument runs
+# both, which is what CI and the macOS checks of a release do.
 HALF="${1:-}"
 case "$HALF" in
   "") ;;
@@ -193,10 +192,9 @@ if run_half 1; then
   out="$(rel $FAST -n)"; rc=$?
   check "green for this commit: the gate passes" '[ "$rc" -eq 0 ] && contains "$out" "ci is green"'
 
-  # CI is the one gate nobody can fix on the spot: it is only outlasted. This
-  # repo's own runs take about twenty minutes, most of it the macOS leg queueing,
-  # so a release cut just after a merge used to refuse and charge the next attempt
-  # for the local gates again. The gate now waits that out -- but only while the
+  # CI is the one gate nobody can fix on the spot: it is only outlasted. A run
+  # can sit in a runner queue for many minutes, so a release cut just after a
+  # merge used to refuse and charge the next attempt for the local gates again. The gate now waits that out -- but only while the
   # run is UNFINISHED. The checks below pin both halves: what it waits for, and
   # what it still refuses on the first look, because a wait that could outlast a
   # red run would be --skip-ci wearing a different name.
@@ -772,6 +770,47 @@ PROBE
   check "a test does not inherit RELEASE_CONF" 'grep -qx "RELEASE_CONF=unset" "$T/gh/guard.env"'
   check "and BU names the checkout under release" 'grep -qx "BU=$WORK" "$T/gh/guard.env"'
 
+  echo "release.maintainers: only a listed login may release"
+  fresh || exit 1
+  printf '  maintainers:\n    - Release-Maintainer\n' >> "$WORK/release.yaml"
+  push_here "a maintainer list"
+  green
+  printf '2|feat: a feature|\n' > "$T/gh/prs"
+  out="$(rel $FAST -n)"; rc=$?
+  check "a listed login passes, whatever its case" '[ "$rc" -eq 0 ] && contains "$out" "is a release maintainer"'
+  printf 'someone-else\n' > "$T/gh/login"
+  out="$(rel $FAST)"; rc=$?
+  check "another login is refused"       '[ "$rc" -ne 0 ] && contains "$out" "may not release"'
+  check "and nothing was created"        '[ -z "$(local_tags)" ] && [ -z "$(remote_tags)" ] && ! called "pr create"'
+  printf 'user\n' > "$T/gh/api-fail"
+  out="$(rel $FAST)"; rc=$?
+  check "a login gh cannot tell is refused" '[ "$rc" -ne 0 ] && contains "$out" "cannot ask GitHub who you are"'
+
+  echo "release.macos_checks: the release waits for them on this machine"
+  fresh || exit 1
+  printf '#!/bin/sh\n[ ! -e "$GH_HOME/mac-fails" ]\n' > "$WORK/scripts/stub-mac-check.sh"
+  chmod +x "$WORK/scripts/stub-mac-check.sh"
+  printf '  macos_checks:\n    - scripts/stub-mac-check.sh\n' >> "$WORK/release.yaml"
+  push_here "a macOS check"
+  green
+  printf '2|feat: a feature|\n' > "$T/gh/prs"
+  printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
+  : > "$T/gh/mac-fails"
+  out="$(rel $FAST)"; rc=$?
+  check "a failing macOS check refuses the release" '[ "$rc" -ne 0 ] && contains "$out" "macOS checks did not pass"'
+  check "and nothing was created"        '[ -z "$(local_tags)" ] && ! called "pr create"'
+  out="$(rel $FAST -n)"; rc=$?
+  check "a dry run lists them and runs none" '[ "$rc" -eq 0 ] && contains "$out" "[dry-run] macOS check: scripts/stub-mac-check.sh"'
+  rm "$T/gh/mac-fails"
+  printf '#!/bin/sh\necho Linux\n' > "$T/bin/uname"
+  out="$(rel $FAST)"; rc=$?
+  check "releasing from Linux is refused" '[ "$rc" -ne 0 ] && contains "$out" "need macOS"'
+  printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"
+  out="$(rel $FAST --allow-push)"; rc=$?
+  check "passing checks let the release through" '[ "$rc" -eq 0 ] && contains "$(remote_tags)" "v"'
+  check "and the merge commit needs no second run" 'contains "$out" "carried over from"'
+  rm -f "$T/bin/uname" "$T/gh/mac-fails"
+
   echo "the lint gate is real"
   fresh || exit 1; green
   printf '2|feat: a feature|\n' > "$T/gh/prs"
@@ -878,12 +917,12 @@ PROBE
     "secret and PII scan" "COMPLETED" "SUCCESS" \
     "shell syntax and shellcheck" "COMPLETED" "SUCCESS" \
     "tests (ubuntu-latest)" "COMPLETED" "SUCCESS" \
-    "tests, cli package and formula (macos-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks.next"
+    "cli package (ubuntu-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks.next"
   printf '%s\t%s\t%s\n' \
     "secret and PII scan" "IN_PROGRESS" "-" \
     "shell syntax and shellcheck" "COMPLETED" "SUCCESS" \
     "tests (ubuntu-latest)" "COMPLETED" "SUCCESS" \
-    "tests, cli package and formula (macos-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks"
+    "cli package (ubuntu-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks"
   forget_calls
   out="$(rel_wait 60 1 -y --skip-lint --skip-readme)"; rc=$?
   check "it waits until the checks finish" \
@@ -900,7 +939,7 @@ PROBE
     "secret and PII scan" "COMPLETED" "FAILURE" \
     "shell syntax and shellcheck" "COMPLETED" "SUCCESS" \
     "tests (ubuntu-latest)" "COMPLETED" "SUCCESS" \
-    "tests, cli package and formula (macos-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks"
+    "cli package (ubuntu-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks"
   out="$(rel $FAST)"; rc=$?
   check "a failed check stops the release" \
         '[ "$rc" -ne 0 ] && contains "$out" "concluded FAILURE"'
@@ -910,7 +949,7 @@ PROBE
     "secret and PII scan" "COMPLETED" "SUCCESS" \
     "shell syntax and shellcheck" "COMPLETED" "SUCCESS" \
     "tests (ubuntu-latest)" "COMPLETED" "SUCCESS" \
-    "tests, cli package and formula (macos-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks"
+    "cli package (ubuntu-latest)" "COMPLETED" "SUCCESS" > "$T/gh/checks"
   out="$(rel $FAST)"; rc=$?
   check "a re-run merges the open pull request instead of opening another" \
         '[ "$rc" -eq 0 ] && ! called "pr create" && called "pr merge"'
@@ -922,13 +961,13 @@ PROBE
     "secret and PII scan" "COMPLETED" "SUCCESS"
     "shell syntax and shellcheck" "COMPLETED" "SUCCESS"
     "tests (ubuntu-latest)" "COMPLETED" "SUCCESS"
-    "tests, cli package and formula (macos-latest)" "COMPLETED" "SUCCESS" )
+    "cli package (ubuntu-latest)" "COMPLETED" "SUCCESS" )
 
   fresh || exit 1; green
   printf '2|feat: a feature|\n' > "$T/gh/prs"
-  printf 'plugin install (macos-latest)\n' >> "$T/gh/required"
+  printf 'plugin install (ubuntu-latest)\n' >> "$T/gh/required"
   checks_file "$T/gh/checks" "${four_green[@]}"
-  checks_file "$T/gh/checks.next" "${four_green[@]}" "plugin install (macos-latest)" "COMPLETED" "SUCCESS"
+  checks_file "$T/gh/checks.next" "${four_green[@]}" "plugin install (ubuntu-latest)" "COMPLETED" "SUCCESS"
   out="$(rel_wait 60 1 -y --skip-lint --skip-readme)"; rc=$?
   check "a required check that is not reported yet is waited for" \
         '[ "$rc" -eq 0 ] && contains "$out" "waiting for checks" && called "pr merge"'
@@ -937,11 +976,11 @@ PROBE
 
   fresh || exit 1; green
   printf '2|feat: a feature|\n' > "$T/gh/prs"
-  printf 'plugin install (macos-latest)\n' >> "$T/gh/required"
-  checks_file "$T/gh/checks" "${four_green[@]}" "plugin install (macos-latest)" "COMPLETED" "FAILURE"
+  printf 'plugin install (ubuntu-latest)\n' >> "$T/gh/required"
+  checks_file "$T/gh/checks" "${four_green[@]}" "plugin install (ubuntu-latest)" "COMPLETED" "FAILURE"
   out="$(rel $FAST)"; rc=$?
   check "a failed required check beyond the first four stops the release" \
-        '[ "$rc" -ne 0 ] && contains "$out" "plugin install (macos-latest) concluded FAILURE" && ! called "pr merge"'
+        '[ "$rc" -ne 0 ] && contains "$out" "plugin install (ubuntu-latest) concluded FAILURE" && ! called "pr merge"'
 
   fresh || exit 1; green
   printf '2|feat: a feature|\n' > "$T/gh/prs"

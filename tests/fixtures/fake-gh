@@ -54,6 +54,11 @@ case "${1:-}" in
     if [ -s "$D/api-fail" ] && case "$method $ep" in *"$(cat "$D/api-fail")"*) true ;; *) false ;; esac; then
       echo "gh: Validation Failed (HTTP 422)" >&2; exit 1
     fi
+    # Who is asking, for release.maintainers. $D/login overrides it.
+    if [ "$ep" = user ]; then
+      if [ -s "$D/login" ]; then cat "$D/login"; else echo release-maintainer; fi
+      exit 0
+    fi
     case "$ep" in repos/*/*/*) ;; repos/*/*) printf 'main\n'; exit 0 ;; esac
     case "$method $ep" in
       "GET repos/"*/commits/*/check-suites)
@@ -153,7 +158,7 @@ case "${1:-}" in
                 "secret and PII scan	COMPLETED	SUCCESS" \
                 "shell syntax and shellcheck	COMPLETED	SUCCESS" \
                 "tests (ubuntu-latest)	COMPLETED	SUCCESS" \
-                "tests (macos-latest)	COMPLETED	SUCCESS"
+                "cli package (ubuntu-latest)	COMPLETED	SUCCESS"
             fi
             if [ -f "$D/checks.next" ]; then mv -f "$D/checks.next" "$D/checks"; fi
             ;;
