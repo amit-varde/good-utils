@@ -151,16 +151,15 @@ default_branch:
   # Actions API, which does key on the workflow name. Two different lookups,
   # two different names - do NOT "keep them in step".
   #
-  # These are the `name:` of each job in ci.yml, with the test matrix expanded.
-  # Renaming a job, or changing the matrix os list, renames its check and
-  # breaks this rule until the name here follows. tests/test-yaml-subset.sh
-  # expands ci.yml's job names and compares, so the drift fails there rather
-  # than on a pull request that can never merge.
+  # These are the `name:` of each job in ci.yml that this ruleset requires.
+  # Renaming a job renames its check and breaks this rule until the name here
+  # follows. tests/test-gh-ruleset.sh expands ci.yml's job names and compares,
+  # and refuses a required job that does not run on pull requests,
+  # so the drift fails there rather than on a pull request that can never merge.
   status_checks:
     - secret and PII scan
     - shell syntax and shellcheck
     - tests (ubuntu-latest)
-    - tests (macos-latest)
   # Off: on a repo with few merges a day it only forces reruns. Turn it on if
   # semantic merge conflicts start landing on main.
   status_checks_strict: false
@@ -182,10 +181,13 @@ default_branch:
 # The checks count only when GitHub Actions reports them
 # (status_checks_integration_id below).
 #
-# These are job names from .github/workflows/ci.yml with the matrix expanded:
-# renaming a job or changing the os list must be followed here, or no pull
-# request can merge. A job GitHub cannot find a runner for is reported as
-# cancelled, which blocks the merge until it is re-run.
+# No macOS check is listed: CI runs on Linux only (see the top of ci.yml).
+#
+# These are job names from .github/workflows/ci.yml, with the plugin matrix
+# expanded: renaming a job must be followed here, or no pull request can merge.
+# A job GitHub cannot find a runner for is reported as cancelled, which blocks
+# the merge until it is re-run. Applying this file is a separate step from
+# merging the pull request that changes it.
 required_ci:
   description: 'Every CI job passes before anything reaches the default branch'
   target: branch
@@ -198,19 +200,12 @@ required_ci:
     - secret and PII scan
     - shell syntax and shellcheck
     - tests (ubuntu-latest)
-    - tests (macos-latest)
     - plugin install (ubuntu-latest)
-    - plugin install (macos-latest)
     - cli package (ubuntu-latest)
-    - cli package (macos-latest)
     - homebrew formula (ubuntu-latest)
-    - homebrew formula (macos-latest)
     - release create (ubuntu-latest)
-    - release create (macos-latest)
     - release backends (ubuntu-latest)
-    - release backends (macos-latest)
     - release publish (ubuntu-latest)
-    - release publish (macos-latest)
   # Off, as above: a branch need not be up to date with the trunk to merge.
   status_checks_strict: false
   bypass_actors:

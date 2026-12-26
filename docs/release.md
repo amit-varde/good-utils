@@ -38,13 +38,15 @@ in `release.yaml` of that fork.
 |---|---|
 | `release_dirs`, `release_schema`, `release_backend` | what is released, how a version is chosen, and which tools do it (below) |
 | `release.workflow`, `ci_wait_seconds`, `ci_poll_seconds` | the CI workflow that gates a tag, and how long to wait for it |
-| `release.ci_reuse_pr_run` | after the release pull request merges, accept that pull request's green run when the merge commit's tree matches the pull request head. Default false; this repo sets true |
+| `release.ci_reuse_pr_run` | after the release pull request merges, accept that pull request's green run when the merge commit's tree matches the pull request head. Default false; this repo sets false |
 | `release.draft`, `prerelease`, `notes_from` | how the GitHub release is created and where its notes come from |
 | `release.version_file` | a file that holds the version and nothing else, rewritten in the release pull request |
 | `release.version_json` | a JSON file with exactly one line that sets `"version"`; only that value changes |
 | `release.version_json_extra` | a list of more JSON files of the same form, each rewritten and checked like `version_json`. Optional; leave it out and nothing else changes |
 | `release.aside` | untracked local paths moved out of the worktree for the run |
 | `release.guards` | scripts run before the tag as fast checks on the gates (each must exit 0) |
+| `release.maintainers` | GitHub logins that [may release](#who-may-release). Optional; leave it out to restrict nobody |
+| `release.macos_checks` | commands that must pass [on the releasing Mac](#macos-checks-on-the-releasing-mac). Optional; leave it out to run none |
 | `release.repo` | `OWNER/NAME` when `origin` is not a github.com URL |
 | `release.publish_workflow` | the file in `.github/workflows/` that [creates the GitHub release](#publishing-releaseyml). Without the key, `create_release.sh` creates it itself |
 | `release.tap`, `release.tap_formula` | the Homebrew tap that workflow opens a pull request in, and the formula file there. No `tap`, no formula |
@@ -70,6 +72,8 @@ you which of these is missing. Each is needed on the machine that runs it:
 | Requirement | Needed for | How it is checked |
 |---|---|---|
 | `git` that actually runs, or the [gh backend](#backends-which-tool-does-the-release) | every step | Preflight runs `git --version` on each path in `release_backend`, and again just before the merge and before the tag. `have git` is not enough: see below. With none running the release stops, unless you choose `--backend gh` |
+| macOS, when `release.macos_checks` is set | the [macOS checks](#macos-checks-on-the-releasing-mac), and what they need: `zsh`, `jq`, Homebrew, the `claude` CLI, and Python 3.11+ with `pyyaml`, `pytest` and `ruff` | `scripts/macos-checks.sh` refuses on another system; a check fails when its tool is missing |
+| A login in `release.maintainers`, when set | releasing at all | Preflight: `gh api user`. See [Who may release](#who-may-release) |
 | `gh`, logged in | CI status, the pull request, the merge, the GitHub release | Preflight: `gh auth status`. Only `--tag-only --skip-ci` runs without it. Log in with `gh auth login` (the `/gu-gh-login` skill walks through it) |
 | `shellcheck` | the lint gate | The gate refuses when it is missing. Install it (`brew install shellcheck`, `apt-get install shellcheck`), or `--skip-lint` on a machine that cannot have it |
 | bash 3.2 or newer | the script and `lib/*.bash` | They avoid bash 4 features because `/bin/bash` on macOS is 3.2, so no newer bash is needed on a Mac |
@@ -227,7 +231,8 @@ everything else that is wrong.
 | scan | `bin/env-scan` clean | This repo is public. **There is no flag that skips this one** |
 | lint | `bash -n` and `shellcheck --severity=error` over `scripts/shell-files.sh` | Cheap, and it catches a break in the working tree that a CI run from an hour ago never saw |
 | gate guards | the scripts under `release.guards` (none by default) | The guards on the two gates above: without them a lint gate can go green while checking nothing |
-| ci | A completed, successful run of `release.workflow` for **the exact commit being tagged** — any of its runs, where it has several. A run that is queued or still going is **waited out**, for up to `release.ci_wait_seconds` (30 minutes). With `release.ci_reuse_pr_run` true, the merge commit may instead take the release pull request's green run when the two trees are identical | CI is the test gate. It runs the suite on Linux *and* macOS, and a CI verdict binds the commit; a local run only binds your working tree on one OS |
+| ci | A completed, successful run of `release.workflow` for **the exact commit being tagged** — any of its runs, where it has several. A run that is queued or still going is **waited out**, for up to `release.ci_wait_seconds` (30 minutes). With `release.ci_reuse_pr_run` true, the merge commit may instead take the release pull request's green run when the two trees are identical | CI is the test gate for Linux, and a CI verdict binds the commit; a local run only binds your working tree |
+| macos | Every command in `release.macos_checks` passes on this machine, which must be a Mac. Runs last, and only when the gates above passed. Off when there is no list | CI does not run on macOS, so this is the only macOS test a release gets. **There is no flag that skips it** |
 | readme | `gu readme` over `<last tag>..origin/main` | The README rule in `plugins/gu/libexec/CONVENTIONS.md`. **Advisory**: it reports and asks, and a docs heuristic can never block a release |
 
 Untracked paths listed under `release.aside` are the exception. They are local
@@ -238,9 +243,9 @@ stops earlier. Any other change still has to be committed or set aside by you.
 This repo's `release.yaml` lists none: add yours to a local copy of the list
 only if you keep such paths in your checkout.
 
-`--local-tests` adds the whole of `tests/` on top. It is off by default because
-CI already ran it on both platforms for this commit, and running it here is
-slower and strictly weaker.
+`--local-tests` adds the whole of `tests/` to the guards. It is off by default
+because CI already ran it on Linux for this commit, and `release.macos_checks`
+runs it on this Mac.
 
 Every test the gate starts, guards included, runs without `RELEASE_CONF`: the
 release tests build their own config, and must not read the one being released.
@@ -252,7 +257,7 @@ that is going out ungated.
 ### Waiting for CI
 
 CI is the one gate you cannot fix, only outlast: this repo's runs take about
-twenty minutes, most of it the macOS leg sitting in a runner queue. So the `ci`
+a few minutes, and a run can also sit in a runner queue. So the `ci`
 gate **waits**, by default, for `release.ci_wait_seconds` (30 minutes), asking
 GitHub every `release.ci_poll_seconds` and printing a line a minute so a long
 wait never looks hung. Cutting a release a minute after a merge now works: the
@@ -262,6 +267,56 @@ local gates run once, and the script holds until the verdict arrives.
 run, and a commit CI has never seen, are refused on the first look, as they
 always were — time cannot change either answer. `--skip-ci` remains the only
 way past the gate, and it still prints the SHA going out ungated.
+
+### macOS checks on the releasing Mac
+
+CI runs on Linux only: pull requests and pushes to `main` never use a macOS
+runner. **The tradeoff: a change that breaks only macOS can be merged and reach
+`main`. It is caught before a release, by the person releasing, and not before.**
+
+A maintainer's Mac runs those checks. Set a new one up, then prove it works
+without releasing anything:
+
+```bash
+brew install shellcheck zsh jq
+```
+
+```bash
+python3 -m pip install "pyyaml>=6,<7" "pytest>=8" "ruff>=0.6"
+```
+
+```bash
+scripts/macos-checks.sh
+```
+
+The `claude` CLI must be on `PATH` as well; CI pins its version in
+`.github/workflows/ci.yml`.
+
+| | |
+|---|---|
+| What runs | `release.macos_checks` in [`release.yaml`](../release.yaml), one `SCRIPT [ARG...]` per line. `--list` prints it |
+| What it changes | The formula test installs into this machine's Homebrew and uninstalls again. With `--allow-upgrades`, as this repo lists it, Homebrew may upgrade `git`, `gh` or their dependencies, and that is **not** undone |
+| How it fails | Every check runs, then the failures are named. Nothing has been created at that point |
+| How it recovers | Fix and re-run. A check that passed is not run again for the same tree. `--fresh` runs everything |
+| State | `.git/gu-release/macos-passed` and one `macos-<n>.log` per check. Delete them to start over |
+| The merge commit | The tag goes on the release pull request's merge commit. The pass carries over when only `CHANGELOG.md` and the version files differ; anything else is tested again before the tag |
+| Dry run | `-n` lists the checks and runs none |
+
+### Who may release
+
+`release.maintainers` is the release group: GitHub logins, today only
+`amit-varde`. Add a login there to add a maintainer. It is enforced in three
+places, and only the last one cannot be edited away by someone with write access:
+
+| Where | Refuses | Limit |
+|---|---|---|
+| `create_release.sh` | a login not in the list, dry runs included, and a login `gh` cannot tell | a local copy of the script can be edited |
+| `release.yml` (`publish-release.sh check`) | publishing a tag pushed by anyone else | reads the list from the tagged commit; the tag itself still exists |
+| [`gh/release_tag_rules.yaml`](../gh/release_tag_rules.yaml), once applied | creating a `v*` tag at all | on a user-owned repository only the owner can be let through |
+
+A GitHub team would be the better group, and teams exist only in organizations.
+To get one, move the repository to an organization, create a team with the same
+logins, and name it as the ruleset's bypass actor; the ruleset file says how.
 
 ### More than one run for the commit
 
@@ -396,11 +451,11 @@ files:
 
 `scripts/build-tarball.sh [--ref TAG] [--out DIR]` builds the same pair with no
 release: it reads `release.yaml`, the manifest and `release.version_file` from
-that commit, and calls the same function. CI's `cli package` job builds it,
-unpacks it on Ubuntu and macOS and runs every tool
-(`tests/test-cli-package.sh`). `tests/test-cli-manifest.sh` fails when a new
-tool, command or template is not listed, or when a listed script needs a file
-that is not.
+that commit, and calls the same function. CI builds it on Ubuntu in the
+`cli package` job, and the macOS checks build it on the releasing Mac; each unpacks it and runs
+every tool (`tests/test-cli-package.sh`). `tests/test-cli-manifest.sh` fails
+when a new tool, command or template is not listed, or when a listed script
+needs a file that is not.
 
 ### What the installer expects of a release
 
@@ -428,7 +483,7 @@ installed and not linked. It depends on `git` and `gh`.
 
 `scripts/test-formula.sh` installs into this machine's Homebrew and uninstalls
 again; `--help` says what it changes and how it recovers from a killed run. CI's
-`homebrew formula` job runs it on Ubuntu and macOS.
+`homebrew formula` job runs it on Ubuntu, and the macOS checks run it on the releasing Mac.
 
 The published copy is `Formula/gu.rb` in
 [amit-varde/homebrew-tap](https://github.com/amit-varde/homebrew-tap), and no
@@ -455,7 +510,7 @@ jobs each run one command of
 
 | Job | What it does | Token and permission |
 |---|---|---|
-| `check` | The tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file`, `release.version_json` and every `release.version_json_extra` file hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. With `release.ci_reuse_pr_run` true, a merge commit whose tree matches the release pull request head may take that pull request's green run. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
+| `check` | The person who pushed the tag is in `release.maintainers`; the tag is `vX.Y.Z`, names the checked-out commit and is on the default branch; `release.version_file`, `release.version_json` and every `release.version_json_extra` file hold `X.Y.Z`; `CHANGELOG.md` has a `## vX.Y.Z` section; `release.workflow` is green for the commit. With `release.ci_reuse_pr_run` true, a merge commit whose tree matches the release pull request head may take that pull request's green run. A run still going is waited for, up to `release.ci_wait_seconds` | the workflow's token, read only |
 | `release` | Builds the tarball, creates a **draft** release with the changelog section as its notes, attaches the four assets and publishes it. `release.draft` leaves it a draft; `release.prerelease` marks it | the workflow's token, `contents: write` |
 | `formula` | Downloads the published tarball, renders the formula with its checksum and opens the pull request `gu X.Y.Z` in `release.tap`, from the branch `gu-X.Y.Z`. **It never writes to the tap's `main`**: you merge the pull request. A draft or a prerelease gets none | `TAP_TOKEN`, a repository secret, in this step only |
 
@@ -560,6 +615,7 @@ the backend is offered and again when it runs:
 | Secret scan (`bin/env-scan`) | on the checkout | on a **downloaded copy** of the commit, and on the new `CHANGELOG.md` **before it is uploaded**, so a refused scan leaves nothing on GitHub |
 | Lint (`bash -n`, `shellcheck`) | on the checkout | on the downloaded copy |
 | Gate guards (`release.guards`) | run | **skipped**: they need a checkout. CI ran the suite on this commit and the `ci` gate still requires it |
+| macOS checks (`release.macos_checks`) | run on the checkout | **refused**: they need a checkout, and they are never skipped. With the list set, release with a git backend |
 | README check (`gu readme`) | runs | **skipped** |
 | Commit identity | the local pre-commit scan | the changelog commit is made by GitHub, so it is read back and checked against `identities.yaml` with `bin/env-scan-commits`. A wrong identity stops the release before the pull request. If it **cannot be read back, the release goes on and says `commit identity NOT verified`**: CI's identity check still runs at the merge, and nothing here can prove what identity GitHub assigns to a commit made through the API |
 | Tarball (`dist/`) | `git archive` of the tag: same bytes on every machine | GitHub's tarball of the tag, repacked under the same top folder: **the same files, not the same bytes** as the git build (no directory entries, this machine's owner ids), and whole repo only. The checksum file describes the file that was built |
@@ -614,6 +670,8 @@ finish only the rest.
 | CI | A run exists but the list has not caught up | nothing | nothing: it is waited out like any unfinished run. `gh run list` is served from an index that lags a just-finished run by a minute or two, so the gate asks the commit's check suites, and an unfinished suite means CI is under way. With `--no-wait-ci` it refuses instead — and `--skip-ci` is the wrong answer here either way: the tests did run |
 | README | Never fails | nothing | answer `n` and fix the docs, or `y` to carry on |
 | Config | `release.yaml` in the old layout (a top-level `tag_prefix`, no `release_dirs`), `release_dirs` other than `"."`, or no `release_schema` `X`, `Y`, `Z` and no `--major --minor --patch` | nothing, and `release.yaml` is not edited | add the lines it prints, or pass the three flags for one run |
+| Who | A login not in `release.maintainers`, or one `gh` cannot tell | nothing | a maintainer releases, or add the login in a reviewed pull request |
+| macOS | A check in `release.macos_checks` failed, or this is not a Mac | nothing; or, at the merge commit, a merged release pull request and no tag | fix it and run again; what passed for the same tree is not repeated |
 | Version | A malformed `--version`, one with a major other than `release_schema.X`, one that is not newer than the last release, or an `X` that is not the last tag's major or one higher | nothing | pass a different `--version`, or fix `X` in `release.yaml` |
 | Notes | Empty notes, or you declined them | the notes file | edit it, re-run with `--notes-file <path>` |
 | Pull request | You declined, or `gh pr create` failed | a local `release/vX.Y.Z` branch, maybe pushed | run again. If the branch is already pushed it opens the pull request and does not commit a second changelog |

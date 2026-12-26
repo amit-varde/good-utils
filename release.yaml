@@ -135,14 +135,16 @@ release:
   # repository that wants the run on main still gets it. A different tree, a
   # red pull-request run, or this key left false still waits for the run on
   # the default branch.
-  ci_reuse_pr_run: true
+  # Off here: the tag waits for the run of the merge commit itself on the
+  # default branch.
+  ci_reuse_pr_run: false
 
   # How long the ci gate waits for a run of that workflow that is queued or
   # still going before it refuses, and how often it asks GitHub, in seconds.
   # The wait is ON by default because CI is the one gate a developer cannot
-  # fix, only outlast: this repo's own runs take about twenty minutes, most of
-  # it the macOS leg sitting in a queue, and without the wait every release
-  # cut after a merge pays the local gates again to learn nothing.
+  # fix, only outlast: a run can sit in a runner queue for minutes, and without
+  # the wait every release cut after a merge pays the local gates again to
+  # learn nothing.
   #
   # It waits only while the run is unfinished. A red run, and a commit CI has
   # never seen, are refused at once as before: the wait can never turn a red
@@ -184,6 +186,62 @@ release:
   # indents a short description from the pull request body under it; false
   # lists the titles only. The release notes are that CHANGELOG.md section.
   changelog_descriptions: false
+
+  # Who may release, as GitHub logins. This is the release group: add a login
+  # here to add a maintainer. create_release.sh refuses anyone else and
+  # release.yml publishes no tag they pushed. Leave the list out to restrict
+  # nobody. gh/release_tag_rules.yaml stops the tag push on GitHub itself.
+  maintainers:
+    - amit-varde
+
+  # What must pass on the releasing Mac before anything is created. CI runs on
+  # Linux only, so these are the only macOS tests. scripts/macos-checks.sh runs
+  # them, each "SCRIPT [ARG...]" relative to the top of the repo, and there is
+  # no flag that skips them. Keep every test ci.yml runs in this list
+  # (tests/test-gh-ruleset.sh checks). --allow-upgrades lets the formula test
+  # have Homebrew upgrade outdated packages on this machine, which is not
+  # undone. Leave the list out to run none.
+  macos_checks:
+    - scripts/check-gu-python.sh
+    - scripts/test-formula.sh --allow-upgrades
+    - tests/test-common-caller-info.sh
+    - tests/test-env-scan-commits.sh
+    - tests/test-env-scan.sh
+    - tests/test-blocklist-worktree.sh
+    - tests/test-gh-pr-template.sh
+    - tests/test-gh-ruleset.sh
+    - tests/test-gu-ci-list.sh
+    - tests/test-gu-layout.sh
+    - tests/test-check-pr-text.sh
+    - tests/test-gu-fork.sh
+    - tests/test-gu-release.sh
+    - tests/test-gu-lock.sh
+    - tests/test-gu-scope.sh
+    - tests/test-gu-implement.sh
+    - tests/test-gu-br.sh
+    - tests/test-gu-push.sh
+    - tests/test-gu-update-to.sh
+    - tests/test-gu-worktree.sh
+    - tests/test-update-plan.sh
+    - tests/test-gu-submodule-sync.sh
+    - tests/test-cli-roots.sh
+    - tests/test-cli-manifest.sh
+    - tests/test-release-conf.sh
+    - tests/test-yaml-subset.sh
+    - tests/test-release-tag.sh
+    - tests/test-release-notes.sh
+    - tests/test-release-libs.sh
+    - tests/test-gu-docs.sh
+    - tests/test-macos-checks.sh
+    - tests/test-rename-skills.sh
+    - tests/test-bootstrap.sh
+    - tests/test-cli-package.sh
+    - tests/test-install.sh
+    - tests/test-gu-wtf.sh
+    - tests/test-plugin-install.sh
+    - tests/test-create-release.sh
+    - tests/test-release-backends.sh
+    - tests/test-publish-release.sh
 
   # Scripts, relative to the top of the repo, that the release runs before it
   # tags: fast, read-only checks on the release's own gates (a lint gate can go

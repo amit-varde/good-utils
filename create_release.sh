@@ -81,7 +81,8 @@
 #                       nothing locally and nothing on GitHub
 #       --notes-file F  Use these release notes instead of generating them
 #       --local-tests   Also run tests/*.sh here. CI is the gate by default:
-#                       it ran them on Linux and macOS for this exact commit
+#                       it ran them on Linux for this exact commit. macOS
+#                       is tested here, by release.macos_checks
 #       --skip-ci       Do not require a green CI run for the commit. For a
 #                       fork with Actions turned off
 #       --wait-ci[=SEC] Wait for a CI run that is queued or still going
@@ -111,6 +112,14 @@
 #   -h, --help          Show this help
 #
 #   There is no flag that skips the secret scan. This repo is public.
+#   There is none that skips the macOS checks either: CI does not run on macOS.
+#
+# WHO MAY RELEASE. With release.maintainers set, the GitHub login gh is using
+#   must be in that list, for every run that could create something, dry runs
+#   included. This stops a mistake, not a determined person: anyone who can
+#   edit a checkout can edit the list. release.yml checks the same list against
+#   whoever pushed the tag, and gh/release_tag_rules.yaml is the ruleset that
+#   stops the push itself.
 #
 # CONFIG:
 #   release.yaml beside this script: release_dirs, release_schema.tag_prefix,
@@ -132,6 +141,9 @@
 #   release.publish_workflow, when set, is the file in .github/workflows/ that
 #   creates the GitHub release for a pushed tag, so this script does not.
 #   release.aside lists untracked local paths to move out of the way.
+#   release.maintainers lists the GitHub logins that may release.
+#   release.macos_checks lists the commands that must pass on this Mac before
+#   the release (scripts/macos-checks.sh runs them).
 #   The repo slug comes from origin (github.com URL), and the release branch
 #   is origin's default branch: neither is written in release.yaml.
 #
@@ -389,6 +401,8 @@ TARBALL_MANIFEST="$(release_conf_get release.tarball_manifest)" || exit 1
 [ -z "$TARBALL_MANIFEST" ] || release_tarball_path_ok "$TARBALL_MANIFEST" \
     || die "release.tarball_manifest: \"$TARBALL_MANIFEST\" is not allowed. Use a file path inside the repo, relative to its top."
 GUARDS="$(release_conf_guards)" || exit 1
+MAINTAINERS="$(release_conf_maintainers)" || exit 1
+MACOS_CHECKS="$(release_conf_macos_checks)" || exit 1
 # One thing creates the GitHub release: the workflow named here, or this script.
 # A name with no file behind it would mean nothing does.
 PUBLISH_WORKFLOW="$(release_conf_get release.publish_workflow)" || exit 1
@@ -437,12 +451,13 @@ gate_on() {
         scan)   return 0 ;;
         lint)   [ "$SKIP_LINT" -eq 0 ] ;;
         tests)  return 0 ;;
+        macos)  [ -n "$MACOS_CHECKS" ] ;;
         ci)     [ "$SKIP_CI" -eq 0 ] ;;
         readme) [ "$SKIP_README" -eq 0 ] ;;
         *) die "unknown gate: $1" ;;
     esac
 }
-GATES="scan lint tests ci readme"
+GATES="scan lint tests ci macos readme"
 
 release_backend_load
 if [ "$LIST_BACKENDS" -eq 1 ]; then
@@ -488,6 +503,8 @@ release_tarball_sha_cmd >/dev/null \
        Both ship with macOS and with the Linux coreutils and perl packages."
 GH_NEEDED=1
 [ "$TAG_ONLY" -eq 1 ] && [ "$SKIP_CI" -eq 1 ] && [ "$RELEASE_BACKEND_FLAG" != gh ] && GH_NEEDED=0
+# Who is releasing is asked of gh, so a restricted repo always needs it.
+[ -z "$MAINTAINERS" ] || GH_NEEDED=1
 # Which programs run, decided by running them: `have git` only finds a program
 # on PATH, and on macOS /usr/bin/git is a stub that can refuse to run (an Xcode
 # update whose license was not accepted). That would otherwise be found at the
@@ -497,6 +514,14 @@ if [ "$GH_NEEDED" -eq 1 ]; then release_backend_resolve_gh; fi
 release_backend_select "Nothing was created, changed or merged."
 if [ "$GH_NEEDED" -eq 1 ]; then
     gh auth status >/dev/null 2>&1 || die "gh is not logged in. Run: gh auth login   (see /gu-gh-login)"
+fi
+# Fails closed: a login gh cannot tell is not in the list.
+if [ -n "$MAINTAINERS" ]; then
+    LOGIN="$(gh api user --jq .login 2>/dev/null)" \
+        || die "cannot ask GitHub who you are (gh api user), and release.maintainers restricts who may release. Nothing was created."
+    [ -n "$LOGIN" ] && printf '%s\n' "$MAINTAINERS" | grep -ixF -- "$LOGIN" >/dev/null \
+        || die "${LOGIN:-this login} may not release: release.maintainers in release.yaml lists $(printf '%s' "$MAINTAINERS" | tr '\n' ' '). Nothing was created."
+    ok "$LOGIN is a release maintainer"
 fi
 backend_op open
 
@@ -746,6 +771,53 @@ gate_tests() {
     [ "$rc" -eq 0 ] || gate_fail tests "a test failed; fix it before tagging"
 }
 
+# gate_macos -> ok, or gate_fail. CI does not run on macOS, so the checks of
+# release.macos_checks run here, on the checkout of the commit being released.
+# MACOS_SHA records the commit they passed on. A dry run only lists them: they
+# install into Homebrew, and a dry run changes nothing.
+MACOS_SHA=""
+gate_macos() {
+    if [ "$BACKEND_KIND" = gh ]; then
+        gate_fail macos "the macOS checks need a checkout, which the gh backend does not have. Use a git backend on a Mac."
+        return
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        printf '%s\n' "$MACOS_CHECKS" | sed 's/^/  [dry-run] macOS check: /'
+        return
+    fi
+    if [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+        gate_fail macos "HEAD is not $(printf '%.7s' "$SHA"), the commit being released, so the macOS checks would test something else."
+        return
+    fi
+    if "$_REL_DIR/scripts/macos-checks.sh"; then
+        MACOS_SHA="$SHA"
+    else
+        gate_fail macos "the macOS checks did not pass (above)"
+    fi
+}
+
+# macos_cover_tag: the tag goes on $SHA, which after the release pull request is
+# a merge commit the gate never saw. Its pass carries over only when the two
+# differ in nothing but what the release itself writes (the changelog and the
+# version files). Anything else, such as another merge in between, is tested.
+macos_cover_tag() {
+    local changed allowed extra
+    { gate_on macos && [ "$DRY" -eq 0 ]; } || return 0
+    [ "$MACOS_SHA" != "$SHA" ] || return 0
+    step "macOS checks on the commit being tagged"
+    if [ -n "$MACOS_SHA" ] && changed="$(git diff --name-only "$MACOS_SHA" "$SHA")"; then
+        allowed="$(printf 'CHANGELOG.md\n'; release_pr_version_paths)"
+        extra="$(printf '%s\n' "$changed" | grep -vxF -- "$allowed" || true)"
+        if [ -z "$extra" ]; then
+            ok "carried over from $(printf '%.7s' "$MACOS_SHA"): only the changelog and version files changed"
+            return 0
+        fi
+    fi
+    GATE_FAILS=""
+    gate_macos
+    [ -z "$GATE_FAILS" ] || die "the commit to tag has not passed the macOS checks. Nothing is tagged${PR_NUM:+, and PR #$PR_NUM is merged}. Fix them and run this again."
+}
+
 # ci_reuse_pr_run -> 0 when release.ci_reuse_pr_run is true. Left out, it is
 # false: a merge commit is a new commit, and only a repository that opts in
 # may treat the release pull request's run as the verdict for that merge.
@@ -951,7 +1023,7 @@ EOF_PROBE
                 # refusing here would contradict the probe that just saw it.
                 if [ "$waited" -eq 0 ]; then
                     gate_fail ci "no \"$WORKFLOW\" run for $(printf '%.7s' "$SHA") on $DEF.
-       CI is the test gate: it runs the suite on Linux and macOS for the exact
+       CI is the test gate: it runs the suite on Linux for the exact
        commit being tagged. Push the commit and wait for it, or pass --skip-ci."
                     return
                 fi
@@ -1067,6 +1139,13 @@ else
         gate_ci
     else
         warn "CI gate skipped (--skip-ci): $(printf '%.7s' "$SHA") on $DEF goes out without a green run."
+    fi
+
+    # Last, and only when the rest passed: these take far longer than any
+    # other gate, and a release that is already refused does not need them.
+    if gate_on macos && [ -z "$GATE_FAILS" ]; then
+        step "macOS checks on this machine"
+        gate_macos
     fi
 
     if [ -n "$GATE_FAILS" ]; then
@@ -1221,6 +1300,7 @@ esac
 
 # ---- step 11: tag -----------------------------------------------------------
 if [ "$RESUME" != release ]; then
+    macos_cover_tag
     step "Tag"
     if [ -n "$(local_tag_sha "$TAG")" ]; then
         info "$TAG already exists here at $(printf '%.7s' "$(local_tag_sha "$TAG")")"

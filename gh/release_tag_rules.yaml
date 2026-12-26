@@ -1,0 +1,34 @@
+# -----------------------------------------------------------------------------
+# File: gh/release_tag_rules.yaml
+# Description: Who may create a release tag, as a repository ruleset.
+# -----------------------------------------------------------------------------
+# Same format as gh/branchset_rules.yaml, read by tools/gh_ruleset.sh:
+#
+#   tools/gh_ruleset.sh --conf gh/release_tag_rules.yaml --enable release_tag_creation --dry-run
+#   tools/gh_ruleset.sh --conf gh/release_tag_rules.yaml --enable release_tag_creation
+#   tools/gh_ruleset.sh --conf gh/release_tag_rules.yaml --disable release_tag_creation
+#
+# It is kept apart from branchset_rules.yaml because it is the one ruleset with
+# a bypass actor, and every ruleset there ships without one. --enable-all on
+# that file does not touch this one.
+#
+# release.maintainers in release.yaml is checked by create_release.sh and by
+# release.yml, but both are files a writer can change. This is the server-side
+# stop: only a bypass actor can create a v* tag.
+#
+# LIMIT. A user-owned repository has no teams, so GitHub can name only a role
+# here. RepositoryRole 5 is admin, which on a user-owned repository is the owner
+# and nobody else. A second maintainer who is not the owner cannot be let
+# through this ruleset: move the repository to an organization, create a team
+# holding the same logins as release.maintainers, and replace the bypass actor
+# with "Team:<team id>:always".
+# -----------------------------------------------------------------------------
+release_tag_creation:
+  description: 'Only release maintainers can create release tags'
+  target: tag
+  enforcement: active
+  include:
+    - refs/tags/v*
+  creation: true
+  bypass_actors:
+    - RepositoryRole:5:always

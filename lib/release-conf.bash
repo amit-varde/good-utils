@@ -50,6 +50,12 @@
 #   release_conf_repo_slug URL        OWNER/NAME from a git remote URL, or nothing
 #   release_conf_guards [FILE]        The release.guards scripts, one per line,
 #                                     with the same path rules as release.aside
+#   release_conf_maintainers [FILE]   The release.maintainers GitHub logins,
+#                                     one per line. Returns 1 on a single value
+#                                     instead of a list, or a bad login
+#   release_conf_macos_checks [FILE]  The release.macos_checks commands, one per
+#                                     line: "SCRIPT [ARG...]". Same path rules
+#                                     as release.guards for SCRIPT
 #   release_conf_version_files [FILE] The files the release writes the new
 #                                     version to, as "KIND<TAB>PATH" (KIND is
 #                                     file, json or json_extra), from
@@ -359,6 +365,50 @@ release_conf_guards() {
     while IFS= read -r p; do
         if ! _release_conf_relpath_ok "$p"; then
             err "release.guards: \"$p\" is not allowed. Use a script path inside the repo, relative to its top, with no .. in it and not under .git."
+            return 1
+        fi
+        printf '%s\n' "$p"
+    done <<< "$items"
+}
+
+# _release_conf_strict_list KEY [FILE]: the items of the list under KEY. The key
+# given a single value is refused: read as a list it would be ignored, and both
+# keys that use this are gates, so "ignored" would mean "switched off".
+_release_conf_strict_list() {
+    local key="$1" f="${2:-}" v
+    v="$(release_conf_get "$key" "$f")" || return 1
+    if [ -n "$v" ]; then
+        err "$key must be a list (\"  ${key#release.}:\" then \"    - item\" lines), not the single value \"$v\"."
+        return 1
+    fi
+    release_conf_list "$key" "$f"
+}
+
+# release_conf_maintainers [FILE]: who may release, as GitHub logins. Prints
+# nothing when there is no list, which means the repo does not restrict it.
+release_conf_maintainers() {
+    local f="${1:-}" items p
+    items="$(_release_conf_strict_list release.maintainers "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        case "$p" in
+            ''|-*|*[!A-Za-z0-9-]*)
+                err "release.maintainers: \"$p\" is not a GitHub login."
+                return 1 ;;
+        esac
+        printf '%s\n' "$p"
+    done <<< "$items"
+}
+
+# release_conf_macos_checks [FILE]: the commands scripts/macos-checks.sh runs,
+# one "SCRIPT [ARG...]" per line. Prints nothing when there is no list.
+release_conf_macos_checks() {
+    local f="${1:-}" items p
+    items="$(_release_conf_strict_list release.macos_checks "$f")" || return 1
+    [ -n "$items" ] || return 0
+    while IFS= read -r p; do
+        if ! _release_conf_relpath_ok "${p%% *}"; then
+            err "release.macos_checks: \"$p\" is not allowed. Start it with a script path inside the repo, relative to its top, with no .. in it and not under .git."
             return 1
         fi
         printf '%s\n' "$p"

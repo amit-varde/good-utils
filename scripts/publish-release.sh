@@ -36,6 +36,8 @@
 #                 repository and to nothing else
 #   RELEASE_REPO  OWNER/NAME of this repository (else release.repo, else origin)
 #   RELEASE_CONF  path of release.yaml
+#   RELEASE_ACTOR check only: the GitHub login that pushed the tag. Required
+#                 when release.maintainers is set
 #
 # NEEDS: git, gh, shasum or sha256sum, base64. A full clone for check, so the
 #   default branch is there to compare with.
@@ -43,7 +45,8 @@
 # CONFIG: release.yaml: release_schema.tag_prefix, release.version_file,
 #   version_json, version_json_extra, tarball_manifest, workflow, ci_reuse_pr_run,
 #   ci_wait_seconds, ci_poll_seconds,
-#   draft, prerelease, tap, tap_formula, tap_commit_name, tap_commit_email.
+#   draft, prerelease, tap, tap_formula, tap_commit_name, tap_commit_email,
+#   maintainers.
 #
 # EXIT CODES:
 #   0 - Done, or there was nothing to do
@@ -273,9 +276,23 @@ check_json_version() {
     [ "$n" = "$VERSION" ] || die "$TAG does not match $path, whose version is ${n:-missing}"
 }
 
+# require_maintainer: with release.maintainers set, the person who pushed the
+# tag (RELEASE_ACTOR, which release.yml sets from github.actor) must be in it.
+# An unset actor is refused: this is a permission check, so it fails closed.
+require_maintainer() {
+    local who
+    who="$(release_conf_maintainers)" || exit 1
+    [ -n "$who" ] || return 0
+    [ -n "${RELEASE_ACTOR:-}" ] && printf '%s\n' "$who" | grep -ixF -- "$RELEASE_ACTOR" >/dev/null \
+        || die "$TAG was pushed by \"${RELEASE_ACTOR:-unknown}\", who is not in release.maintainers. Nothing was published.
+       A maintainer can delete the tag and release the next version with create_release.sh."
+    ok "$RELEASE_ACTOR is a release maintainer"
+}
+
 do_check() {
     local held json extra p
     require_tag_here
+    require_maintainer
     held="$(git show "$SHA:$VERSION_FILE" 2>/dev/null | tr -d '[:space:]')" || die "there is no $VERSION_FILE in $TAG"
     [ "$held" = "$VERSION" ] || die "$TAG does not match $VERSION_FILE, which holds ${held:-nothing}"
     json="$(release_conf_get release.version_json)" || exit 1

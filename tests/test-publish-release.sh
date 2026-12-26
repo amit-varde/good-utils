@@ -70,7 +70,9 @@ mkdir -p "$WORK"
 ( cd "$REPO" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - ) | tar -xf - -C "$WORK" \
   || { echo "could not copy the checkout" >&2; exit 1; }
 printf '# Changelog\n\n## %s\n\n### Features\n- the first release\n\n## v0.0.0\n- an older section\n' "$TAG" > "$WORK/CHANGELOG.md"
-sed -e 's#^  tap: .*#  tap: fixture-owner/homebrew-tap#' "$WORK/release.yaml" > "$T/release.yaml" \
+# The maintainers list is dropped here and put back by the checks about it.
+sed -e 's#^  tap: .*#  tap: fixture-owner/homebrew-tap#' -e '/^  maintainers:/,/^$/d' \
+    -e 's#^  ci_reuse_pr_run: .*#  ci_reuse_pr_run: true#' "$WORK/release.yaml" > "$T/release.yaml" \
   && cp "$T/release.yaml" "$WORK/release.yaml"
 # The repository ships one plugin now, so release.yaml has no version_json_extra list. The
 # fixture adds a second plugin's JSON and the list, to keep covering the key.
@@ -220,6 +222,18 @@ check "a run not listed yet is waited for" '[ "$rc" -eq 0 ]'
 reset_gh; echo '[]' > "$FAKE_GH/runs.json"
 pub check --wait-ci=2
 check "but not beyond the budget" '[ "$rc" -eq 1 ] && has "$out" "after 2s"'
+unset RELEASE_CONF
+
+echo "== who pushed the tag =="
+reset_gh; printf '[%s]' "$(run_json completed success)" > "$FAKE_GH/runs.json"
+{ cat "$WORK/release.yaml"; printf '  maintainers:\n    - release-maintainer\n'; } > "$T/maint.yaml"
+export RELEASE_CONF="$T/maint.yaml"
+RELEASE_ACTOR=release-maintainer pub check --wait-ci=0
+check "a maintainer's tag is published" '[ "$rc" -eq 0 ] && has "$out" "is a release maintainer"'
+RELEASE_ACTOR=someone-else pub check --wait-ci=0
+check "another person's tag is refused" '[ "$rc" -eq 1 ] && has "$out" "not in release.maintainers"'
+RELEASE_ACTOR="" pub check --wait-ci=0
+check "an unknown actor is refused" '[ "$rc" -eq 1 ] && has "$out" "not in release.maintainers"'
 unset RELEASE_CONF
 
 # A merge commit whose tree matches the release pull request head may take
@@ -405,6 +419,7 @@ check "contents: write once, on the release job" '[ "$(code | grep -c "contents:
 check "TAP_TOKEN once, in the formula job" '[ "$(code | grep -c "secrets.TAP_TOKEN")" -eq 1 ] && job formula | grep "secrets.TAP_TOKEN" >/dev/null'
 check "the jobs run in order" 'job release | grep "needs: check" >/dev/null && job formula | grep "needs: release" >/dev/null'
 check "each job runs its command" 'for j in check release formula; do job $j | grep "publish-release.sh $j " >/dev/null || exit 1; done'
+check "the check job is told who pushed the tag" 'job check | grep -F "RELEASE_ACTOR: \${{ github.actor }}" >/dev/null'
 check "the tag reaches a script through the environment only" '! code | grep "run:.*\${{" >/dev/null'
 check "the workflow create_release.sh leaves the release to exists" \
   '[ -f "$REPO/.github/workflows/$(sed -n "s/^  publish_workflow: *//p" "$REPO/release.yaml")" ]'

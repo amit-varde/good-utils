@@ -1,6 +1,13 @@
 name: ci
 
 # This repo is public, so CI's first job is to stop anything private reaching it.
+#
+# Every job runs on Linux, for pull requests and for pushes to main. Nothing
+# here runs on macOS: the macOS checks are release.macos_checks in release.yaml,
+# and create_release.sh runs them on the releasing Mac. A change that breaks
+# only macOS can therefore reach main, and is caught before a release.
+# tests/test-gh-ruleset.sh fails if a job stops running on pull requests or
+# moves to macOS, and if a test run here is missing from the macOS list.
 on:
   push:
     branches: [main]
@@ -128,12 +135,8 @@ jobs:
         run: ./scripts/shell-files.sh --lint
 
   test:
-    name: tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: tests (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -141,14 +144,7 @@ jobs:
       # silently skipped zsh half is the gap the test exists to close, so zsh
       # is installed rather than assumed.
       - name: Install zsh
-        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh
-
-      # The release test's lint-gate checks run the real gate, which needs
-      # shellcheck. The Ubuntu image has it; the macOS image does not.
-      - name: Install shellcheck
-        if: runner.os == 'macOS'
-        run: brew install shellcheck
 
       - name: err and die name the line that called them
         run: ./tests/test-common-caller-info.sh
@@ -232,7 +228,7 @@ jobs:
 
       # The release.yaml reader, its YAML subset, the tag filter and the
       # release-notes rule behind `gu release` and create_release.sh. These take
-      # about a second each. The three slow release tests (create_release.sh,
+      # about a second each. The slow release tests (create_release.sh,
       # its backends, and publish-release.sh) are their own jobs at the end of
       # this file, so they run at the same time instead of one after the other.
       - name: release config, YAML subset, tags and notes
@@ -247,6 +243,10 @@ jobs:
       # install commands to the marketplace and plugin names.
       - name: the docs match the plugin
         run: ./tests/test-gu-docs.sh
+
+      # What create_release.sh runs on the releasing Mac, against stub checks.
+      - name: the local macOS checks run, refuse, resume
+        run: ./tests/test-macos-checks.sh
 
       # scripts/rename-skills.sh on throwaway repositories: dry run, apply,
       # rerun, resume, the lock folder name it must not touch, and the refusals.
@@ -269,12 +269,8 @@ jobs:
         run: python -m pip install "pyyaml>=6,<7" "pytest>=8" "ruff>=0.6"
 
       - name: gu dev and gu pins (lint, pytest, the gu wrapper)
-        run: |
-          ruff check plugins/gu/libexec/py tests/py
-          ruff format --check plugins/gu/libexec/py tests/py
-          python -m pytest -q tests/py
-          GU_PYTHON="$(command -v python)" ./tests/test-gu-dev.sh
-          GU_PYTHON="$(command -v python)" ./tests/test-gu-spend.sh
+        run: ./scripts/check-gu-python.sh
+
 
   # A marketplace install copies one plugin folder (plugins/gu) alone into a cache.
   # This job does what a user does, on a runner that has never seen the plugin:
@@ -287,7 +283,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     env:
       # The claude CLI version the plugin was validated with. Raise it on purpose,
       # in its own pull request, so a new CLI release cannot turn this job red
@@ -322,12 +318,8 @@ jobs:
   # every tool in it with BU pointing somewhere wrong, so a file that only a
   # checkout has fails here and not on a user's machine.
   package:
-    name: cli package (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: cli package (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -343,62 +335,39 @@ jobs:
   # commit, the formula rendered with a file:// URL, then brew audit --strict,
   # install, test and uninstall on a machine that is thrown away afterwards.
   formula:
-    name: homebrew formula (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: homebrew formula (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       # The Ubuntu image ships Homebrew but leaves it off PATH.
       - name: Put Homebrew on PATH
-        if: runner.os == 'Linux'
         run: echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"  # env-scan:ignore - Homebrew's own install path, not a user's home
 
       - name: audit, install, test and uninstall the formula
         run: ./scripts/test-formula.sh --allow-upgrades
 
-  # ---- The three slow release tests, one job each ---------------------------
-  # Run as steps of one job they took the sum of their times (27 minutes on the
-  # macOS runner); as jobs they take the longest one. Each check starts a
-  # create_release.sh run, and the secret scan gate has no off switch, so every
-  # run pays for the scan. The job names are required checks: gh/branchset_rules.yaml
-  # lists them, and tests/test-gh-ruleset.sh fails when a name there is no job here.
-  # The release tests that run a real lint gate need shellcheck: the Ubuntu image
-  # has it, the macOS image does not.
+  # ---- The slow release tests ----------------------------------------------
+  # Run as steps of one job they took the sum of their times; as jobs they take
+  # the longest one. Each check starts a create_release.sh run, and the secret
+  # scan gate has no off switch, so every run pays for the scan. The job names
+  # are required checks: gh/branchset_rules.yaml lists them, and
+  # tests/test-gh-ruleset.sh fails when a name there is no job here.
 
   release-create:
-    name: release create (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: release create (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install shellcheck
-        if: runner.os == 'macOS'
-        run: brew install shellcheck
 
       - name: create_release.sh gates, tags and refusals
         run: ./tests/test-create-release.sh
 
   release-backends:
-    name: release backends (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: release backends (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install shellcheck
-        if: runner.os == 'macOS'
-        run: brew install shellcheck
 
       - name: the release backends (git_local, git_homebrew, gh)
         run: ./tests/test-release-backends.sh
@@ -406,18 +375,10 @@ jobs:
   # What release.yml runs on a tag, against a fake GitHub: no tag is pushed
   # anywhere. It fails each gh call in turn and runs the job again.
   release-publish:
-    name: release publish (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: release publish (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install shellcheck
-        if: runner.os == 'macOS'
-        run: brew install shellcheck
 
       - name: a tag is published once, and a re-run finishes it
         run: ./tests/test-publish-release.sh

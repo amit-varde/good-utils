@@ -160,6 +160,51 @@ not_required="$(LC_ALL=C comm -13 <(payload_checks "$("$SH" --show required_ci)"
                                   <(expected_checks | LC_ALL=C sort))"
 check "every ci.yml job is a required_ci status check" '[ -z "$not_required" ]'
 
+# A required check that never reports blocks every merge. A job reports on a
+# pull request only when the workflow runs on pull_request and the job has no
+# "if:" of its own, so any job-level "if" here counts as "may not run".
+echo "every required check runs on pull requests, on Linux"
+pr_jobs() {
+  python3 - "$REPO/.github/workflows/ci.yml" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+if not re.search(r'^  pull_request:', src.split('\njobs:\n')[0], re.M):
+    sys.exit(0)
+out = []
+for job in re.split(r'^(?=  [A-Za-z0-9_-]+:\n)', src.split('\njobs:\n')[1], flags=re.M):
+    name = re.search(r'^    name: (.+)$', job, re.M)
+    if not name or re.search(r'^    if:', job, re.M):
+        continue
+    oses = re.search(r'^        os: \[(.+)\]$', job, re.M)
+    if '${{ matrix.os }}' in name.group(1):
+        out += [name.group(1).replace('${{ matrix.os }}', o.strip()) for o in (oses.group(1).split(',') if oses else [])]
+    else:
+        out.append(name.group(1))
+print('\n'.join(sorted(out)))
+PY
+}
+for r in default_branch required_ci; do
+  off_pr="$(LC_ALL=C comm -23 <(payload_checks "$("$SH" --show "$r")" | LC_ALL=C sort) <(pr_jobs | LC_ALL=C sort))"
+  check "every $r status check runs on pull requests" '[ -z "$off_pr" ]'
+  check "$r requires no macOS check" '! payload_checks "$("$SH" --show $r)" | grep -i macos >/dev/null'
+done
+check "no ci.yml job runs on macOS" '! grep -v "^[[:space:]]*#" "$REPO/.github/workflows/ci.yml" | grep -E "macos-(latest|[0-9])" >/dev/null'
+
+# CI has no macOS, so a test that only CI runs is never run on macOS at all.
+listed="$(sed -n 's/^    - \(tests\/[^ ]*\.sh\).*/\1/p' "$REPO/release.yaml")"
+unlisted=""
+for t in $(grep -ohE '\./tests/test-[A-Za-z0-9-]+\.sh' "$REPO/.github/workflows/ci.yml" "$REPO/scripts/check-gu-python.sh" | sed 's|^\./||' | sort -u); do
+  case "$t" in tests/test-gu-dev.sh|tests/test-gu-spend.sh) continue ;; esac   # run by check-gu-python.sh
+  printf '%s\n' "$listed" | grep -x "$t" >/dev/null || unlisted="$unlisted $t"
+done
+check "every test CI runs is in release.macos_checks:$unlisted" '[ -z "$unlisted" ]'
+check "and so is the Python check" 'grep -qx "    - scripts/check-gu-python.sh" "$REPO/release.yaml"'
+
+echo "who may create a release tag"
+TAGS="$("$SH" --conf "$REPO/gh/release_tag_rules.yaml" --show release_tag_creation)"
+check "it blocks tag creation on v*" '[ "$(jqp conditions.ref_name.include.0 "$TAGS")" = "refs/tags/v*" ] && [ "$(jqp rules.0.type "$TAGS")" = creation ]'
+check "only the admin role bypasses it" '[ "$(jqp bypass_actors.0.actor_id "$TAGS")" = 5 ] && [ "$(jqp bypass_actors.0.actor_type "$TAGS")" = RepositoryRole ]'
+
 echo "the pull_request rule carries every pr_ key"
 f="$(conf 'r:
   target: branch

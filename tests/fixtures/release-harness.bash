@@ -101,14 +101,16 @@ printf '# Changelog\n' > "$SEED/CHANGELOG.md" || { echo "could not reset the fix
 # Without the release_backend block (see the header), without the version file
 # keys, the version_json_extra list with its items, and the tarball manifest key
 # (a check that wants them adds them), without
+# the maintainers and macos_checks lists (a check that wants them adds them;
+# the real macOS checks would run this suite inside itself), without
 # publish_workflow (so the script creates the release unless a check says a
 # workflow does), without changelog_descriptions (so the changelog has the
 # default form), and with the aside list the aside checks use. The release: section is the last in the file.
 awk '/^release_backend:/ { skip = 1; next } skip && /^release:/ { skip = 0 } !skip' "$SEED/release.yaml" \
-    | awk '/^  version_json_extra:/ { drop = 1; next } drop && /^    - / { next } { drop = 0; print }' \
+    | awk '/^  (version_json_extra|maintainers|macos_checks):/ { drop = 1; next } drop && /^    - / { next } { drop = 0; print }' \
     | grep -v -E '^  (version_file|version_json|tarball_manifest|publish_workflow|changelog_descriptions):' > "$SEED/release.yaml.tmp" \
     && printf '  aside:\n    - .local-tool\n    - local-tool.lock\n' >> "$SEED/release.yaml.tmp" \
-    && mv "$SEED/release.yaml.tmp" "$SEED/release.yaml" || { echo "could not prepare release.yaml for the fixture" >&2; exit 1; }
+    && sed 's/^  ci_reuse_pr_run: .*/  ci_reuse_pr_run: true/' "$SEED/release.yaml.tmp" > "$SEED/release.yaml" || { echo "could not prepare release.yaml for the fixture" >&2; exit 1; }
 (
   cd "$SEED" || exit 1
   git init -q .
@@ -136,17 +138,17 @@ fresh() {
   : > "$T/gh/prs"      # reset like the rest: a section must say what merged
   : > "$T/gh/open"; : > "$T/gh/created"
   rm -rf "$T/gh/body"; mkdir -p "$T/gh/body"
-  rm -f "$T/gh/checks.next" "$T/gh/api-fail"
+  rm -f "$T/gh/checks.next" "$T/gh/api-fail" "$T/gh/login"
   printf '%s\n' \
     "secret and PII scan" \
     "shell syntax and shellcheck" \
     "tests (ubuntu-latest)" \
-    "tests (macos-latest)" > "$T/gh/required"
+    "cli package (ubuntu-latest)" > "$T/gh/required"
   printf '%s\n' \
     "secret and PII scan	COMPLETED	SUCCESS" \
     "shell syntax and shellcheck	COMPLETED	SUCCESS" \
     "tests (ubuntu-latest)	COMPLETED	SUCCESS" \
-    "tests (macos-latest)	COMPLETED	SUCCESS" > "$T/gh/checks"
+    "cli package (ubuntu-latest)	COMPLETED	SUCCESS" > "$T/gh/checks"
 }
 # push_here: commit everything in the clone and push, so it stays in sync
 push_here() { ( cd "$WORK" && git add -A && git commit -q -m "$1" && git push -q origin main ); }
