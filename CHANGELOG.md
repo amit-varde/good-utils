@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0
+
+### Features
+- feat: /gu-wtf-implement, build a plan with parallel sessions #44 https://github.com/amit-varde/good-utils/pull/44 2026-12-22
+
+### Other
+- ci: run CI on Linux only and require macOS at release time #49 https://github.com/amit-varde/good-utils/pull/49 2026-12-26
+- release-gate #47 https://github.com/amit-varde/good-utils/pull/47 2026-12-25
+- speed-up-release-gate #46 https://github.com/amit-varde/good-utils/pull/46 2026-12-24
+
+
 ## v0.3.0
 
 ### Breaking
